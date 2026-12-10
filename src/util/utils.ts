@@ -1,6 +1,4 @@
-/**
- * @fileoverview Utilities
- */
+/** @file Utilities */
 
 /**
  * Reverse the bits of a 32-bit value. For details, see
@@ -19,7 +17,8 @@ export function reverseBits(v: number): number {
   return r;
 }
 
-/** Count the number of '1' bits in a 32-bit value. For details, see:
+/**
+ * Count the number of '1' bits in a 32-bit value. For details, see:
  * https://graphics.stanford.edu/~seander/bithacks.html#CountBitsSetParallel
  */
 export function countBits(v: number): number {

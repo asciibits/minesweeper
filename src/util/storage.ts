@@ -120,10 +120,9 @@ export class VariableLengthQuantityCoder implements Coder<number> {
  * and sets the next bit to '0' if the number is fully encoded, or a '1' if more
  * bits are required, but the following bits are encoded differently.
  *
- * The following bits are either:
- * 1: There is a single '1' digit appended to the value, and it is complete.
- * 01: There is a '1' digit appended, and there are more digits.
- * 00: There is a '0' digit appended, and there are more digits.
+ * The following bits are either: 1: There is a single '1' digit appended to the
+ * value, and it is complete. 01: There is a '1' digit appended, and there are
+ * more digits. 00: There is a '0' digit appended, and there are more digits.
  *
  * We don't have to encode the case where we have a terminating '0' since
  * appending '0's to the high end of an integer doesn't change its value.
@@ -219,15 +218,7 @@ export class BitExtendedCoder implements Coder<number> {
  * zero. It allows just using the low bits to represent smaller values. The
  * mapping looks like:
  *
- * ...
- * 3: 6
- * 2: 4
- * 1: 2
- * 0: 0
- * -1: 1
- * -2: 3
- * -3: 5
- * ...
+ * ... 3: 6 2: 4 1: 2 0: 0 -1: 1 -2: 3 -3: 5 ...
  */
 export const InterleaveCoder = {
   encode: (decoded: number): number =>
@@ -240,17 +231,8 @@ export const InterleaveCoder = {
  * Used for numbers that are expected to be close to a given base, but can't be
  * less than a given value.
  *
- * Ex. say the min is 5, and the base is 8. We want to encode as follows:
- * 5: 5
- * 6: 3
- * 7: 1
- * 8: 0
- * 9: 2
- * 10: 4
- * 11: 6
- * 12: 7
- * 13: 8
- * 14: 9
+ * Ex. say the min is 5, and the base is 8. We want to encode as follows: 5: 5
+ * 6: 3 7: 1 8: 0 9: 2 10: 4 11: 6 12: 7 13: 8 14: 9
  *
  * ...
  *

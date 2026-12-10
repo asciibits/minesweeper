@@ -6,60 +6,52 @@ export type Bit = 0 | 1;
 /** A generic Reader for a specified type. */
 export interface Reader<T, M = T extends Bit ? number : T[]> {
   /**
-   * @return a single item from the stream.
+   * @returns A single item from the stream.
    * @throws If this stream is closed, or if there was an error generating the
-   *    value.
+   *   value.
    */
   read(): T;
 
   /**
-   * @return A batch of items.
-   * @throws if `itemCount` exceeds  `maxBatchSize`, or if it is negative.
+   * @returns A batch of items.
+   * @throws If `itemCount` exceeds `maxBatchSize`, or if it is negative.
    */
   readBatch(itemCount?: number): M;
 
-  /**
-   * @return the max supported batch size.
-   */
+  /** @returns The max supported batch size. */
   maxBatch(): number;
 
   /**
-   * @return The number of items that are immediately available from this
-   *    stream. This will be at least '1' for any stream that is not closed,
-   *    and will never exceed `count` if count is known. Typically, this will
-   *    return the number of items that is the most efficient to be passed into
-   *    readBatch(). Unless the stream is closed, it should never be an error to
-   *    call `readBatch(pending())`, and it should always return at least one
-   *    item.
+   * @returns The number of items that are immediately available from this
+   *   stream. This will be at least '1' for any stream that is not closed, and
+   *   will never exceed `count` if count is known. Typically, this will return
+   *   the number of items that is the most efficient to be passed into
+   *   readBatch(). Unless the stream is closed, it should never be an error to
+   *   call `readBatch(pending())`, and it should always return at least one
+   *   item.
    */
   pending(): number;
 
   /**
-   * @return The number of items remaining in this stream, if known, or a
-   *    negative value if not known.
+   * @returns The number of items remaining in this stream, if known, or a
+   *   negative value if not known.
    */
   count(): number;
 
-  /**
-   * @return `true` if this stream is closed.
-   */
+  /** @returns `true` if this stream is closed. */
   isClosed(): boolean;
 
-  /**
-   * Close this stream.
-   */
+  /** Close this stream. */
   close(): void;
 }
 
-/**
- * A generic Writer for a specified type.
- */
+/** A generic Writer for a specified type. */
 export interface Writer<T, M = T extends Bit ? number : T[]> {
   /**
    * Write a single value to the stream.
    *
    * @throws If this stream is closed, or if there was an error generating the
-   *    value.
+   *   value.
    */
   write(value: T): this;
 
@@ -68,20 +60,15 @@ export interface Writer<T, M = T extends Bit ? number : T[]> {
    *
    * @param batch The batch of items to write
    * @param itemCount The number of items to write from that batch. If not set,
-   *    all items are written.
-   *
-   * @throws if the batch size exceeds  `maxBatchSize`, or if it is negative.
+   *   all items are written.
+   * @throws If the batch size exceeds `maxBatchSize`, or if it is negative.
    */
   writeBatch(batch: M, itemCount?: number): this;
 
-  /**
-   * @return `true` if this stream is closed.
-   */
+  /** @returns `true` if this stream is closed. */
   isClosed(): boolean;
 
-  /**
-   * Close this stream.
-   */
+  /** Close this stream. */
   close(): void;
 }
 
@@ -220,7 +207,7 @@ export class BitSet implements Iterable<Bit> {
     return result;
   }
 
-  /** The length of this  */
+  /** The length of this */
   get length(): number {
     return this._length;
   }
@@ -246,9 +233,7 @@ export class BitSet implements Iterable<Bit> {
     this._length = val;
   }
 
-  /**
-   * Reduce the length such that all high-order zeros are dropped.
-   */
+  /** Reduce the length such that all high-order zeros are dropped. */
   trim(): this {
     // find last non-zero buffer value
     let i: number;
@@ -409,15 +394,15 @@ export class BitSet implements Iterable<Bit> {
    * Set the bits from a bigint source.
    *
    * @param start The position in this BitSet where bits will be copied to.
-   * @param end The end position to stop writing bits. If end is set larger
-   * than the size of the bigint, the bigint will be sign-extended to fill the
-   * remaining space.
+   * @param end The end position to stop writing bits. If end is set larger than
+   *   the size of the bigint, the bigint will be sign-extended to fill the
+   *   remaining space.
    *
-   * If not specified (or negative), then all bit information in val will be
-   * used, growing the size of this BitSet as needed. If there was remaining
-   * space, then it will be filled with the sign of val.
+   *   If not specified (or negative), then all bit information in val will be
+   *   used, growing the size of this BitSet as needed. If there was remaining
+   *   space, then it will be filled with the sign of val.
    *
-   * Returns the number of bits written.
+   *   Returns the number of bits written.
    */
   setBigBits(val: bigint, start: number, end?: number): number {
     assert(
@@ -553,9 +538,7 @@ export class BitSet implements Iterable<Bit> {
     return new BitSetWriter(this, start, end);
   }
 
-  /**
-   * Make a copy of this BitSet.
-   */
+  /** Make a copy of this BitSet. */
   clone(): BitSet {
     return new BitSet([...this.bits], this._length);
   }
@@ -585,17 +568,13 @@ function getPosition(index: number) {
   };
 }
 
-/**
- * An abstract Reader that handles all details except
- */
+/** An abstract Reader that handles all details except */
 export abstract class AbstractBitReader implements BitReader {
   protected done = false;
 
   constructor(protected bitsAvailable = -1) {}
 
-  /**
-   * Similar to `readBits`, but guaranteed to have a bitCount between 1 and 32
-   */
+  /** Similar to `readBits`, but guaranteed to have a bitCount between 1 and 32 */
   protected abstract getBits(bitCount: number): number;
 
   read(): Bit {
@@ -897,9 +876,7 @@ export class BitSetWriter implements BitWriter {
 
 export type Bits = {value: number | bigint; bitCount: number};
 
-/**
- * Creates a Reader from a `Bits` generator
- */
+/** Creates a Reader from a `Bits` generator */
 export class BitSourceReader extends AbstractBitReader {
   private value: number | bigint = 0;
   private bitCount = 0;

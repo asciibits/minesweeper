@@ -58,23 +58,23 @@ export enum OpenState {
 export interface EncodedBoardState {
   /**
    * An identifier that encodes the following:
-   * * width/height
-   * * mine count
-   * * mine placement
+   *
+   * - Width/height
+   * - Mine count
+   * - Mine placement
    */
   boardId: string;
 
   /**
    * An identifier that encodes the following:
-   * * open cells
-   * * flagged cells
-   * * closed cells
+   *
+   * - Open cells
+   * - Flagged cells
+   * - Closed cells
    */
   viewState?: string;
 
-  /**
-   * An encoded version of the elapsed time.
-   */
+  /** An encoded version of the elapsed time. */
   elapsedTime?: string;
 }
 
@@ -138,10 +138,10 @@ export function decodeBoardId(boardId: string): KnownBoardState {
 
 /**
  * Decode the view state. This updates the boardInfo.cellData[x].openState
- * values. The view state must have been generated from a similar boardInfo
- * that had the same width,height, and mine placement. If this was not the case
- * then the results are undefined. (Current implementation will end up filling
- * the state with garbage)
+ * values. The view state must have been generated from a similar boardInfo that
+ * had the same width,height, and mine placement. If this was not the case then
+ * the results are undefined. (Current implementation will end up filling the
+ * state with garbage)
  */
 export function decodeViewState(
   boardInfo: KnownBoardState,
@@ -894,12 +894,12 @@ function pOpenState(
 
 /**
  * An implementation of a bezier curve. This has two fixed control points at
- * [0,0] and [1,1], and a variable control point at [cx,1-cx]. The bezier
- * curve is evaluated at the provided x coordinate.
+ * [0,0] and [1,1], and a variable control point at [cx,1-cx]. The bezier curve
+ * is evaluated at the provided x coordinate.
  *
  * For cx-values above 0.5, this has a tendency to suppress x; it keeps its
- * values at 0 and 1, but for values between it lowers them. The higher cx,
- * the stronger the effect. For cx values below 0.5
+ * values at 0 and 1, but for values between it lowers them. The higher cx, the
+ * stronger the effect. For cx values below 0.5
  */
 export function bezier(cx: number, x: number) {
   if (cx === 0.5 || x === 0 || x === 1) return x;
@@ -912,11 +912,10 @@ export function bezier(cx: number, x: number) {
 /**
  * This is a defensive sqrt - since the Javascript spec allows for
  * implementation approximations (see
- * https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.sqrt),
- * we want to avoid implementation sqpecific implementations. Here, we assume
- * that sqrt returns one of the two double values immediately around the
- * algebraic value. If it is the one larger, then it steps down to the next
- * double.
+ * https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.sqrt), we
+ * want to avoid implementation sqpecific implementations. Here, we assume that
+ * sqrt returns one of the two double values immediately around the algebraic
+ * value. If it is the one larger, then it steps down to the next double.
  */
 function sqrt(v: number) {
   let s = Math.sqrt(v);

@@ -32,19 +32,19 @@ export interface ArithmeticEncoder {
   /**
    * Write a single bit, with an associated probability.
    *
-   * @throws if this encoder is closed
+   * @throws If this encoder is closed
    */
   encodeBit(p: number, b: Bit): void;
 
   /**
-   * Close this Arithmetic Writer. Note: This does *not* close the underlying
+   * Close this Arithmetic Writer. Note: This does _not_ close the underlying
    * writer. It flushes any pending bits, and writes enough information to the
    * stream to ensure the decoder can restore the original stream.
    *
    * @param terminateStream If true, enough bits are written such that the
-   *    decoder will not have to pad the end of its Reader. Though this
-   *    typically involves an extra bit, it allows for more data to be written
-   *    after in the underlying writer.
+   *   decoder will not have to pad the end of its Reader. Though this typically
+   *   involves an extra bit, it allows for more data to be written after in the
+   *   underlying writer.
    */
   close(terminateStream?: boolean): void;
 
@@ -73,16 +73,15 @@ export interface ArithmeticDecoder {
    * stream to prevent this error.
    *
    * @param p The probability that the next bit will be a zero. Must match
-   *    exactly the probability used when the stream was encoded.
-   *
+   *   exactly the probability used when the stream was encoded.
    * @returns The next bit
-   * @throws if this decoder is closed, or if there are no more bits in the
-   *    encoded stream.
+   * @throws If this decoder is closed, or if there are no more bits in the
+   *   encoded stream.
    */
   decodeBit(p: number): Bit;
 
   /**
-   * Close this Arithmetic Reader. Note: This does *not* close the underlying
+   * Close this Arithmetic Reader. Note: This does _not_ close the underlying
    * reader.
    */
   close(): void;
@@ -102,9 +101,7 @@ export interface ArithmeticCoder {
   decode(decoder: ArithmeticDecoder, output: BitWriter): void;
 }
 
-/**
- * A generic coder thet encodes/decodes a value
- */
+/** A generic coder thet encodes/decodes a value */
 export interface ArithmeticValueCoder<V> {
   /** Encode a value */
   encodeValue(value: V, encoder: ArithmeticEncoder): void;
@@ -497,12 +494,12 @@ export class BitExtendedCoder
   private readonly p: number;
 
   /**
-   * @param payloadBits the number of bits in the initial payload
-   * @param p the probability that any extended bits will be needed. Ex, for
-   *    a payload of 3, the first four bits hava a 0.5 probability. If that last
-   *    bit was a '1', then the immediately following bit has a `p` chance of
-   *    being a '0'. Similarly (if continued) the next bit is a 50/50, but the
-   *    one following has `p` chance of being a '0'. And so on.
+   * @param payloadBits The number of bits in the initial payload
+   * @param p The probability that any extended bits will be needed. Ex, for a
+   *   payload of 3, the first four bits hava a 0.5 probability. If that last
+   *   bit was a '1', then the immediately following bit has a `p` chance of
+   *   being a '0'. Similarly (if continued) the next bit is a 50/50, but the
+   *   one following has `p` chance of being a '0'. And so on.
    */
   constructor(
     private readonly payloadBits: number,
@@ -678,28 +675,28 @@ const QUARTER_31_BIT = 0x20000000;
  * There are some issues to consider when using this and its counterpart,
  * ArithmeticEncoderImpl to encode and decode a stream:
  *
- * * The encoder's `close` method must be called to flush any pending data and
- *   to ensure there is enough information in the stream to reproduce the source
+ * - The encoder's `close` method must be called to flush any pending data and to
+ *   ensure there is enough information in the stream to reproduce the source
  *   stream.
- * * When closing the stream, you can tell the encoder to 'terminate' the stream
+ * - When closing the stream, you can tell the encoder to 'terminate' the stream
  *   by calling `close` with `true`. This usually makes the stream longer by one
  *   bit (sometimes more), but it allows the decoder to consume the exact number
  *   of bits that were encoded, allowing additional information to be safely
  *   written to the stream after the encoded data.
- * * If the encoder is closed without a `true` flag (or an explicit `false`),
- *   then the stream will be shorter, but the decoder may accidentally consume
- *   some number of bits following the encoded data, if there are any. Only use
- *   this option when there is no additional data to be consumed, and use the
+ * - If the encoder is closed without a `true` flag (or an explicit `false`), then
+ *   the stream will be shorter, but the decoder may accidentally consume some
+ *   number of bits following the encoded data, if there are any. Only use this
+ *   option when there is no additional data to be consumed, and use the
  *   `padBits` option on the decoder.
- * * When decoding, `padBits` instructs the decoder how to handle the end of the
+ * - When decoding, `padBits` instructs the decoder how to handle the end of the
  *   encoded stream. When set to `true`, it adds a virtual stream of infinite
  *   zeros to the end of the stream. One side-effect of this is that the caller
  *   can call `decodeBit` forever, and the Decoder will forever provide some
  *   additional data. I.e. the caller needs to manage the stop condition on its
  *   own without relying on the decoder.
- * * When decoding with `padBits` set to false, the decoder will eventually
- *   throw an error when it reaches the end of the encoded stream. Even so, it
- *   may have yielded more bits than were encoded before doing so. The number of
+ * - When decoding with `padBits` set to false, the decoder will eventually throw
+ *   an error when it reaches the end of the encoded stream. Even so, it may
+ *   have yielded more bits than were encoded before doing so. The number of
  *   such bits is limited by ceil(-log2(min(p, 1-p)) - 1), where `p` is the
  *   probability given in the `decodeBit` call. For example, p=0.1 yields a
  *   possible extra bit count of 3. Typically, to avoid these extra bits, the
@@ -709,14 +706,13 @@ const QUARTER_31_BIT = 0x20000000;
  * For the question: Should I use `terminateStream` and `padBits`? Here is a
  * tl;dr:
  *
- * * Is the data stream going to contain any information after the encoded
- *   data? If yes, use `terminateStream = true` and `padStream = false`
- * * Are you maintaining some 'stop' condition so that calls to `decodeBit`
- *   will stop on their own? (This is often just a bit-counter, or a pattern in
- *   the stream) If not, then use `terminateStream = true` and
- *   `padStream = false`
- * * Otherwise, use `terminateStream = false` and `padStream = true`, and save
- *   a couple bits on the output.
+ * - Is the data stream going to contain any information after the encoded data?
+ *   If yes, use `terminateStream = true` and `padStream = false`
+ * - Are you maintaining some 'stop' condition so that calls to `decodeBit` will
+ *   stop on their own? (This is often just a bit-counter, or a pattern in the
+ *   stream) If not, then use `terminateStream = true` and `padStream = false`
+ * - Otherwise, use `terminateStream = false` and `padStream = true`, and save a
+ *   couple bits on the output.
  */
 class ArithmeticDecoderImpl implements ArithmeticDecoder {
   private closed = false;
@@ -817,8 +813,8 @@ class ArithmeticDecoderImpl implements ArithmeticDecoder {
 }
 
 /**
- * Implementation class for ArithmeticEncoder. See ArithmeticDecoder for
- * general information on implementation details.
+ * Implementation class for ArithmeticEncoder. See ArithmeticDecoder for general
+ * information on implementation details.
  */
 class ArithmeticEncoderImpl implements ArithmeticEncoder {
   private closed = false;
@@ -857,7 +853,7 @@ class ArithmeticEncoderImpl implements ArithmeticEncoder {
   /**
    * Write a single bit, with an associated probability.
    *
-   * @throws if this encoder is closed
+   * @throws If this encoder is closed
    */
   encodeBit(p: number, b: Bit): void {
     assert(!this.closed, 'Stream closed');
@@ -907,14 +903,14 @@ class ArithmeticEncoderImpl implements ArithmeticEncoder {
   }
 
   /**
-   * Close this Arithmetic Encoder. Note: This does *not* close the underlying
+   * Close this Arithmetic Encoder. Note: This does _not_ close the underlying
    * writer. It flushes any pending bits, and writes enough information to the
    * stream to ensure the decoder can restore the original stream.
    *
    * @param terminateStream If true, enough bits are written such that the
-   *    decoder will not have to pad the end of its Reader. Though this
-   *    typically involves an extra bit, it allows for more data to be written
-   *    after in the underlying writer.
+   *   decoder will not have to pad the end of its Reader. Though this typically
+   *   involves an extra bit, it allows for more data to be written after in the
+   *   underlying writer.
    */
   close(terminateStream = false): void {
     if (!this.closed) {

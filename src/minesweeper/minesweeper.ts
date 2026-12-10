@@ -306,8 +306,8 @@ export class MineField implements MineFieldView {
    * Get the unique ID for this mine configuration. If you were to assign each
    * cell a 1 for a mine, and a 0 for no mine, then create a string by
    * concatenating all such rows starting at the top, this method yields the
-   * lexical ordering for all strings of the same length with the same number
-   * of mines.
+   * lexical ordering for all strings of the same length with the same number of
+   * mines.
    */
   getBoardNumber(): bigint {
     if (this._boardNumber === undefined) {
@@ -729,9 +729,7 @@ export class Cell {
     }
     return this.peek();
   }
-  /**
-   * Kind of like openNoExpand, but expands a zero-group.
-   */
+  /** Kind of like openNoExpand, but expands a zero-group. */
   open(attributes?: Record<string, unknown>) {
     this.board.openGroup(this.board.expandZeroGroup([this]), attributes);
   }

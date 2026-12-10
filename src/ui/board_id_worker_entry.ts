@@ -67,7 +67,7 @@ class CachedDecoder {
 }
 
 /**
- * window is undefined when this is loaded as a worker module, and onmessage is
+ * Window is undefined when this is loaded as a worker module, and onmessage is
  * undefined when loaded as a node test
  */
 if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {

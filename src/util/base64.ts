@@ -8,9 +8,7 @@ for (let i = 0; i < base64Digits.length; i++) {
   reverseBase64Digits[base64Digits.charCodeAt(i)] = i;
 }
 
-/**
- * Encode the bitset in Base64. Returns an iterator of individual characters.
- */
+/** Encode the bitset in Base64. Returns an iterator of individual characters. */
 export function encodeBase64(input: BitReader): string {
   const output: string[] = [];
   let val = 0;

@@ -674,9 +674,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
   }
 
-  /**
-   * Update the Game field for a new board
-   */
+  /** Update the Game field for a new board */
   private resetBoard() {
     // reset container
     this.mineFieldBoard.innerHTML = '';

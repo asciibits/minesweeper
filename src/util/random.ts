@@ -9,9 +9,7 @@ export interface BitSource {
   next(): number;
 }
 
-/**
- * The default, high(er) quality source of randomness
- */
+/** The default, high(er) quality source of randomness */
 export class CryptoRandomBitSource implements BitSource {
   private readonly nextIntegers = new Uint32Array(16);
   private nextIndex = 16;
@@ -66,9 +64,7 @@ export class SeededBitSource implements BitSource {
   }
 }
 
-/**
- * Provide generalized random values from a bit source.
- */
+/** Provide generalized random values from a bit source. */
 export class Random {
   private workingBits = 0;
   private availableBits = 0;
@@ -210,9 +206,7 @@ function boundingLog2(n: number | bigint): number {
   return c + (32 - Math.clz32(n));
 }
 
-/**
- * Useful for tests that initialize Javascripts standard seed
- */
+/** Useful for tests that initialize Javascripts standard seed */
 export class RandomBitSource implements BitSource {
   private readonly random: () => number;
   constructor(seed?: number) {
@@ -237,9 +231,7 @@ function getRandomFunction(seed: number): () => number {
   return rand;
 }
 
-/**
- * From: https://github.com/bryc/code/blob/master/jshash/PRNGs.md
- */
+/** From: https://github.com/bryc/code/blob/master/jshash/PRNGs.md */
 function sfc32(a: number, b: number, c: number, d: number) {
   return (): number => {
     a |= 0;
