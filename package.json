@@ -10,7 +10,7 @@
     "prettier-format": "prettier --config .prettierrc '**/*.ts' '**/*.html' '**/*.css' --write",
     "dist": "./dist.sh",
     "dist-full": "npm run clean && npm run build && npm run dist",
-    "lint": "oxlint src && prettier --config .prettierrc --check 'src/**/*.ts'"
+    "lint": "oxlint src && prettier --config .prettierrc --check '**/*.ts' '**/*.html' '**/*.css'"
   },
   "keywords": [],
   "author": "",
@@ -23,7 +23,6 @@
     "jasmine": "^7.0.0",
     "oxlint": "^1.97.0",
     "prettier": "^3.8.1",
-    "ts-node": "^10.9.2",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
   },
