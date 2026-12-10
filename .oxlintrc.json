@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "env": {
+    "browser": true,
+    "jasmine": true
+  },
+  "rules": {
+    "no-inner-declarations": "off",
+    "no-case-declarations": "off",
+    "no-cond-assign": "off",
+    "no-unexpected-multiline": "error",
+    "curly": ["error", "multi-line"],
+    "guard-for-in": "error",
+    "no-caller": "error",
+    "no-extend-native": "error",
+    "no-extra-bind": "error",
+    "no-new-wrappers": "error",
+    "no-throw-literal": "error",
+    "no-with": "error",
+    "prefer-promise-reject-errors": "error",
+    "new-cap": "error",
+    "no-array-constructor": "error",
+    "no-var": "error",
+    "prefer-const": ["error", { "destructuring": "all" }],
+    "prefer-rest-params": "error",
+    "prefer-spread": "error",
+    "constructor-super": "error",
+    "no-this-before-super": "error",
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_" }]
+  }
+}

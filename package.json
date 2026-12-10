@@ -9,7 +9,8 @@
     "clean": "rm -rf ./lib/* ./docs/*",
     "prettier-format": "prettier --config .prettierrc '**/*.ts' '**/*.html' '**/*.css' --write",
     "dist": "./dist.sh",
-    "dist-full": "npm run clean && npm run build && npm run dist"
+    "dist-full": "npm run clean && npm run build && npm run dist",
+    "lint": "oxlint src && prettier --config .prettierrc --check 'src/**/*.ts'"
   },
   "keywords": [],
   "author": "",
@@ -20,6 +21,7 @@
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "jasmine": "^7.0.0",
+    "oxlint": "^1.97.0",
     "prettier": "^3.8.1",
     "ts-node": "^10.9.2",
     "tsx": "^4.21.0",

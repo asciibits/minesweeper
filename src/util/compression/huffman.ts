@@ -151,9 +151,7 @@ function compareByWeight(a: SymbolOrNode, b: SymbolOrNode) {
 }
 
 type PartialHuffmanSymbolOrModel =
-  | HuffmanSymbol
-  | PartialHuffmanModel
-  | undefined;
+  HuffmanSymbol | PartialHuffmanModel | undefined;
 type PartialHuffmanModel = [
   PartialHuffmanSymbolOrModel,
   PartialHuffmanSymbolOrModel,
