@@ -14,7 +14,7 @@ export interface Reader<T, M = T extends Bit ? number : T[]> {
 
   /**
    * @returns A batch of items.
-   * @throws If `itemCount` exceeds `maxBatchSize`, or if it is negative.
+   * @throws If `itemCount` exceeds `maxBatch`, or if it is negative.
    */
   readBatch(itemCount?: number): M;
 

@@ -6,7 +6,6 @@ import {
   BitWriter,
   biterator,
 } from '../io.js';
-import {trace} from '../logging.js';
 import {assert} from '../assert.js';
 
 /**
@@ -16,11 +15,11 @@ import {assert} from '../assert.js';
 export class Arithmetic {
   /** Create an ArithmeticEncoder. */
   static encoder(output: BitWriter): ArithmeticEncoder {
-    return new ArithmeticEncoderImpl(output);
+    return new Float40Encoder(output);
   }
 
-  static decoder(encoded: BitReader, padStream?: boolean): ArithmeticDecoder {
-    return new ArithmeticDecoderImpl(encoded, padStream);
+  static decoder(encoded: BitReader): ArithmeticDecoder {
+    return new Float40Decoder(encoded);
   }
 }
 
@@ -40,13 +39,8 @@ export interface ArithmeticEncoder {
    * Close this Arithmetic Writer. Note: This does _not_ close the underlying
    * writer. It flushes any pending bits, and writes enough information to the
    * stream to ensure the decoder can restore the original stream.
-   *
-   * @param terminateStream If true, enough bits are written such that the
-   *   decoder will not have to pad the end of its Reader. Though this typically
-   *   involves an extra bit, it allows for more data to be written after in the
-   *   underlying writer.
    */
-  close(terminateStream?: boolean): void;
+  close(): void;
 
   /** Returns true if this encoder is closed. */
   isClosed(): boolean;
@@ -172,15 +166,14 @@ export function encodeToWriter(
   input: BitReader,
   coder: ArithmeticCoder,
   writer: BitWriter,
-  options?: {terminateStream?: boolean; count?: number},
+  options?: {count?: number},
 ): void {
-  const terminateStream = options?.terminateStream ?? true;
   const count = options?.count ?? 1;
   const encoder = Arithmetic.encoder(writer);
   for (let i = 0; i < count; i++) {
     coder.encode(input, encoder);
   }
-  encoder.close(terminateStream);
+  encoder.close();
 }
 
 /** Convenience function to encode an input to a bitset. */
@@ -202,17 +195,15 @@ export function encodeToBitSet(
   count?: number,
 ): BitSet {
   let writer: BitSetWriter;
-  let terminateStream = false;
   if (typeof outputOrCount === 'number') {
     count = outputOrCount;
     writer = new BitSetWriter();
   } else {
-    terminateStream = !!outputOrCount;
     writer = outputOrCount ?? new BitSetWriter();
     count = count ?? 1;
   }
 
-  encodeToWriter(input, coder, writer, {terminateStream, count});
+  encodeToWriter(input, coder, writer, {count});
   return writer.bitset;
 }
 
@@ -221,21 +212,19 @@ export function encodeValuesToWriter<V>(
   value: V[],
   coder: ArithmeticValueCoder<V>,
   writer: BitWriter,
-  terminateStream = true,
 ): void {
   const encoder = Arithmetic.encoder(writer);
   for (const val of value) {
     coder.encodeValue(val, encoder);
   }
-  encoder.close(terminateStream);
+  encoder.close();
 }
 export function encodeValueToWriter<V>(
   value: V,
   coder: ArithmeticValueCoder<V>,
   writer: BitWriter,
-  terminateStream = true,
 ): void {
-  return encodeValuesToWriter([value], coder, writer, terminateStream);
+  return encodeValuesToWriter([value], coder, writer);
 }
 
 /** Convenience function to encode a value to a BitSet */
@@ -246,7 +235,7 @@ export function encodeValuesToBitSet<V>(
 ): BitSet {
   const bitset = output ? output.bitset : new BitSet();
   const writer = output ?? bitset.toWriter();
-  encodeValuesToWriter(value, coder, writer, !!output);
+  encodeValuesToWriter(value, coder, writer);
   return bitset;
 }
 export function encodeValueToBitSet<V>(
@@ -266,11 +255,10 @@ export function decodeToWriter(
   encoded: BitReader,
   coder: ArithmeticCoder,
   writer: BitWriter,
-  options?: {count?: number; padStream?: boolean},
+  options?: {count?: number},
 ): void {
   const count = options?.count ?? 1;
-  const padStream = options?.padStream ?? false;
-  const decoder = Arithmetic.decoder(encoded, padStream);
+  const decoder = Arithmetic.decoder(encoded);
   for (let i = 0; i < count; i++) {
     coder.decode(decoder, writer);
   }
@@ -296,16 +284,14 @@ export function decodeToBitSet(
   count?: number,
 ): BitSet {
   let writer: BitSetWriter;
-  let padStream = true;
   if (typeof outputOrCount === 'number') {
     count = outputOrCount;
     writer = new BitSetWriter();
   } else {
-    padStream = !outputOrCount;
     writer = outputOrCount ?? new BitSetWriter();
     count = count ?? 1;
   }
-  decodeToWriter(encoded, coder, writer, {count, padStream});
+  decodeToWriter(encoded, coder, writer, {count});
   return writer.bitset;
 }
 
@@ -313,9 +299,8 @@ export function decodeToBitSet(
 export function decodeValue<V>(
   encoded: BitReader,
   coder: ArithmeticValueCoder<V>,
-  padStream = true,
 ): V {
-  const decoder = Arithmetic.decoder(encoded, padStream);
+  const decoder = Arithmetic.decoder(encoded);
   const value = coder.decodeValue(decoder);
   decoder.close();
   return value;
@@ -325,10 +310,9 @@ export function decodeValues<V>(
   encoded: BitReader,
   coder: ArithmeticValueCoder<V>,
   count: number,
-  padStream = true,
 ): V[] {
   const result: V[] = [];
-  const decoder = Arithmetic.decoder(encoded, padStream);
+  const decoder = Arithmetic.decoder(encoded);
   for (let i = 0; i < count; i++) {
     result.push(coder.decodeValue(decoder));
   }
@@ -612,8 +596,8 @@ function boundedEncoder(
       encoder.encodeBit(p, b);
       bitCount!--;
     },
-    close(terminateStream?: boolean) {
-      encoder.close(terminateStream);
+    close() {
+      encoder.close();
     },
     isClosed() {
       return bitCount! <= 0 || encoder.isClosed();
@@ -649,380 +633,6 @@ function boundedDecoder(
       return bitCount! <= 0 || decoder.isClosed();
     },
   };
-}
-
-// To Keep everything below the 32-bit boundary (avoids dealing with sign
-// weirdness, and keeps it performant with V8 'smi' representation), this is
-// INCLUSIVE
-const MAX = 0x7fffffff;
-const THREE_QUARTER_31_BIT = 0x5fffffff;
-const HALF_31_BIT = 0x40000000;
-const QUARTER_31_BIT = 0x20000000;
-
-/**
- * Implementation class for ArithmeticDecoder.
- *
- * The implementation was inspired (and heavily assisted) by the guide at
- * https://marknelson.us/posts/2014/10/19/data-compression-with-arithmetic-coding.html
- *
- * This implementation uses 31 bits for precision of the windowing values
- * (min/max/mid), and a standard 64-bit float for the probability. This
- * previously used 64-bit float everywhere, which worked very well until it was
- * discovered to be platform dependent. Data encoded on one platform failed to
- * decode on another. The integer math solves that problem nicely, though the
- * code is more complex.
- *
- * There are some issues to consider when using this and its counterpart,
- * ArithmeticEncoderImpl to encode and decode a stream:
- *
- * - The encoder's `close` method must be called to flush any pending data and to
- *   ensure there is enough information in the stream to reproduce the source
- *   stream.
- * - When closing the stream, you can tell the encoder to 'terminate' the stream
- *   by calling `close` with `true`. This usually makes the stream longer by one
- *   bit (sometimes more), but it allows the decoder to consume the exact number
- *   of bits that were encoded, allowing additional information to be safely
- *   written to the stream after the encoded data.
- * - If the encoder is closed without a `true` flag (or an explicit `false`), then
- *   the stream will be shorter, but the decoder may accidentally consume some
- *   number of bits following the encoded data, if there are any. Only use this
- *   option when there is no additional data to be consumed, and use the
- *   `padBits` option on the decoder.
- * - When decoding, `padBits` instructs the decoder how to handle the end of the
- *   encoded stream. When set to `true`, it adds a virtual stream of infinite
- *   zeros to the end of the stream. One side-effect of this is that the caller
- *   can call `decodeBit` forever, and the Decoder will forever provide some
- *   additional data. I.e. the caller needs to manage the stop condition on its
- *   own without relying on the decoder.
- * - When decoding with `padBits` set to false, the decoder will eventually throw
- *   an error when it reaches the end of the encoded stream. Even so, it may
- *   have yielded more bits than were encoded before doing so. The number of
- *   such bits is limited by ceil(-log2(min(p, 1-p)) - 1), where `p` is the
- *   probability given in the `decodeBit` call. For example, p=0.1 yields a
- *   possible extra bit count of 3. Typically, to avoid these extra bits, the
- *   caller needs to maintain some stop condition to decide when the decoding is
- *   complete.
- *
- * For the question: Should I use `terminateStream` and `padBits`? Here is a
- * tl;dr:
- *
- * - Is the data stream going to contain any information after the encoded data?
- *   If yes, use `terminateStream = true` and `padStream = false`
- * - Are you maintaining some 'stop' condition so that calls to `decodeBit` will
- *   stop on their own? (This is often just a bit-counter, or a pattern in the
- *   stream) If not, then use `terminateStream = true` and `padStream = false`
- * - Otherwise, use `terminateStream = false` and `padStream = true`, and save a
- *   couple bits on the output.
- */
-class ArithmeticDecoderImpl implements ArithmeticDecoder {
-  private closed = false;
-  private high = MAX;
-  private low = 0;
-  private value = 0;
-  private rangeMask = MAX;
-
-  constructor(
-    private readonly input: BitReader,
-    private readonly padStream = false,
-  ) {}
-
-  decodeBit(p: number): Bit {
-    assert(!this.closed, 'Stream closed');
-    if (p >= 1) {
-      assert(p === 1, `[Arithmetic.decode] Invalid p: ${p}`);
-      return 0;
-    } else if (p <= 0) {
-      assert(p === 0, `[Arithmetic.encode] Invalid p: ${p}`);
-      return 1;
-    }
-    while (this.high - this.low < QUARTER_31_BIT) {
-      let zoom: string;
-      if (this.high < HALF_31_BIT) {
-        this.high = (this.high << 1) | 1;
-        this.value <<= 1;
-        this.low <<= 1;
-        zoom = 'low';
-      } else if (this.low >= HALF_31_BIT) {
-        this.high = ((this.high << 1) & MAX) | 1;
-        this.value = (this.value << 1) & MAX;
-        this.low = (this.low << 1) & MAX;
-        zoom = 'high';
-      } else {
-        this.high = ((this.high - QUARTER_31_BIT) << 1) | 1;
-        this.value = (this.value - QUARTER_31_BIT) << 1;
-        this.low = (this.low - QUARTER_31_BIT) << 1;
-        zoom = 'mid';
-      }
-      this.rangeMask = (this.rangeMask << 1) | 1;
-      trace('[Arithmetic.decode] zooming %o', () => ({
-        zoom,
-        low: this.low,
-        high: this.high,
-        value: this.value,
-        rangeBits: this.rangeMask,
-      }));
-    }
-
-    const mid = this.low + 1 + Math.trunc(p * (this.high - this.low));
-
-    const logData = () => {
-      return {
-        low: this.low,
-        mid: mid,
-        high: this.high,
-        value: this.value,
-        rangeBits: this.rangeMask,
-        p,
-      };
-    };
-
-    trace('[Arithmetic.decode] working on: %o', logData);
-    for (;;) {
-      if (this.value >= mid) {
-        trace('[Arithmetic.decode] emitting 1 bit. Data: %o', logData);
-        this.low = mid;
-        return 1;
-      } else if (this.value + this.rangeMask < mid) {
-        trace('[Arithmetic.decode] emitting 0 bit. Data: %o', logData);
-        this.high = mid - 1;
-        return 0;
-      } else {
-        if (!this.padStream && this.input.isClosed()) {
-          this.closed = true;
-          assert(false, 'No more bits in the stream');
-        }
-        const bit =
-          this.padStream && this.input.isClosed() ? 0 : this.input.read();
-        this.rangeMask >>>= 1;
-        if (bit) {
-          this.value += this.rangeMask + 1;
-        }
-        trace('[Arithmetic.decode] Reading more. Data: %o', () => ({
-          bit,
-          ...logData(),
-        }));
-      }
-    }
-  }
-  close(): void {
-    this.closed = true;
-  }
-  isClosed(): boolean {
-    return this.closed;
-  }
-}
-
-/**
- * Implementation class for ArithmeticEncoder. See ArithmeticDecoder for general
- * information on implementation details.
- */
-class ArithmeticEncoderImpl implements ArithmeticEncoder {
-  private closed = false;
-
-  // invariant (prior to termination):
-  // MAX >= high >= low >= 0
-  private high = MAX;
-  private low = 0;
-
-  // the number of bits bending resolution to the 01111.. vs 1000.. status
-  private pendingBits = 0;
-
-  // the number of trailing zeros. This is used to pro-actively trim the
-  // trailing zeros when `terminateStream` is false
-  private trailingZeros = 0;
-
-  constructor(
-    private readonly output: BitWriter,
-    state?: {
-      closed: boolean;
-      high: number;
-      low: number;
-      pendingBits: number;
-      trailingZeros: number;
-    },
-  ) {
-    if (state) {
-      this.closed = state.closed;
-      this.high = state.high;
-      this.low = state.low;
-      this.pendingBits = state.pendingBits;
-      this.trailingZeros = state.trailingZeros;
-    }
-  }
-
-  /**
-   * Write a single bit, with an associated probability.
-   *
-   * @throws If this encoder is closed
-   */
-  encodeBit(p: number, b: Bit): void {
-    assert(!this.closed, 'Stream closed');
-    if (p >= 1) {
-      assert(
-        p === 1 && b === 0,
-        `[Arithmetic.encode] Invalid p: ${p}, b: ${b}`,
-      );
-      // nothing to encode
-      trace('[Arithmetic.encode] Got p: 1, no encoding required');
-      return;
-    } else if (p <= 0) {
-      assert(
-        p === 0 && b === 1,
-        `[Arithmetic.encode] Invalid p: ${p}, b: ${b}`,
-      );
-      // nothing to encode
-      trace('[Arithmetic.encode] Got p: 0, no encoding required');
-      return;
-    }
-
-    while (this.high - this.low < QUARTER_31_BIT) {
-      if (this.high < HALF_31_BIT) {
-        this.zoomLow('encode');
-      } else if (this.low >= HALF_31_BIT) {
-        this.zoomHigh('encode');
-      } else {
-        this.zoomMid('encode');
-      }
-    }
-
-    // This needs to stay in sync with the Decoder above
-    const mid = this.low + 1 + Math.trunc(p * (this.high - this.low));
-
-    trace('[Arithmetic.encode] working on: %o', () => ({
-      low: this.low,
-      mid: mid,
-      high: this.high,
-      p,
-      b,
-    }));
-    if (b) {
-      this.low = mid;
-    } else {
-      this.high = mid - 1;
-    }
-  }
-
-  /**
-   * Close this Arithmetic Encoder. Note: This does _not_ close the underlying
-   * writer. It flushes any pending bits, and writes enough information to the
-   * stream to ensure the decoder can restore the original stream.
-   *
-   * @param terminateStream If true, enough bits are written such that the
-   *   decoder will not have to pad the end of its Reader. Though this typically
-   *   involves an extra bit, it allows for more data to be written after in the
-   *   underlying writer.
-   */
-  close(terminateStream = false): void {
-    if (!this.closed) {
-      this.closed = true;
-
-      if (terminateStream) {
-        while (this.high < MAX || this.low > 0) {
-          if (this.low > 0 && this.high >= THREE_QUARTER_31_BIT) {
-            this.zoomHigh('terminating');
-          } else if (this.high < MAX && this.low <= QUARTER_31_BIT) {
-            this.zoomLow('terminating');
-          } else {
-            this.zoomMid('terminating');
-          }
-        }
-        if (this.pendingBits) {
-          // rare, but it is technically possible for pending bits to be set
-          // here (requires low and high to be exactly set to 0 and 1
-          // respectively after a zoom-mid)
-          this.writeBit(1);
-          trace('[Arithmetic.close] Terminating pending: 1');
-        }
-        // finish off all the remaining zeros
-        for (; this.trailingZeros; --this.trailingZeros) {
-          this.output.write(0);
-        }
-      } else {
-        // different approach when not terminating - just find a viable
-        // candidate with the fewest number of bits
-        while (this.low > 0 || this.pendingBits) {
-          if (this.high >= HALF_31_BIT) {
-            this.zoomHigh('closing');
-          } else {
-            this.zoomLow('closing');
-          }
-        }
-      }
-    }
-  }
-
-  /** Returns true if this encoder is closed. */
-  isClosed(): boolean {
-    return this.closed;
-  }
-
-  clone(writer: BitWriter): ArithmeticEncoder {
-    return new ArithmeticEncoderImpl(writer, {
-      closed: this.closed,
-      high: this.high,
-      low: this.low,
-      pendingBits: this.pendingBits,
-      trailingZeros: this.trailingZeros,
-    });
-  }
-
-  private zoomHigh(debug: string) {
-    this.writeBit(1);
-    this.high = ((this.high << 1) & MAX) | 1;
-    this.low = this.low & HALF_31_BIT ? (this.low << 1) & MAX : 0;
-    trace('[Arithmetic.zoom] %s %o', debug, () => ({
-      zoom: 'high',
-      low: this.low,
-      high: this.high,
-    }));
-  }
-
-  private zoomLow(debug: string) {
-    this.writeBit(0);
-    this.high = this.high & HALF_31_BIT ? MAX : (this.high << 1) | 1;
-    this.low = this.low << 1;
-    trace('[Arithmetic.zoom] %s %o', debug, () => ({
-      zoom: 'low',
-      low: this.low,
-      high: this.high,
-    }));
-  }
-
-  private zoomMid(debug: string) {
-    this.pendingBits++;
-    this.high =
-      this.high >= THREE_QUARTER_31_BIT
-        ? MAX
-        : ((this.high - QUARTER_31_BIT) << 1) | 1;
-    this.low =
-      this.low <= QUARTER_31_BIT ? 0 : (this.low - QUARTER_31_BIT) << 1;
-    trace('[Arithmetic.zoom] %s %o', debug, () => ({
-      zoom: 'mid',
-      low: this.low,
-      high: this.high,
-    }));
-  }
-
-  /**
-   * Helper function for writing bits. This manager the pendingBits and
-   * trailingZeros.
-   */
-  private writeBit(bit: Bit) {
-    if (bit) {
-      for (; this.trailingZeros; --this.trailingZeros) this.output.write(0);
-      this.output.write(1);
-      this.trailingZeros = this.pendingBits;
-      this.pendingBits = 0;
-    } else {
-      if (this.pendingBits) {
-        for (; this.trailingZeros >= 0; --this.trailingZeros) {
-          this.output.write(0);
-        }
-        for (; this.pendingBits; --this.pendingBits) this.output.write(1);
-      }
-      ++this.trailingZeros;
-    }
-  }
 }
 
 /** A node in the Arithmetic Model */
@@ -1098,4 +708,212 @@ function generateModelTree(symbols: ArithmeticSymbol[]): Node {
   }
 
   return normalizeTree(root)!;
+}
+
+const TWO_8 = 2 ** 8; // 2^8
+const TWO_32 = 2 ** 32; // 2^32
+const TWO_40 = 2 ** 40; // 2^40
+const MAX_40 = TWO_40 - 1; // 2^40 - 1 (0xffffffffff)
+const INV_2_32 = 1 / TWO_32; // 1 / 2^32 (shifts right 32 bits)
+
+const REV8 = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
+  let b = i;
+  let r = 0;
+  for (let j = 0; j < 8; j++) {
+    r = (r << 1) | (b & 1);
+    b >>>= 1;
+  }
+  REV8[i] = r;
+}
+
+/**
+ * Arithmetic encoder operating over a 40-bit integer range (`0 .. 2^40 - 1`)
+ * stored in standard IEEE-754 JavaScript `number`s.
+ *
+ * Strategy:
+ *
+ * - **Why 40 bits / 8-bit cadence in JS:** Using a single `number` below
+ *   `Number.MAX_SAFE_INTEGER` (2^53 - 1) lets interval splitting (`Math.trunc`)
+ *   and comparison run in native floating-point/integer ops without `BigInt` or
+ *   multi-word emulation. Whenever the top 8 bits (`Math.floor(x * INV_2_32)`)
+ *   of `low` and `high` match, `x >>> 0` strips those 8 bits in a single
+ *   bitwise op and `* TWO_8` shifts the lower 32 bits back into the 40-bit
+ *   window.
+ * - **Straddling:** If `low` and `high` straddle a `2^32` boundary, the window
+ *   can temporarily narrow below 32 bits; however, `low === high` guarantees
+ *   matching top 8 bits and immediately renormalizes back to 8 bits, so
+ *   interval inversion cannot occur and compression loss is negligible.
+ * - **Endianness (`REV8`):** `BitWriter` batches are LSB-first while arithmetic
+ *   coding is MSB-first. Reversing each emitted byte via `REV8` keeps the
+ *   output stream uniformly MSB-first in one table lookup per 8 encoded bits.
+ * - **End of stream:** Streams are assumed to be self-delimiting (callers know
+ *   when to stop decoding) with implicit zero-padding on decode. `close()`
+ *   emits the minimal prefix whose zero-padded value lies within `[this.low,
+ *   this.high]` (omitting trailing zeros), and leaves `writer` open.
+ */
+class Float40Encoder implements ArithmeticEncoder {
+  private low = 0;
+  private high = MAX_40;
+  private closed = false;
+
+  constructor(private readonly writer: BitWriter) {}
+
+  /**
+   * Encode a single bit. This method will occasionally write 8 encoded bits to
+   * `writer`.
+   */
+  encodeBit(p: number, b: Bit) {
+    assert(!this.closed, 'Encoder is closed');
+    assert(!(p <= 0 && b === 0), 'Invalid 0-bit with 0% probability');
+    assert(!(p >= 1.0 && b !== 0), 'Invalid 1-bit with 100% probability');
+    if (p <= 0 || p >= 1.0) {
+      return;
+    }
+
+    const mid = this.low + Math.trunc((this.high - this.low) * p);
+
+    if (b !== 0) {
+      this.low = mid + 1;
+    } else {
+      this.high = mid;
+    }
+
+    let top = Math.floor(this.low * INV_2_32);
+    while (top === Math.floor(this.high * INV_2_32)) {
+      this.writer.writeBatch(REV8[top], 8);
+      this.low = (this.low >>> 0) * TWO_8;
+      this.high = (this.high >>> 0) * TWO_8 + 0xff;
+      top = Math.floor(this.low * INV_2_32);
+    }
+  }
+
+  /**
+   * Flushes the common leading bits of `low` and `high`. If `low` already has
+   * all zeros in the remaining bits, trailing zeros are trimmed; otherwise a
+   * `'1'` bit is appended so the zero-padded value falls within `[this.low,
+   * this.high]`.
+   */
+  close() {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+
+    const lowTop8 = Math.floor(this.low * INV_2_32);
+    const highTop8 = Math.floor(this.high * INV_2_32);
+    const bitsMatch = Math.clz32(lowTop8 ^ highTop8) - 24;
+    let word = bitsMatch === 0 ? 0 : lowTop8 >>> (8 - bitsMatch);
+    let bitCount = bitsMatch;
+
+    const remMask = (1 << (8 - bitsMatch)) - 1;
+    if ((lowTop8 & remMask) === 0 && this.low >>> 0 === 0) {
+      while (bitCount > 0 && (word & 1) === 0) {
+        word >>>= 1;
+        bitCount--;
+      }
+    } else {
+      word = (word << 1) | 1;
+      bitCount++;
+    }
+
+    if (bitCount > 0) {
+      this.writer.writeBatch(REV8[word << (8 - bitCount)], bitCount);
+    }
+  }
+
+  isClosed(): boolean {
+    return this.closed;
+  }
+
+  clone(writer: BitWriter): ArithmeticEncoder {
+    const encoder = new Float40Encoder(writer);
+    encoder.low = this.low;
+    encoder.high = this.high;
+    encoder.closed = this.closed;
+
+    return encoder;
+  }
+}
+
+/**
+ * Arithmetic decoder paired with {@link Float40Encoder}, maintaining a matching
+ * 40-bit `[low, high]` window and 40-bit `encoded` lookahead buffer.
+ *
+ * Strategy:
+ *
+ * - **Lookahead & renormalization:** Pre-loads 40 bits (5 bytes) on construction
+ *   and shifts in 1 byte via `loadEncoded()` whenever the top 8 bits of `low`
+ *   and `high` match, mirroring `Float40Encoder`.
+ * - **Zero-padding & EOF handling:** Assumes callers stop decoding via their own
+ *   framing/count rather than an explicit EOF marker, and treats the stream
+ *   past `reader.isClosed()` as an infinite sequence of `0` bits. In
+ *   `loadEncoded()`, reading `count < 8` bits at EOF leaves bits `count..7` of
+ *   `raw` as `0`; passing `raw` through `REV8[raw]` places the read bits into
+ *   the high bits `7..(8 - count)` and automatically zero-pads the low bits.
+ */
+class Float40Decoder implements ArithmeticDecoder {
+  private low = 0;
+  private high = MAX_40;
+
+  private encoded = 0;
+  private closed = false;
+
+  constructor(private readonly reader: BitReader) {
+    // load 40 bits into encoded
+    for (let i = 0; i < 5; i++) {
+      this.loadEncoded();
+    }
+  }
+
+  private loadEncoded() {
+    let raw = 0;
+    let count = 0;
+    while (count < 8 && !this.reader.isClosed()) {
+      const take = Math.min(8 - count, this.reader.pending());
+      raw |= this.reader.readBatch(take) << count;
+      count += take;
+    }
+
+    this.low = (this.low >>> 0) * TWO_8;
+    this.high = (this.high >>> 0) * TWO_8 + 0xff;
+    this.encoded = (this.encoded >>> 0) * TWO_8 + REV8[raw];
+  }
+
+  decodeBit(p: number): Bit {
+    assert(!this.closed, 'Decoder is closed');
+    if (p <= 0.0) {
+      return 1;
+    }
+    if (p >= 1.0) {
+      return 0;
+    }
+
+    const mid = this.low + Math.trunc((this.high - this.low) * p);
+
+    let bit: Bit;
+    if (this.encoded <= mid) {
+      bit = 0;
+      this.high = mid;
+    } else {
+      bit = 1;
+      this.low = mid + 1;
+    }
+
+    while (
+      Math.floor(this.low * INV_2_32) === Math.floor(this.high * INV_2_32)
+    ) {
+      this.loadEncoded();
+    }
+
+    return bit;
+  }
+
+  close() {
+    this.closed = true;
+  }
+
+  isClosed() {
+    return this.closed;
+  }
 }
