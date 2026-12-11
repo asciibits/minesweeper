@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-npx esbuild ./src/ui/index.ts ./src/ui/board_id_worker_entry.ts --bundle --splitting --minify --format=esm --external:xmlhttprequest --outdir=docs
+npx esbuild ./src/ui/index.ts ./src/ui/board_id_worker_entry.ts --bundle --splitting --minify --format=esm --alias:xmlhttprequest=./src/util/xmlhttprequest_shim.ts --outdir=docs
 cp ./ui/icon.svg docs/
 cp ./ui/favicon.ico docs/
 npx css-minify -f ./ui/minestyle.css -o docs/

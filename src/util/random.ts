@@ -49,6 +49,19 @@ export class SeededBitSource implements BitSource {
     }
     return this.source[--this.sourceCount];
   }
+
+  static async fromRandomOrg(
+    apiKey: string,
+    sourceCount = 16,
+  ): Promise<SeededBitSource> {
+    const {RandomOrgClient} = await import('@randomorg/core');
+    const randomClient = new RandomOrgClient(apiKey, {
+      blockingTimeout: 60000,
+      httpTimeout: 10000,
+    });
+    const source = await randomClient.generateBlobs(1, sourceCount * 32);
+    return new SeededBitSource(source);
+  }
 }
 
 /** Provide generalized random values from a bit source. */

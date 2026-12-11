@@ -1,4 +1,4 @@
-<svg width="26rem" height="2rem" xmlns="http://www.w3.org/2000/svg">
+<svg width="26rem" height="4rem" xmlns="http://www.w3.org/2000/svg">
   <style>
     @font-face {
       font-family: 'Minesweeper';
@@ -15,26 +15,47 @@
   </style>
   <defs>
     <linearGradient id="flagGradient" x2="0" y2="100%">
-      <stop offset="50%" stop-color="red" />
+      <stop offset="50%" stop-color="#fe3d3d" />
       <stop offset="50%" stop-color="black" />
     </linearGradient>
     <radialGradient id="bombGradient" cx="45%" cy="45%" r="40%">
       <stop offset="50%" stop-color="transparent" />
-      <stop offset="50%" stop-color="red" />
+      <stop offset="50%" stop-color="#ff0000" />
+    </radialGradient>
+    <linearGradient id="flagGradientDark" x2="0" y2="100%">
+      <stop offset="50%" stop-color="#f65757" />
+      <stop offset="50%" stop-color="black" />
+    </linearGradient>
+    <radialGradient id="bombGradientDark" cx="45%" cy="45%" r="40%">
+      <stop offset="50%" stop-color="transparent" />
+      <stop offset="50%" stop-color="#ed6666" />
     </radialGradient>
   </defs>
-  <text x="3rem" y="1rem" fill="blue">1</text>
-  <text x="5rem" y="1rem" fill="green">2</text>
-  <text x="7rem" y="1rem" fill="red">3</text>
-  <text x="9rem" y="1rem" fill="navy">4</text>
-  <text x="11rem" y="1rem" fill="brown">5</text>
-  <text x="13rem" y="1rem" fill="teal">6</text>
-  <text x="15rem" y="1rem" fill="black">7</text>
-  <text x="17rem" y="1rem" fill="grey">8</text>
+  <text x="3rem" y="1rem" fill="#0000f6">1</text>
+  <text x="5rem" y="1rem" fill="#027601">2</text>
+  <text x="7rem" y="1rem" fill="#eb0201">3</text>
+  <text x="9rem" y="1rem" fill="#00007f">4</text>
+  <text x="11rem" y="1rem" fill="#7f0101">5</text>
+  <text x="13rem" y="1rem" fill="#007f7f">6</text>
+  <text x="15rem" y="1rem" fill="#000000">7</text>
+  <text x="17rem" y="1rem" fill="#6f6f6f">8</text>
   <text x="19rem" y="1rem" fill="black">*</text>
   <text x="21rem" y="1rem" fill="url(#flagGradient)">`</text>
   <rect x="22rem" y="0" width="2rem" height="2rem" fill="url(#bombGradient)"></rect>
   <text x="23rem" y="1rem" fill="black">*</text>
-  <rect x="24rem" y="0" width="2rem" height="2rem" fill="#ffa0a0"></rect>
+  <rect x="24rem" y="0" width="2rem" height="2rem" fill="#fe9f9e"></rect>
   <text x="25rem" y="1rem" fill="url(#flagGradient)">`</text>
-</svg>
+  <text x="3rem" y="3rem" fill="#7bc5ff">1</text>
+  <text x="5rem" y="3rem" fill="#66c166">2</text>
+  <text x="7rem" y="3rem" fill="#fe7687">3</text>
+  <text x="9rem" y="3rem" fill="#ed87fe">4</text>
+  <text x="11rem" y="3rem" fill="#dca827">5</text>
+  <text x="13rem" y="3rem" fill="#66caca">6</text>
+  <text x="15rem" y="3rem" fill="#979797">7</text>
+  <text x="17rem" y="3rem" fill="#6b737c">8</text>
+  <text x="19rem" y="3rem" fill="black">*</text>
+  <text x="21rem" y="3rem" fill="url(#flagGradient)">`</text>
+  <rect x="22rem" y="2rem" width="2rem" height="2rem" fill="url(#bombGradientDark)"></rect>
+  <text x="23rem" y="3rem" fill="black">*</text>
+  <rect x="24rem" y="2rem" width="2rem" height="2rem" fill="#873636"></rect>
+  <text x="25rem" y="3rem" fill="url(#flagGradientDark)">`</text></svg>
