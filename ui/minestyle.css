@@ -608,7 +608,7 @@ body.complete #reset {
   display: grid;
   grid-column: 1;
   grid-row: 3;
-  grid-template-columns: repeat(auto-fill, 2em);
+  grid-template-columns: repeat(var(--board-width, 1), 2rem);
   border-width: 0.4rem;
   margin: 0.7rem;
 }

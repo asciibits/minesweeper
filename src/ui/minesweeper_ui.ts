@@ -45,6 +45,14 @@ export function initUi(win: Window) {
 class MinesweeperUi implements EncodeBoardIdListener {
   // the Board data
   private readonly board: MineBoard;
+  private getCellElement(cell: Cell): HTMLButtonElement {
+    return this.cellElements[
+      cell.position.y * this.boardWidth + cell.position.x
+    ];
+  }
+
+  private boardWidth = 0;
+  private cellElements: HTMLButtonElement[] = [];
   private readonly boardIdWorker: BoardIdWorker;
 
   // the UI elements
@@ -264,7 +272,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private handleCellEvent(cell: Cell, event: CellEvent) {
-    const elem = getCellElement(cell);
+    const elem = this.getCellElement(cell);
     if (!elem) {
       return;
     }
@@ -430,7 +438,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           return undefined;
         }
         // get the width of one square
-        const cellElement = getCellElement(cell);
+        const cellElement = this.getCellElement(cell);
         const {width, height} = cellElement?.getBoundingClientRect?.() ?? {
           width: 0,
           height: 0,
@@ -509,7 +517,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         (x + width) % width,
         (y + height) % height,
       );
-      const cellElement = getCellElement(cell);
+      const cellElement = this.getCellElement(cell);
       if (this.previousActiveCell) {
         this.previousActiveCell.tabIndex = -1;
       }
@@ -685,18 +693,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const touchListener = (e: TouchEvent) => this.handleCellTouchEvent(e);
     const keyListener = (e: KeyboardEvent) => this.handleCellKeyEvent(e);
 
+    this.boardWidth = w;
+    this.cellElements = [];
+    this.mineFieldBoard.style.setProperty('--board-width', String(w));
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const elem = document.createElement('button');
         elem.tabIndex = -1;
         elem.classList.add('cell');
         elem.classList.add('closed');
-        elem.style.setProperty('grid-row', String(y + 1));
         elem.setAttribute('x', String(x));
         elem.setAttribute('y', String(y));
 
         const cell = this.board.getCell(x, y);
-        cell.setAttribute('element', elem);
+        this.cellElements.push(elem);
 
         cell.addListener(cellListener);
         elem.addEventListener('mousedown', mouseListener);
@@ -961,7 +971,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (this.previousActiveCell) {
       this.previousActiveCell.tabIndex = -1;
     }
-    this.previousActiveCell = getCellElement(cell);
+    this.previousActiveCell = this.getCellElement(cell);
     this.previousActiveCell.tabIndex = 0;
     if (cell.isOpened() && allowChord) {
       cell.chord();
@@ -974,7 +984,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (this.previousActiveCell) {
       this.previousActiveCell.tabIndex = -1;
     }
-    this.previousActiveCell = getCellElement(cell);
+    this.previousActiveCell = this.getCellElement(cell);
     this.previousActiveCell.tabIndex = 0;
     if (cell.isOpened() && this.allowFlagChordElement.checked) {
       cell.chord();
@@ -1046,9 +1056,7 @@ function getPosition(cell: unknown): Position | null {
   return null;
 }
 
-function getCellElement(cell: Cell): HTMLButtonElement {
-  return cell.getAttribute('element') as HTMLButtonElement;
-}
+
 
 interface ConfigState {
   colorPalette?: 'SYSTEM' | 'LIGHT' | 'DARK';
