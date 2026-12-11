@@ -1056,8 +1056,6 @@ function getPosition(cell: unknown): Position | null {
   return null;
 }
 
-
-
 interface ConfigState {
   colorPalette?: 'SYSTEM' | 'LIGHT' | 'DARK';
   width?: number;
