@@ -1050,26 +1050,3 @@ function getInferredData(cell: Cell): InferredCellInfo {
 function clearInferredData(cell: Cell) {
   cell.setAttribute('inferred', undefined);
 }
-
-// export interface Group {
-//   numberedCells: Set<Cell>;
-//   unknownCells: Set<Cell>;
-// }
-
-// export interface Cell
-
-// export class BorderGroupDetector {
-//   const groups: Group[] = [];
-//   const cellToGroupMap = new Map<Cell, Group>();
-
-//   // constructor(private readonly MineBoardView view) {
-//   //   for (const cell of view.getAllCells()) {
-//   //     const state = cell.getState();
-//   //     if (state === CellState.MINE) {
-//   //       // ??
-//   //     }
-//   //     // if (cell.getCellState())
-//   //   }
-//   // }
-
-// }

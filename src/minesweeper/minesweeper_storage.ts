@@ -502,17 +502,7 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
   encodeValue(cells: OpenState[], encoder: ArithmeticEncoder) {
     trace('[OpenStateCoder.encodeValue] encoding: %o', cells);
     const tally = generateTally(this.width, this.height, this.mineField, cells);
-    if (tally.opened === 0 && tally.flags === 0) {
-      trace('[OpenStateCoder.encodeValue] encoding closed board');
-      // untouched board. Encode with a single '0'
-      encoder.encodeBit(0.5, 0);
-      return;
-    } else {
-      trace('[OpenStateCoder.encodeValue] encoding tally: %o', tally);
-      // board with data - emit single '1' before the tally data
-      encoder.encodeBit(0.5, 1);
-      this.tallyCoder.encodeValue(tally, encoder);
-    }
+    this.tallyCoder.encodeValue(tally, encoder);
 
     // flagRatio indicates the flagging style of game-play... a value near or
     // greater than 1 indicates 'full-flag', a value near zero indicates
@@ -570,15 +560,7 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
   }
 
   decodeValue(decoder: ArithmeticDecoder): OpenState[] {
-    const hasViewData = decoder.decodeBit(0.5);
     const cells: OpenState[] = [];
-    if (!hasViewData) {
-      // no more data encoded - all cells are closed
-      for (let i = this.width * this.height; i > 0; i--) {
-        cells.push(OpenState.CLOSED);
-      }
-      return cells;
-    }
 
     const tally = this.tallyCoder.decodeValue(decoder);
     const flagRatio =
@@ -905,40 +887,8 @@ export function bezier(cx: number, x: number) {
   if (cx === 0.5 || x === 0 || x === 1) return x;
 
   const s = 2 * cx - 1;
-  const n = cx - sqrt(cx * cx - x * s);
+  const n = cx - Math.sqrt(cx * cx - x * s);
   return (1 / s - 1) * n + (n * n) / s;
-}
-
-/**
- * This is a defensive sqrt - since the Javascript spec allows for
- * implementation approximations (see
- * https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.sqrt), we
- * want to avoid implementation sqpecific implementations. Here, we assume that
- * sqrt returns one of the two double values immediately around the algebraic
- * value. If it is the one larger, then it steps down to the next double.
- */
-function sqrt(v: number) {
-  let s = Math.sqrt(v);
-  let i = 0;
-  while (v < s * s) {
-    let g = s * (1.0 - Number.EPSILON / 2);
-    if (g === s) {
-      g = s - Number.MIN_VALUE;
-    }
-    const b = g + (s - g) / 2;
-    if (b < s && b > g) {
-      g = b;
-    }
-    const c = (g + s) / 2;
-    if (c < s && c > g) {
-      g = c;
-    }
-    s = g;
-    if (++i > 100) {
-      throw new Error('Error normalizing sqrt');
-    }
-  }
-  return s;
 }
 
 /**

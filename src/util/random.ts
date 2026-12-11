@@ -1,4 +1,3 @@
-import {RandomOrgClient} from '@randomorg/core';
 import {assert} from './assert.js';
 
 export interface BitSource {
@@ -49,18 +48,6 @@ export class SeededBitSource implements BitSource {
       }
     }
     return this.source[--this.sourceCount];
-  }
-
-  static async fromRandomOrg(
-    apiKey: string,
-    sourceCount = 16,
-  ): Promise<SeededBitSource> {
-    const randomClient = new RandomOrgClient(apiKey, {
-      blockingTimeout: 60000,
-      httpTimeout: 10000,
-    });
-    const source = await randomClient.generateBlobs(1, sourceCount * 32);
-    return new SeededBitSource(source);
   }
 }
 
