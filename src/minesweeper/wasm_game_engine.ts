@@ -1,12 +1,17 @@
 import {
   BoardConfig,
+  BoardHunter,
+  DifficultyLevel,
   Dimensions,
+  HuntCriteria,
   Point,
   Game as WasmGame,
 } from 'minesweeper_solver_wasm';
 import {
+  BoardCriteriaConfig,
   BoardEvent,
   BoardEventType,
+  BoardStats,
   CellEventType,
   CellVisibleState,
   GameBoardListener,
@@ -28,6 +33,82 @@ function fillRandomBytes(byteCount: number): Uint8Array {
   return buf;
 }
 
+function buildHuntCriteria(boardCriteria?: BoardCriteriaConfig): HuntCriteria {
+  const criteria = boardCriteria?.noGuess
+    ? HuntCriteria.no_guess()
+    : new HuntCriteria();
+  const minScore =
+    boardCriteria && boardCriteria.minDifficulty > 0
+      ? boardCriteria.minDifficulty
+      : undefined;
+  const maxScore =
+    boardCriteria && boardCriteria.maxDifficulty < 15
+      ? boardCriteria.maxDifficulty
+      : undefined;
+  if (minScore !== undefined || maxScore !== undefined) {
+    criteria.with_difficulty_score(minScore, maxScore);
+  }
+  for (const [levelStr, rule] of Object.entries(
+    boardCriteria?.levelRules ?? {},
+  )) {
+    const level = Number(levelStr) as DifficultyLevel;
+    if (rule === 'PROHIBITED') {
+      criteria.with_waves(level, undefined, 0);
+    } else if (rule === 'REQUIRED') {
+      criteria.with_waves(level, 1, undefined);
+    }
+  }
+  return criteria;
+}
+
+function hasActiveBoardCriteria(boardCriteria?: BoardCriteriaConfig): boolean {
+  if (!boardCriteria) return false;
+  if (
+    boardCriteria.noGuess ||
+    boardCriteria.minDifficulty > 0 ||
+    boardCriteria.maxDifficulty < 15
+  ) {
+    return true;
+  }
+  return Object.values(boardCriteria.levelRules).some(
+    rule => rule !== 'ALLOWED',
+  );
+}
+
+/** Runs a brief calibration benchmark and returns microseconds per cell. */
+export function calibrateHuntSpeed(): number {
+  const hunter = new BoardHunter(BoardConfig.expert(), new HuntCriteria());
+  try {
+    return hunter.calibrate();
+  } finally {
+    hunter.free();
+  }
+}
+
+/** Estimates hunt duration in ms, or undefined if criteria are unsatisfiable. */
+export function estimateHuntDurationMs(
+  config: GameConfig,
+  usPerCell: number,
+): number | undefined {
+  if (!hasActiveBoardCriteria(config.boardCriteria)) {
+    return 0;
+  }
+  const boardConfig = BoardConfig.from_dimensions(
+    new Dimensions(config.width, config.height),
+    config.mines,
+  );
+  const criteria = buildHuntCriteria(config.boardCriteria);
+  const estimate = criteria.estimate_for_with_us_per_cell(
+    boardConfig,
+    usPerCell,
+  );
+  try {
+    return estimate.expected_duration_ms();
+  } finally {
+    estimate.free();
+  }
+}
+
 /**
  * GameEngine backed by the `minesweeper_solver_wasm` WebAssembly crate.
  *
@@ -41,6 +122,8 @@ export class WasmGameEngine implements GameEngine {
   private height = 1;
   private mineCount = 0;
   private initialClick = OpeningRestrictions.ZERO;
+  private boardCriteria?: BoardCriteriaConfig;
+  private huntedDifficultyScore?: number;
 
   private opened: boolean[] = [false];
   private flagged: boolean[] = [false];
@@ -81,6 +164,23 @@ export class WasmGameEngine implements GameEngine {
       return this.accumulatedElapsedMs + (Date.now() - this.clockStartedAt);
     }
     return this.accumulatedElapsedMs;
+  }
+
+  getBoardStats(): BoardStats | undefined {
+    if (!this.wasmGame) {
+      return undefined;
+    }
+    const bbbv = this.wasmGame.bbbv();
+    let difficultyScore = this.huntedDifficultyScore;
+    if (difficultyScore === undefined) {
+      const stats = this.wasmGame.inference_stats();
+      try {
+        difficultyScore = stats.difficulty_score(this.width * this.height);
+      } finally {
+        stats.free();
+      }
+    }
+    return {bbbv, difficultyScore};
   }
 
   isStarted(): boolean {
@@ -260,6 +360,7 @@ export class WasmGameEngine implements GameEngine {
       config.height,
       config.mines,
       config.initialClick ?? OpeningRestrictions.ZERO,
+      config.boardCriteria,
     );
     this.emitBoardEvent(BoardEventType.RESET);
   }
@@ -379,11 +480,13 @@ export class WasmGameEngine implements GameEngine {
     height: number,
     mineCount: number,
     initialClick: OpeningRestrictions,
+    boardCriteria?: BoardCriteriaConfig,
   ): void {
     this.width = width;
     this.height = height;
     this.mineCount = mineCount;
     this.initialClick = initialClick;
+    this.boardCriteria = boardCriteria;
 
     const size = width * height;
     this.opened = new Array<boolean>(size).fill(false);
@@ -400,6 +503,7 @@ export class WasmGameEngine implements GameEngine {
     this.complete = false;
     this.accumulatedElapsedMs = 0;
     this.clockStartedAt = undefined;
+    this.huntedDifficultyScore = undefined;
   }
 
   private materializeGame(firstClick: Position): void {
@@ -407,6 +511,24 @@ export class WasmGameEngine implements GameEngine {
       new Dimensions(this.width, this.height),
       this.mineCount,
     );
+    if (hasActiveBoardCriteria(this.boardCriteria)) {
+      const criteria = buildHuntCriteria(this.boardCriteria);
+      if (this.initialClick === OpeningRestrictions.ZERO) {
+        criteria.with_fixed_zero_region(new Point(firstClick.x, firstClick.y));
+      } else if (this.initialClick === OpeningRestrictions.NO_MINE) {
+        criteria.with_fixed_safe_cell(new Point(firstClick.x, firstClick.y));
+      }
+      const hunter = new BoardHunter(config, criteria);
+      try {
+        const hunted = hunter.hunt(fillRandomBytes);
+        this.huntedDifficultyScore = hunted.difficulty_score();
+        this.wasmGame = hunted.into_game();
+      } finally {
+        hunter.free();
+      }
+      return;
+    }
+
     switch (this.initialClick) {
       case OpeningRestrictions.ZERO:
         this.wasmGame = WasmGame.random_zero_region(

@@ -140,4 +140,25 @@ describe('WasmGameEngine', () => {
     expect(restored.getHeight()).toBe(4);
     expect(restored.getMineCount()).toBe(4);
   });
+
+  it('uses BoardHunter when boardCriteria is active', () => {
+    const engine = new WasmGameEngine();
+    engine.reset({
+      width: 9,
+      height: 9,
+      mines: 10,
+      initialClick: OpeningRestrictions.ZERO,
+      boardCriteria: {
+        noGuess: true,
+        minDifficulty: 0,
+        maxDifficulty: 15,
+        levelRules: {2: 'PROHIBITED'},
+      },
+    });
+
+    engine.openCell({x: 4, y: 4});
+    expect(engine.getCellState({x: 4, y: 4}).isOpened).toBeTrue();
+    expect(engine.getCellState({x: 4, y: 4}).value).toBe(0);
+    expect(engine.isExploded()).toBeFalse();
+  });
 });

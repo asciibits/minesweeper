@@ -57,12 +57,29 @@ export enum CellEventType {
   RESET,
 }
 
+export type DifficultyLevelRule = 'ALLOWED' | 'PROHIBITED' | 'REQUIRED';
+
+/** Board-hunting criteria for filtering generated boards. */
+export interface BoardCriteriaConfig {
+  noGuess: boolean;
+  minDifficulty: number;
+  maxDifficulty: number;
+  levelRules: Record<number, DifficultyLevelRule>;
+}
+
+/** Summary statistics for an active/materialized board. */
+export interface BoardStats {
+  bbbv: number;
+  difficultyScore: number;
+}
+
 /** Configuration required to start a new game. */
 export interface GameConfig {
   width: number;
   height: number;
   mines: number;
   initialClick?: OpeningRestrictions;
+  boardCriteria?: BoardCriteriaConfig;
 }
 
 /** Coordinate-addressed cell state exposed to the UI. */
@@ -96,6 +113,7 @@ export interface GameEngine {
   getMineCount(): number;
   getMinesRemaining(): number;
   getTimeElapsed(): number;
+  getBoardStats(): BoardStats | undefined;
   isStarted(): boolean;
   isComplete(): boolean;
   isExploded(): boolean;

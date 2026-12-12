@@ -1,14 +1,20 @@
 import initWasm from 'minesweeper_solver_wasm';
 import {
+  BoardCriteriaConfig,
   BoardEvent,
   BoardEventType,
   CellEventType,
+  DifficultyLevelRule,
   GameCellEvent,
   GameEngine,
   OpeningRestrictions,
   Position,
 } from '../minesweeper/game_engine.js';
-import {WasmGameEngine} from '../minesweeper/wasm_game_engine.js';
+import {
+  WasmGameEngine,
+  calibrateHuntSpeed,
+  estimateHuntDurationMs,
+} from '../minesweeper/wasm_game_engine.js';
 import {
   BoardIdWorker,
   EncodeBoardIdListener,
@@ -56,6 +62,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly widthElement: HTMLInputElement;
   private readonly heightElement: HTMLInputElement;
   private readonly mineCountElement: HTMLInputElement;
+  private readonly noGuessElement: HTMLInputElement;
+  private readonly difficultyMinElement: HTMLInputElement;
+  private readonly difficultyMaxElement: HTMLInputElement;
+  private readonly difficultyScoreRange: HTMLElement;
+  private readonly difficultyScoreValue: HTMLElement;
+  private readonly difficultyLevelElements: HTMLSelectElement[];
+  private readonly huntEstimateElement: HTMLElement;
+  private readonly boardStatsElement: HTMLElement;
+  private readonly usPerCell: number;
   private readonly expertPreset: HTMLButtonElement;
   private readonly intermediatePreset: HTMLButtonElement;
   private readonly beginnerPreset: HTMLButtonElement;
@@ -92,6 +107,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   ) {
     // Initialize the game engine
     this.game = new WasmGameEngine();
+    this.usPerCell = calibrateHuntSpeed();
     this.game.addBoardListener(e => this.handleBoardEvent(e));
     this.game.addCellListener(e => this.handleCellEvent(e));
 
@@ -104,6 +120,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.widthElement = elements.widthElement;
     this.heightElement = elements.heightElement;
     this.mineCountElement = elements.mineCountElement;
+    this.noGuessElement = elements.noGuessElement;
+    this.difficultyMinElement = elements.difficultyMinElement;
+    this.difficultyMaxElement = elements.difficultyMaxElement;
+    this.difficultyScoreRange = elements.difficultyScoreRange;
+    this.difficultyScoreValue = elements.difficultyScoreValue;
+    this.difficultyLevelElements = elements.difficultyLevelElements;
+    this.huntEstimateElement = elements.huntEstimateElement;
+    this.boardStatsElement = elements.boardStatsElement;
     this.expertPreset = elements.expertPreset;
     this.intermediatePreset = elements.intermediatePreset;
     this.beginnerPreset = elements.beginnerPreset;
@@ -140,6 +164,34 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.minePossibleElement,
     ]) {
       el.addEventListener('change', configChangeHandler);
+    }
+    this.noGuessElement.addEventListener('change', () => {
+      const openingChanged = this.syncOpeningStyleForNoGuess();
+      this.updateHuntEstimate();
+      this.saveState();
+      if (openingChanged && !this.game.isStarted()) {
+        this.rebuildMineField();
+      }
+    });
+    this.difficultyMinElement.addEventListener('input', () => {
+      this.updateDifficultyRange('MIN');
+      this.updateHuntEstimate();
+    });
+    this.difficultyMaxElement.addEventListener('input', () => {
+      this.updateDifficultyRange('MAX');
+      this.updateHuntEstimate();
+    });
+    this.difficultyMinElement.addEventListener('change', () =>
+      this.saveState(),
+    );
+    this.difficultyMaxElement.addEventListener('change', () =>
+      this.saveState(),
+    );
+    for (const el of this.difficultyLevelElements) {
+      el.addEventListener('change', () => {
+        this.updateHuntEstimate();
+        this.saveState();
+      });
     }
     const presetClickHandler = (e: Event) => this.handlePresetClickEvent(e);
     this.expertPreset.addEventListener('click', presetClickHandler);
@@ -228,6 +280,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // this.resetButton.innerText = '😀';
         this.updateMinesRemaining();
         this.updateTimer();
+        this.updateBoardStats();
         this.resetBoard();
         this.widthElement.value = String(this.game.getWidth());
         this.heightElement.value = String(this.game.getHeight());
@@ -243,6 +296,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case BoardEventType.FIRST_MOVE:
         // this.resetButton.innerText = '🤔';
         this.bodyElement.classList.add('in_progress');
+        this.updateBoardStats();
         break;
       case BoardEventType.CELLS_OPENED:
         this.requestBoardEncode(e.attributes);
@@ -529,6 +583,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
 
     this.highlightActivePreset();
+    this.updateHuntEstimate();
     this.saveState();
 
     switch (e.target) {
@@ -785,13 +840,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
       this.game.applyBoardState(state, {DECODING: true});
     } else {
-      const {width, height, mines, initialClick} = this.getBoardConfig();
-      this.game.reset({width, height, mines, initialClick});
+      const {width, height, mines, initialClick, boardCriteria} =
+        this.getBoardConfig();
+      this.game.reset({width, height, mines, initialClick, boardCriteria});
     }
   }
 
   private getBoardConfig() {
-    let {width, height, mineCount, initialClick} = this.getSettings();
+    let {width, height, mineCount, initialClick, boardCriteria} =
+      this.getSettings();
 
     if (!width || isNaN(width) || width < 1) {
       width = 1;
@@ -814,7 +871,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         initialClick = OpeningRestrictions.ANY;
       }
     }
-    return {width, height, mines: mineCount, initialClick};
+    return {width, height, mines: mineCount, initialClick, boardCriteria};
   }
 
   private updateMenuDimensions(
@@ -875,6 +932,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const singleClickChord = this.singleClickChordElement.checked;
     const allowFlagChord = this.allowFlagChordElement.checked;
     const openOnPress = this.openOnPressElement.checked;
+    const levelRules: Record<number, DifficultyLevelRule> = {};
+    for (const el of this.difficultyLevelElements) {
+      const level = Number(el.dataset['level']);
+      if (!isNaN(level)) {
+        levelRules[level] = el.value as DifficultyLevelRule;
+      }
+    }
     return {
       colorPalette,
       width,
@@ -885,6 +949,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
       singleClickChord,
       allowFlagChord,
       openOnPress,
+      boardCriteria: {
+        noGuess: this.noGuessElement.checked,
+        minDifficulty: this.difficultyMinElement.valueAsNumber,
+        maxDifficulty: this.difficultyMaxElement.valueAsNumber,
+        levelRules,
+      },
     };
   }
 
@@ -911,6 +981,85 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.singleClickChord ?? false;
     this.allowFlagChordElement.checked = configState?.allowFlagChord ?? false;
     this.openOnPressElement.checked = configState?.openOnPress ?? false;
+    this.noGuessElement.checked = configState?.boardCriteria?.noGuess ?? false;
+    this.syncOpeningStyleForNoGuess();
+    this.difficultyMinElement.value = String(
+      configState?.boardCriteria?.minDifficulty ?? 0,
+    );
+    this.difficultyMaxElement.value = String(
+      configState?.boardCriteria?.maxDifficulty ?? 15,
+    );
+    this.updateDifficultyRange();
+    for (const el of this.difficultyLevelElements) {
+      const level = Number(el.dataset['level']);
+      el.value = configState?.boardCriteria?.levelRules?.[level] ?? 'ALLOWED';
+    }
+    this.updateHuntEstimate();
+  }
+
+  private updateHuntEstimate() {
+    const durationMs = estimateHuntDurationMs(
+      this.getBoardConfig(),
+      this.usPerCell,
+    );
+    this.huntEstimateElement.classList.remove('slow');
+    if (durationMs === undefined) {
+      this.huntEstimateElement.textContent = 'Est. hunt: unsatisfiable';
+      this.huntEstimateElement.classList.add('slow');
+    } else if (durationMs === 0) {
+      this.huntEstimateElement.textContent = 'Est. hunt: instant';
+    } else if (durationMs < 1000) {
+      this.huntEstimateElement.textContent = `Est. hunt: ~${Math.round(durationMs)} ms`;
+    } else if (durationMs < 60_000) {
+      const sec = durationMs / 1000;
+      this.huntEstimateElement.textContent = `Est. hunt: ~${sec.toFixed(1)} s`;
+      if (durationMs >= 5000) {
+        this.huntEstimateElement.classList.add('slow');
+      }
+    } else {
+      const min = durationMs / 60_000;
+      this.huntEstimateElement.textContent = `Est. hunt: ~${min.toFixed(1)} min`;
+      this.huntEstimateElement.classList.add('slow');
+    }
+  }
+
+  private syncOpeningStyleForNoGuess(): boolean {
+    const noGuess = this.noGuessElement.checked;
+    this.noMineElement.disabled = noGuess;
+    this.minePossibleElement.disabled = noGuess;
+    if (noGuess && !this.openAreaElement.checked) {
+      this.openAreaElement.checked = true;
+      return true;
+    }
+    return false;
+  }
+
+  private updateDifficultyRange(changed?: 'MIN' | 'MAX') {
+    const minLimit = 0;
+    const maxLimit = 15;
+    const minGap = 2.0;
+    let minVal = this.difficultyMinElement.valueAsNumber;
+    let maxVal = this.difficultyMaxElement.valueAsNumber;
+
+    if (isNaN(minVal)) minVal = minLimit;
+    if (isNaN(maxVal)) maxVal = maxLimit;
+
+    if (changed === 'MIN' && minVal > maxVal - minGap) {
+      minVal = Math.max(minLimit, maxVal - minGap);
+      this.difficultyMinElement.value = String(minVal);
+    } else if (changed === 'MAX' && maxVal < minVal + minGap) {
+      maxVal = Math.min(maxLimit, minVal + minGap);
+      this.difficultyMaxElement.value = String(maxVal);
+    } else if (maxVal - minVal < minGap) {
+      maxVal = Math.min(maxLimit, minVal + minGap);
+      this.difficultyMaxElement.value = String(maxVal);
+    }
+
+    const minPct = ((minVal - minLimit) / (maxLimit - minLimit)) * 100;
+    const maxPct = ((maxVal - minLimit) / (maxLimit - minLimit)) * 100;
+    this.difficultyScoreRange.style.setProperty('--min-pct', `${minPct}%`);
+    this.difficultyScoreRange.style.setProperty('--max-pct', `${maxPct}%`);
+    this.difficultyScoreValue.textContent = `${minVal.toFixed(1)} – ${maxVal.toFixed(1)}`;
   }
 
   private saveState() {
@@ -951,6 +1100,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private updateMinesRemaining() {
     this.minesRemainingDisplay.setValue(this.game.getMinesRemaining());
   }
+  private updateBoardStats() {
+    const stats = this.game.getBoardStats();
+    this.boardStatsElement.textContent = stats
+      ? `Difficulty: ${stats.difficultyScore.toFixed(2)} · 3BV: ${stats.bbbv}`
+      : '';
+  }
   private updateTimer() {
     if (this.timerDisplay.setValue(this.game.getTimeElapsed() / 1000)) {
       this.updateElapsedTime();
@@ -967,7 +1122,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (cell.isOpened && allowChord) {
       this.game.chordCell(pos);
     } else if (!cell.isFlagged && allowOpen) {
-      this.game.openCell(pos);
+      if (!this.game.isStarted()) {
+        // Yield a frame so any open menu dismissal paints before board
+        // generation/hunting runs, and show a wait cursor while thinking.
+        this.bodyElement.classList.add('hunting');
+        this.win.requestAnimationFrame(() => {
+          setTimeout(() => {
+            try {
+              this.game.openCell(pos);
+            } finally {
+              this.bodyElement.classList.remove('hunting');
+            }
+          }, 0);
+        });
+      } else {
+        this.game.openCell(pos);
+      }
     }
   }
 
@@ -1057,6 +1227,7 @@ interface ConfigState {
   singleClickChord?: boolean;
   allowFlagChord?: boolean;
   openOnPress?: boolean;
+  boardCriteria?: BoardCriteriaConfig;
 }
 
 class DigitalDisplay {
@@ -1365,17 +1536,46 @@ function getDocumentElements(win: Window) {
   const debugElement = win.document.getElementById(
     'debug_element',
   ) as HTMLElement;
+  const noGuessElement = win.document.getElementById(
+    'no_guess',
+  ) as HTMLInputElement;
+  const difficultyMinElement = win.document.getElementById(
+    'difficulty_min',
+  ) as HTMLInputElement;
+  const difficultyMaxElement = win.document.getElementById(
+    'difficulty_max',
+  ) as HTMLInputElement;
+  const difficultyScoreRange = win.document.getElementById(
+    'difficulty_score_range',
+  ) as HTMLElement;
+  const difficultyScoreValue = win.document.getElementById(
+    'difficulty_score_value',
+  ) as HTMLElement;
+  const difficultyLevelElements = Array.from(
+    win.document.querySelectorAll<HTMLSelectElement>(
+      '.difficulty_level_row select',
+    ),
+  );
+  const huntEstimateElement = win.document.getElementById(
+    'hunt_estimate',
+  ) as HTMLElement;
+  const boardStatsElement = win.document.getElementById(
+    'board_stats',
+  ) as HTMLElement;
 
   const boardConfigMenu = new Menu(boardMenu, boardMenuPulldown, [
     [expertPreset, intermediatePreset, beginnerPreset],
     [widthElement],
     [heightElement],
     [mineCountElement],
+    [noMineElement, openAreaElement, minePossibleElement],
+    [noGuessElement],
+    [difficultyMinElement, difficultyMaxElement],
+    ...difficultyLevelElements.map(el => [el]),
   ]);
 
   const settingsMenu = new Menu(settingsMenuElement, settingsMenuPulldown, [
     [systemColor, lightColor, darkColor],
-    [noMineElement, openAreaElement, minePossibleElement],
     [allowUndoElement],
     [singleClickChordElement],
     [allowFlagChordElement],
@@ -1390,6 +1590,14 @@ function getDocumentElements(win: Window) {
     widthElement,
     heightElement,
     mineCountElement,
+    noGuessElement,
+    difficultyMinElement,
+    difficultyMaxElement,
+    difficultyScoreRange,
+    difficultyScoreValue,
+    difficultyLevelElements,
+    huntEstimateElement,
+    boardStatsElement,
     expertPreset,
     intermediatePreset,
     beginnerPreset,
