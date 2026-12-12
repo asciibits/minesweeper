@@ -575,6 +575,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
             this.processClick(pos, true, false);
           }
         }
+        this.getCellElement(pos)?.blur();
         break;
       case 'mouseenter':
         this.cellMouseDownButtons &= event.buttons;
@@ -1295,9 +1296,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (!this.isActiveHintModifier(key)) {
       return;
     }
-    if (key === 'Alt') {
-      event.preventDefault();
-    }
+    event.preventDefault();
     if (!isDown) {
       this.clearHintOverlays();
       return;
