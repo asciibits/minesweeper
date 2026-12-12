@@ -124,7 +124,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           progress.bestScore !== undefined
             ? ` · Max difficulty: ${progress.bestScore.toFixed(2)}`
             : '';
-        this.boardStatsElement.textContent = `Hunting... ${progress.attempts} boards (${rate}/s)${scorePart}`;
+        this.boardStatsElement.textContent = `Searching... ${progress.attempts} boards (${rate}/s)${scorePart}`;
         this.cancelHuntElement.hidden = false;
         this.useHardestElement.hidden =
           !progress.hasBestBoard || Date.now() - this.huntStartedAt < 2000;
@@ -1134,21 +1134,21 @@ class MinesweeperUi implements EncodeBoardIdListener {
         : rawDurationMs;
     this.huntEstimateElement.classList.remove('slow');
     if (durationMs === undefined) {
-      this.huntEstimateElement.textContent = 'Est. hunt: unsatisfiable';
+      this.huntEstimateElement.textContent = 'Est. search: unsatisfiable';
       this.huntEstimateElement.classList.add('slow');
     } else if (durationMs === 0) {
-      this.huntEstimateElement.textContent = 'Est. hunt: instant';
+      this.huntEstimateElement.textContent = 'Est. search: instant';
     } else if (durationMs < 1000) {
-      this.huntEstimateElement.textContent = `Est. hunt: ~${Math.round(durationMs)} ms`;
+      this.huntEstimateElement.textContent = `Est. search: ~${Math.round(durationMs)} ms`;
     } else if (durationMs < 60_000) {
       const sec = durationMs / 1000;
-      this.huntEstimateElement.textContent = `Est. hunt: ~${sec.toFixed(1)} s`;
+      this.huntEstimateElement.textContent = `Est. search: ~${sec.toFixed(1)} s`;
       if (durationMs >= 5000) {
         this.huntEstimateElement.classList.add('slow');
       }
     } else {
       const min = durationMs / 60_000;
-      this.huntEstimateElement.textContent = `Est. hunt: ~${min.toFixed(1)} min`;
+      this.huntEstimateElement.textContent = `Est. search: ~${min.toFixed(1)} min`;
       this.huntEstimateElement.classList.add('slow');
     }
   }
@@ -1245,7 +1245,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const {attempts, durationMs} = stats.huntStats;
       const elapsedSec = Math.max(durationMs / 1000, 0.001);
       const rate = Math.round(attempts / elapsedSec);
-      text += ` · Hunted ${attempts} boards in ${elapsedSec.toFixed(1)}s (${rate}/s)`;
+      text += ` · Scanned ${attempts} boards in ${elapsedSec.toFixed(1)}s (${rate}/s)`;
     }
     this.boardStatsElement.textContent = text;
   }
