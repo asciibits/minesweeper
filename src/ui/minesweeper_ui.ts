@@ -73,6 +73,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly huntEstimateElement: HTMLElement;
   private readonly boardStatsElement: HTMLElement;
   private readonly cancelHuntElement: HTMLButtonElement;
+  private readonly useHardestElement: HTMLButtonElement;
+  private huntStartedAt = 0;
   private readonly usPerCell: number;
   private readonly expertPreset: HTMLButtonElement;
   private readonly intermediatePreset: HTMLButtonElement;
@@ -118,6 +120,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
             : '';
         this.boardStatsElement.textContent = `Hunting... ${progress.attempts} boards${scorePart}`;
         this.cancelHuntElement.hidden = false;
+        this.useHardestElement.hidden =
+          !progress.hasBestBoard || Date.now() - this.huntStartedAt < 2000;
       }),
     );
     this.usPerCell = calibrateHuntSpeed();
@@ -142,11 +146,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.huntEstimateElement = elements.huntEstimateElement;
     this.boardStatsElement = elements.boardStatsElement;
     this.cancelHuntElement = elements.cancelHuntElement;
+    this.useHardestElement = elements.useHardestElement;
     this.cancelHuntElement.addEventListener('click', () => {
       this.huntWorker.cancelPending();
       this.bodyElement.classList.remove('hunting');
       this.cancelHuntElement.hidden = true;
+      this.useHardestElement.hidden = true;
       this.updateBoardStats();
+    });
+    this.useHardestElement.addEventListener('click', () => {
+      this.huntWorker.useBestSoFar();
     });
     this.expertPreset = elements.expertPreset;
     this.intermediatePreset = elements.intermediatePreset;
@@ -1224,14 +1233,18 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (cell.isOpened && allowChord) {
       this.game.chordCell(pos);
     } else if (!cell.isFlagged && allowOpen) {
+      this.huntStartedAt = Date.now();
       this.bodyElement.classList.add('hunting');
       void Promise.resolve(this.game.openCell(pos))
-        .catch(() => {
-          // Ignore cancelled hunts when the board is reset mid-hunt.
+        .catch(err => {
+          if (!(err instanceof Error && err.message === 'Hunt cancelled')) {
+            this.logError(err);
+          }
         })
         .finally(() => {
           this.bodyElement.classList.remove('hunting');
           this.cancelHuntElement.hidden = true;
+          this.useHardestElement.hidden = true;
           this.updateBoardStats();
         });
     }
@@ -1661,6 +1674,9 @@ function getDocumentElements(win: Window) {
   const cancelHuntElement = win.document.getElementById(
     'cancel_hunt',
   ) as HTMLButtonElement;
+  const useHardestElement = win.document.getElementById(
+    'use_hardest',
+  ) as HTMLButtonElement;
 
   const boardConfigMenu = new Menu(boardMenu, boardMenuPulldown, [
     [expertPreset, intermediatePreset, beginnerPreset],
@@ -1698,6 +1714,7 @@ function getDocumentElements(win: Window) {
     huntEstimateElement,
     boardStatsElement,
     cancelHuntElement,
+    useHardestElement,
     expertPreset,
     intermediatePreset,
     beginnerPreset,

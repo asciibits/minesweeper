@@ -34,6 +34,81 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
         new Dimensions(req.width, req.height),
         req.mines,
       );
+      const hasMinDifficulty = req.boardCriteria.minDifficulty > 0;
+
+      if (hasMinDifficulty) {
+        // Hunt in short chunks without minDifficulty so we can track and
+        // preserve the hardest qualifying board found so far.
+        const chunkCriteria = buildHuntCriteria({
+          ...req.boardCriteria,
+          minDifficulty: 0,
+        });
+        if (req.initialClick === OpeningRestrictions.ZERO) {
+          chunkCriteria.with_fixed_zero_region(
+            new Point(req.firstClick.x, req.firstClick.y),
+          );
+        } else if (req.initialClick === OpeningRestrictions.NO_MINE) {
+          chunkCriteria.with_fixed_safe_cell(
+            new Point(req.firstClick.x, req.firstClick.y),
+          );
+        }
+
+        const hunter = new BoardHunter(config, chunkCriteria);
+        let totalAttempts = 0;
+        let bestScore = -Infinity;
+        try {
+          for (;;) {
+            const limits = new SolveLimits();
+            limits.with_max_duration_ms(150);
+            const outcome = hunter.hunt_hardest_with_limits(
+              limits,
+              fillRandomBytes,
+            );
+            totalAttempts += outcome.attempts();
+            const board = outcome.into_board();
+            if (board) {
+              const score = board.difficulty_score();
+              if (score >= req.boardCriteria.minDifficulty) {
+                const mineMap = board.mine_map();
+                board.free();
+                const response: HuntWorkerResponse = {
+                  type: 'RESULT',
+                  requestId: req.requestId,
+                  mineMap,
+                  difficultyScore: score,
+                };
+                postMessage(response, {transfer: [mineMap.buffer]});
+                return;
+              }
+              if (score > bestScore) {
+                bestScore = score;
+                const mineMap = board.mine_map();
+                board.free();
+                const progressMsg: HuntWorkerResponse = {
+                  type: 'PROGRESS',
+                  requestId: req.requestId,
+                  attempts: totalAttempts,
+                  bestScore,
+                  mineMap,
+                };
+                postMessage(progressMsg, {transfer: [mineMap.buffer]});
+                continue;
+              }
+              board.free();
+            }
+            const progressMsg: HuntWorkerResponse = {
+              type: 'PROGRESS',
+              requestId: req.requestId,
+              attempts: totalAttempts,
+              bestScore: bestScore > -Infinity ? bestScore : undefined,
+            };
+            postMessage(progressMsg);
+          }
+        } finally {
+          hunter.free();
+        }
+      }
+
       const criteria = buildHuntCriteria(req.boardCriteria);
       if (req.initialClick === OpeningRestrictions.ZERO) {
         criteria.with_fixed_zero_region(
@@ -67,26 +142,22 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
             return true;
           },
         );
+        const hunted = outcome.into_board();
+        if (!hunted) {
+          throw new Error('Hunt stopped without finding a board');
+        }
         try {
-          const hunted = outcome.into_board();
-          if (!hunted) {
-            throw new Error('Hunt stopped without finding a board');
-          }
-          try {
-            const mineMap = hunted.mine_map();
-            const difficultyScore = hunted.difficulty_score();
-            const response: HuntWorkerResponse = {
-              type: 'RESULT',
-              requestId: req.requestId,
-              mineMap,
-              difficultyScore,
-            };
-            postMessage(response, {transfer: [mineMap.buffer]});
-          } finally {
-            hunted.free();
-          }
+          const mineMap = hunted.mine_map();
+          const difficultyScore = hunted.difficulty_score();
+          const response: HuntWorkerResponse = {
+            type: 'RESULT',
+            requestId: req.requestId,
+            mineMap,
+            difficultyScore,
+          };
+          postMessage(response, {transfer: [mineMap.buffer]});
         } finally {
-          outcome.free();
+          hunted.free();
         }
       } finally {
         hunter.free();

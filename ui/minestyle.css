@@ -1029,14 +1029,14 @@ body.hunting * {
   text-align: left;
 }
 
-.cancel_hunt {
+.hunt_action {
   order: -1;
   width: auto;
   padding: 0.15rem 0.55rem;
   font-size: 0.8rem;
 }
 
-.cancel_hunt[hidden] {
+.hunt_action[hidden] {
   display: none;
 }
 

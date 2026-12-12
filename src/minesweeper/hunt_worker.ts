@@ -17,6 +17,7 @@ export interface HuntRequest {
 export interface HuntProgressInfo {
   attempts: number;
   bestScore?: number;
+  hasBestBoard?: boolean;
 }
 
 export interface HuntResult {
@@ -47,6 +48,7 @@ export class HuntWorker {
     resolve: (result: HuntResult) => void;
     reject: (err: unknown) => void;
     onProgress?: (progress: HuntProgressInfo) => void;
+    bestBoard?: HuntResult;
   };
 
   constructor() {
@@ -74,9 +76,16 @@ export class HuntWorker {
         return;
       }
       if (msg.type === 'PROGRESS') {
+        if (msg.mineMap && msg.bestScore !== undefined) {
+          this.pending.bestBoard = {
+            mineMap: msg.mineMap,
+            difficultyScore: msg.bestScore,
+          };
+        }
         this.pending.onProgress?.({
           attempts: msg.attempts ?? 0,
           bestScore: msg.bestScore,
+          hasBestBoard: this.pending.bestBoard !== undefined,
         });
         return;
       }
@@ -107,6 +116,18 @@ export class HuntWorker {
       const payload: HuntWorkerRequest = {...request, requestId};
       this.worker.postMessage(payload);
     });
+  }
+
+  useBestSoFar(): boolean {
+    if (!this.pending?.bestBoard) {
+      return false;
+    }
+    const {resolve, bestBoard} = this.pending;
+    this.pending = undefined;
+    this.worker.terminate();
+    this.worker = this.createWorker();
+    resolve(bestBoard);
+    return true;
   }
 
   cancelPending(): void {
