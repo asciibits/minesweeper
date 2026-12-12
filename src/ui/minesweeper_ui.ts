@@ -1344,19 +1344,23 @@ class MinesweeperUi implements EncodeBoardIdListener {
       for (let i = 0; i < probs.length; i++) {
         const p = probs[i];
         if (p === undefined) continue;
-        const pct = Math.round(p * 100);
         const pos = {x: i % width, y: Math.floor(i / width)};
         const isFlagged = this.game.getCellState(pos).isFlagged;
-        if (isFlagged) {
-          if (pct === 100) {
-            continue;
-          }
-          if (pct === 0) {
-            this.cellElements[i]?.classList.add('hint_wrong');
-            continue;
-          }
+        const elem = this.cellElements[i];
+        if (!elem) continue;
+        if (p === 0) {
+          elem.classList.add(isFlagged ? 'hint_wrong' : 'hint_safe');
+          continue;
         }
-        this.cellElements[i]?.setAttribute('data-prob', String(pct));
+        if (p === 1) {
+          if (!isFlagged) {
+            elem.classList.add('hint_mine');
+          }
+          continue;
+        }
+        const label =
+          p < 0.01 ? '<1' : p > 0.99 ? '>99' : String(Math.round(p * 100));
+        elem.setAttribute('data-prob', label);
       }
     }
   }
