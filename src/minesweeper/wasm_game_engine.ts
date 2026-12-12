@@ -23,6 +23,7 @@ import {
   OpeningRestrictions,
   Position,
 } from './game_engine.js';
+import {HuntRequest, HuntResult} from './hunt_worker.js';
 import {KnownBoardState, OpenState} from './minesweeper_storage.js';
 
 const CLOCK_INTERVAL_MS = 200;
@@ -33,7 +34,9 @@ function fillRandomBytes(byteCount: number): Uint8Array {
   return buf;
 }
 
-function buildHuntCriteria(boardCriteria?: BoardCriteriaConfig): HuntCriteria {
+export function buildHuntCriteria(
+  boardCriteria?: BoardCriteriaConfig,
+): HuntCriteria {
   const criteria = boardCriteria?.noGuess
     ? HuntCriteria.no_guess()
     : new HuntCriteria();
@@ -143,6 +146,10 @@ export class WasmGameEngine implements GameEngine {
   private readonly boardListeners: GameBoardListener[] = [];
   private readonly cellListeners: GameCellListener[] = [];
 
+  constructor(
+    private readonly huntBoard?: (req: HuntRequest) => Promise<HuntResult>,
+  ) {}
+
   getWidth(): number {
     return this.width;
   }
@@ -199,14 +206,49 @@ export class WasmGameEngine implements GameEngine {
     return this.cellStateAt(this.indexOf(pos), pos);
   }
 
-  openCell(pos: Position): void {
+  openCell(pos: Position): void | Promise<void> {
     const idx = this.indexOf(pos);
     if (this.opened[idx] || this.flagged[idx]) {
       return;
     }
     if (!this.wasmGame) {
+      if (
+        this.huntBoard &&
+        hasActiveBoardCriteria(this.boardCriteria) &&
+        this.boardCriteria
+      ) {
+        return this.huntAndOpen(pos, this.boardCriteria);
+      }
       this.materializeGame(pos);
     }
+    this.openPoints([pos]);
+  }
+
+  private async huntAndOpen(
+    pos: Position,
+    boardCriteria: BoardCriteriaConfig,
+  ): Promise<void> {
+    const result = await this.huntBoard!({
+      width: this.width,
+      height: this.height,
+      mines: this.mineCount,
+      firstClick: pos,
+      initialClick: this.initialClick,
+      boardCriteria,
+    });
+    const minePoints: Point[] = [];
+    for (let y = 0, i = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++, i++) {
+        if (result.mineMap[i] === 1) {
+          minePoints.push(new Point(x, y));
+        }
+      }
+    }
+    this.huntedDifficultyScore = result.difficultyScore;
+    this.wasmGame = WasmGame.from_points(
+      new Dimensions(this.width, this.height),
+      minePoints,
+    );
     this.openPoints([pos]);
   }
 

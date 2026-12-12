@@ -19,6 +19,7 @@ import {
   BoardIdWorker,
   EncodeBoardIdListener,
 } from '../minesweeper/board_id_worker.js';
+import {HuntWorker} from '../minesweeper/hunt_worker.js';
 import {
   EncodedBoardState,
   KnownBoardState,
@@ -56,6 +57,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private boardWidth = 0;
   private cellElements: HTMLButtonElement[] = [];
   private readonly boardIdWorker: BoardIdWorker;
+  private readonly huntWorker: HuntWorker;
 
   // the UI elements
   private readonly bodyElement: HTMLBodyElement;
@@ -70,6 +72,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly difficultyLevelElements: HTMLSelectElement[];
   private readonly huntEstimateElement: HTMLElement;
   private readonly boardStatsElement: HTMLElement;
+  private readonly cancelHuntElement: HTMLButtonElement;
   private readonly usPerCell: number;
   private readonly expertPreset: HTMLButtonElement;
   private readonly intermediatePreset: HTMLButtonElement;
@@ -106,7 +109,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
     elapsedTime?: string,
   ) {
     // Initialize the game engine
-    this.game = new WasmGameEngine();
+    this.huntWorker = new HuntWorker();
+    this.game = new WasmGameEngine(req =>
+      this.huntWorker.hunt(req, progress => {
+        const scorePart =
+          progress.bestScore !== undefined
+            ? ` · Max difficulty: ${progress.bestScore.toFixed(2)}`
+            : '';
+        this.boardStatsElement.textContent = `Hunting... ${progress.attempts} boards${scorePart}`;
+        this.cancelHuntElement.hidden = false;
+      }),
+    );
     this.usPerCell = calibrateHuntSpeed();
     this.game.addBoardListener(e => this.handleBoardEvent(e));
     this.game.addCellListener(e => this.handleCellEvent(e));
@@ -128,6 +141,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.difficultyLevelElements = elements.difficultyLevelElements;
     this.huntEstimateElement = elements.huntEstimateElement;
     this.boardStatsElement = elements.boardStatsElement;
+    this.cancelHuntElement = elements.cancelHuntElement;
+    this.cancelHuntElement.addEventListener('click', () => {
+      this.huntWorker.cancelPending();
+      this.bodyElement.classList.remove('hunting');
+      this.cancelHuntElement.hidden = true;
+      this.updateBoardStats();
+    });
     this.expertPreset = elements.expertPreset;
     this.intermediatePreset = elements.intermediatePreset;
     this.beginnerPreset = elements.beginnerPreset;
@@ -166,10 +186,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       el.addEventListener('change', configChangeHandler);
     }
     this.noGuessElement.addEventListener('change', () => {
-      const openingChanged = this.syncOpeningStyleForNoGuess();
+      this.syncOpeningStyleForNoGuess();
       this.updateHuntEstimate();
       this.saveState();
-      if (openingChanged && !this.game.isStarted()) {
+      if (!this.game.isStarted()) {
         this.rebuildMineField();
       }
     });
@@ -181,16 +201,91 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.updateDifficultyRange('MAX');
       this.updateHuntEstimate();
     });
-    this.difficultyMinElement.addEventListener('change', () =>
-      this.saveState(),
-    );
-    this.difficultyMaxElement.addEventListener('change', () =>
-      this.saveState(),
-    );
+    this.difficultyMinElement.addEventListener('change', () => {
+      this.saveState();
+      if (!this.game.isStarted()) {
+        this.rebuildMineField();
+      }
+    });
+    this.difficultyMaxElement.addEventListener('change', () => {
+      this.saveState();
+      if (!this.game.isStarted()) {
+        this.rebuildMineField();
+      }
+    });
+    this.difficultyScoreRange.addEventListener('pointerdown', e => {
+      if (
+        e.target === this.difficultyMinElement ||
+        e.target === this.difficultyMaxElement
+      ) {
+        return;
+      }
+      const rect = this.difficultyScoreRange.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.min(
+        Math.max((e.clientX - rect.left) / rect.width, 0),
+        1,
+      );
+      const clicked = Math.round(ratio * 15 * 2) / 2;
+      const minVal = this.difficultyMinElement.valueAsNumber;
+      const maxVal = this.difficultyMaxElement.valueAsNumber;
+      const moveMin =
+        clicked < minVal ||
+        (clicked <= maxVal &&
+          Math.abs(clicked - minVal) <= Math.abs(clicked - maxVal));
+      if (moveMin) {
+        this.difficultyMinElement.value = String(clicked);
+        this.updateDifficultyRange('MIN');
+      } else {
+        this.difficultyMaxElement.value = String(clicked);
+        this.updateDifficultyRange('MAX');
+      }
+      this.updateHuntEstimate();
+      this.saveState();
+      if (!this.game.isStarted()) {
+        this.rebuildMineField();
+      }
+    });
+    this.difficultyScoreRange.addEventListener('pointerdown', e => {
+      if (
+        e.target === this.difficultyMinElement ||
+        e.target === this.difficultyMaxElement
+      ) {
+        return;
+      }
+      const rect = this.difficultyScoreRange.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.min(
+        Math.max((e.clientX - rect.left) / rect.width, 0),
+        1,
+      );
+      const clicked = Math.round(ratio * 15 * 2) / 2;
+      const minVal = this.difficultyMinElement.valueAsNumber;
+      const maxVal = this.difficultyMaxElement.valueAsNumber;
+      const moveMin =
+        clicked < minVal ||
+        (clicked <= maxVal &&
+          Math.abs(clicked - minVal) <= Math.abs(clicked - maxVal));
+      if (moveMin) {
+        this.difficultyMinElement.value = String(clicked);
+        this.updateDifficultyRange('MIN');
+      } else {
+        this.difficultyMaxElement.value = String(clicked);
+        this.updateDifficultyRange('MAX');
+      }
+      this.updateHuntEstimate();
+      this.saveState();
+      if (!this.game.isStarted()) {
+        this.rebuildMineField();
+      }
+    });
     for (const el of this.difficultyLevelElements) {
       el.addEventListener('change', () => {
         this.updateHuntEstimate();
         this.saveState();
+        if (!this.game.isStarted()) {
+          this.rebuildMineField();
+        }
       });
     }
     const presetClickHandler = (e: Event) => this.handlePresetClickEvent(e);
@@ -840,6 +935,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
       this.game.applyBoardState(state, {DECODING: true});
     } else {
+      this.huntWorker.cancelPending();
+      this.bodyElement.classList.remove('hunting');
+      this.cancelHuntElement.hidden = true;
       const {width, height, mines, initialClick, boardCriteria} =
         this.getBoardConfig();
       this.game.reset({width, height, mines, initialClick, boardCriteria});
@@ -1074,8 +1172,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
   ): Position | undefined {
     if (event.defaultPrevented) return undefined;
 
-    if (this.game.isExploded() || this.game.isComplete()) {
-      // no more action until game is reset
+    if (
+      this.game.isExploded() ||
+      this.game.isComplete() ||
+      this.bodyElement.classList.contains('hunting')
+    ) {
+      // no more action until game is reset or hunt finishes
       return undefined;
     }
     if (event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) {
@@ -1122,22 +1224,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (cell.isOpened && allowChord) {
       this.game.chordCell(pos);
     } else if (!cell.isFlagged && allowOpen) {
-      if (!this.game.isStarted()) {
-        // Yield a frame so any open menu dismissal paints before board
-        // generation/hunting runs, and show a wait cursor while thinking.
-        this.bodyElement.classList.add('hunting');
-        this.win.requestAnimationFrame(() => {
-          setTimeout(() => {
-            try {
-              this.game.openCell(pos);
-            } finally {
-              this.bodyElement.classList.remove('hunting');
-            }
-          }, 0);
+      this.bodyElement.classList.add('hunting');
+      void Promise.resolve(this.game.openCell(pos))
+        .catch(() => {
+          // Ignore cancelled hunts when the board is reset mid-hunt.
+        })
+        .finally(() => {
+          this.bodyElement.classList.remove('hunting');
+          this.cancelHuntElement.hidden = true;
+          this.updateBoardStats();
         });
-      } else {
-        this.game.openCell(pos);
-      }
     }
   }
 
@@ -1562,6 +1658,9 @@ function getDocumentElements(win: Window) {
   const boardStatsElement = win.document.getElementById(
     'board_stats',
   ) as HTMLElement;
+  const cancelHuntElement = win.document.getElementById(
+    'cancel_hunt',
+  ) as HTMLButtonElement;
 
   const boardConfigMenu = new Menu(boardMenu, boardMenuPulldown, [
     [expertPreset, intermediatePreset, beginnerPreset],
@@ -1598,6 +1697,7 @@ function getDocumentElements(win: Window) {
     difficultyLevelElements,
     huntEstimateElement,
     boardStatsElement,
+    cancelHuntElement,
     expertPreset,
     intermediatePreset,
     beginnerPreset,

@@ -119,7 +119,7 @@ export interface GameEngine {
   isExploded(): boolean;
 
   getCellState(pos: Position): GameCellState;
-  openCell(pos: Position): void;
+  openCell(pos: Position): void | Promise<void>;
   chordCell(pos: Position): void;
   setCellFlagged(pos: Position, flagged: boolean): void;
   pressCellOrChord(

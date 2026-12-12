@@ -1011,8 +1011,15 @@ body.hunting * {
   margin: 0 auto;
 }
 
-.board_stats {
+.board_footer {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   margin-top: 0.4rem;
+  min-height: 1.4em;
+}
+
+.board_stats {
   font-family:
     system-ui,
     -apple-system,
@@ -1020,7 +1027,17 @@ body.hunting * {
   font-size: 0.85rem;
   color: var(--text-subdued);
   text-align: left;
-  min-height: 1.2em;
+}
+
+.cancel_hunt {
+  order: -1;
+  width: auto;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+.cancel_hunt[hidden] {
+  display: none;
 }
 
 #debug_element {
