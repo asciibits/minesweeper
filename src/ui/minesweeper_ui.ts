@@ -14,6 +14,7 @@ import {
   WasmGameEngine,
   calibrateHuntSpeed,
   estimateHuntDurationMs,
+  maxBbbvForCells,
 } from '../minesweeper/wasm_game_engine.js';
 import {
   BoardIdWorker,
@@ -70,11 +71,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly difficultyMaxElement: HTMLInputElement;
   private readonly difficultyScoreRange: HTMLElement;
   private readonly difficultyScoreValue: HTMLElement;
+  private readonly bbbvMinElement: HTMLInputElement;
+  private readonly bbbvMaxElement: HTMLInputElement;
+  private readonly bbbvRange: HTMLElement;
+  private readonly bbbvValue: HTMLElement;
+  private readonly wrBbbvElement: HTMLInputElement;
+  private readonly wrBbbvLabel: HTMLElement;
   private readonly difficultyLevelElements: HTMLSelectElement[];
   private readonly huntEstimateElement: HTMLElement;
+  private readonly resetCriteriaElement: HTMLButtonElement;
   private readonly boardStatsElement: HTMLElement;
   private readonly cancelHuntElement: HTMLButtonElement;
   private readonly useHardestElement: HTMLButtonElement;
+  private readonly tooltipElement: HTMLElement;
+  private tooltipTimer?: ReturnType<typeof setTimeout>;
   private huntStartedAt = 0;
   private readonly usPerCell: number;
   private readonly expertPreset: HTMLButtonElement;
@@ -155,8 +165,43 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.difficultyMaxElement = elements.difficultyMaxElement;
     this.difficultyScoreRange = elements.difficultyScoreRange;
     this.difficultyScoreValue = elements.difficultyScoreValue;
+    this.bbbvMinElement = elements.bbbvMinElement;
+    this.bbbvMaxElement = elements.bbbvMaxElement;
+    this.bbbvRange = elements.bbbvRange;
+    this.bbbvValue = elements.bbbvValue;
+    this.wrBbbvElement = elements.wrBbbvElement;
+    this.wrBbbvLabel = elements.wrBbbvLabel;
     this.difficultyLevelElements = elements.difficultyLevelElements;
     this.huntEstimateElement = elements.huntEstimateElement;
+    this.resetCriteriaElement = elements.resetCriteriaElement;
+    this.wrBbbvElement.addEventListener('change', () => {
+      this.syncBbbvBounds();
+      this.updateHuntEstimate();
+      this.saveState();
+      if (!this.game.isStarted()) {
+        this.rebuildMineField();
+      }
+    });
+    this.resetCriteriaElement.addEventListener('click', () => {
+      this.noGuessElement.checked = false;
+      this.wrBbbvElement.checked = true;
+      this.difficultyMinElement.value = '0';
+      this.difficultyMaxElement.value = '15';
+      this.updateDifficultyRange();
+      const bbbvLimit = this.getBbbvLimit();
+      this.bbbvMinElement.value = '0';
+      this.bbbvMaxElement.value = String(bbbvLimit);
+      this.syncBbbvBounds();
+      for (const el of this.difficultyLevelElements) {
+        el.value = 'ALLOWED';
+      }
+      this.syncNoGuessForDifficultyCriteria();
+      this.updateHuntEstimate();
+      this.saveState();
+      if (!this.game.isStarted()) {
+        this.rebuildMineField();
+      }
+    });
     this.boardStatsElement = elements.boardStatsElement;
     this.cancelHuntElement = elements.cancelHuntElement;
     this.useHardestElement = elements.useHardestElement;
@@ -228,59 +273,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.updateHuntEstimate();
       this.saveState();
     });
-    this.difficultyMinElement.addEventListener('input', () => {
-      this.updateDifficultyRange('MIN');
-      this.updateHuntEstimate();
-    });
-    this.difficultyMaxElement.addEventListener('input', () => {
-      this.updateDifficultyRange('MAX');
-      this.updateHuntEstimate();
-    });
-    this.difficultyMinElement.addEventListener('change', () => {
-      this.saveState();
-      if (!this.game.isStarted()) {
-        this.rebuildMineField();
-      }
-    });
-    this.difficultyMaxElement.addEventListener('change', () => {
-      this.saveState();
-      if (!this.game.isStarted()) {
-        this.rebuildMineField();
-      }
-    });
-    this.difficultyScoreRange.addEventListener('pointerdown', e => {
-      if (
-        e.target === this.difficultyMinElement ||
-        e.target === this.difficultyMaxElement
-      ) {
-        return;
-      }
-      const rect = this.difficultyScoreRange.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = Math.min(
-        Math.max((e.clientX - rect.left) / rect.width, 0),
-        1,
-      );
-      const clicked = Math.round(ratio * 15 * 2) / 2;
-      const minVal = this.difficultyMinElement.valueAsNumber;
-      const maxVal = this.difficultyMaxElement.valueAsNumber;
-      const moveMin =
-        clicked < minVal ||
-        (clicked <= maxVal &&
-          Math.abs(clicked - minVal) <= Math.abs(clicked - maxVal));
-      if (moveMin) {
-        this.difficultyMinElement.value = String(clicked);
-        this.updateDifficultyRange('MIN');
-      } else {
-        this.difficultyMaxElement.value = String(clicked);
-        this.updateDifficultyRange('MAX');
-      }
-      this.updateHuntEstimate();
-      this.saveState();
-      if (!this.game.isStarted()) {
-        this.rebuildMineField();
-      }
-    });
+    this.bindDualRange(
+      this.difficultyMinElement,
+      this.difficultyMaxElement,
+      this.difficultyScoreRange,
+      () => 15,
+      0.5,
+      changed => this.updateDifficultyRange(changed),
+    );
+    this.bindDualRange(
+      this.bbbvMinElement,
+      this.bbbvMaxElement,
+      this.bbbvRange,
+      () => this.getBbbvLimit(),
+      1,
+      changed => this.updateBbbvRange(changed),
+    );
     this.difficultyScoreRange.addEventListener('pointerdown', e => {
       if (
         e.target === this.difficultyMinElement ||
@@ -316,6 +324,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     });
     for (const el of this.difficultyLevelElements) {
       el.addEventListener('change', () => {
+        this.syncNoGuessForDifficultyCriteria();
         this.updateHuntEstimate();
         this.saveState();
         if (!this.game.isStarted()) {
@@ -357,6 +366,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.win.addEventListener('keydown', e => this.handleHintKeyEvent(e, true));
     this.win.addEventListener('keyup', e => this.handleHintKeyEvent(e, false));
     this.win.addEventListener('blur', () => this.clearHintOverlays());
+
+    this.tooltipElement = win.document.createElement('div');
+    this.tooltipElement.className = 'tooltip';
+    this.tooltipElement.hidden = true;
+    this.bodyElement.appendChild(this.tooltipElement);
+    this.initTooltips();
 
     // reset related listeners
     this.resetButton.addEventListener('click', () => this.rebuildMineField());
@@ -728,6 +743,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
 
     this.highlightActivePreset();
+    this.syncBbbvBounds();
     this.updateHuntEstimate();
     this.saveState();
 
@@ -1108,8 +1124,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
       },
       boardCriteria: {
         noGuess: this.noGuessElement.checked,
+        wrMinBbbv: this.wrBbbvElement.checked,
         minDifficulty: this.difficultyMinElement.valueAsNumber,
         maxDifficulty: this.difficultyMaxElement.valueAsNumber,
+        minBbbv: this.bbbvMinElement.valueAsNumber,
+        maxBbbv: this.bbbvMaxElement.valueAsNumber,
         levelRules,
       },
     };
@@ -1118,14 +1137,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private setSettings(configState?: ConfigState | null) {
     this.setColorPalette(configState?.colorPalette ?? 'SYSTEM');
     switch (configState?.initialClick) {
-      case OpeningRestrictions.ZERO:
-        this.openAreaElement.checked = true;
+      case OpeningRestrictions.NO_MINE:
+        this.noMineElement.checked = true;
         break;
       case OpeningRestrictions.ANY:
         this.minePossibleElement.checked = true;
         break;
-      default: // 'NO_MINE'
-        this.noMineElement.checked = true;
+      default: // 'ZERO'
+        this.openAreaElement.checked = true;
         break;
     }
     this.updateMenuDimensions(
@@ -1135,8 +1154,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     );
     this.allowUndoElement.checked = configState?.allowUndo ?? false;
     this.singleClickChordElement.checked =
-      configState?.singleClickChord ?? false;
-    this.allowFlagChordElement.checked = configState?.allowFlagChord ?? false;
+      configState?.singleClickChord ?? true;
+    this.allowFlagChordElement.checked = configState?.allowFlagChord ?? true;
     this.openOnPressElement.checked = configState?.openOnPress ?? false;
     this.enableSingleHintElement.checked =
       configState?.hints?.singleHintEnabled ?? true;
@@ -1163,11 +1182,35 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.boardCriteria?.maxDifficulty ?? 15,
     );
     this.updateDifficultyRange();
+    this.wrBbbvElement.checked = configState?.boardCriteria?.wrMinBbbv ?? true;
+    const bbbvLimit = this.getBbbvLimit();
+    this.bbbvMinElement.max = String(bbbvLimit);
+    this.bbbvMaxElement.max = String(bbbvLimit);
+    this.bbbvMinElement.value = String(
+      configState?.boardCriteria?.minBbbv ?? 0,
+    );
+    this.bbbvMaxElement.value = String(
+      configState?.boardCriteria?.maxBbbv ?? bbbvLimit,
+    );
+    this.syncBbbvBounds();
     for (const el of this.difficultyLevelElements) {
       const level = Number(el.dataset['level']);
       el.value = configState?.boardCriteria?.levelRules?.[level] ?? 'ALLOWED';
     }
+    this.syncNoGuessForDifficultyCriteria();
     this.updateHuntEstimate();
+  }
+
+  private syncNoGuessForDifficultyCriteria() {
+    const hasDifficultyCriteria =
+      this.difficultyMinElement.valueAsNumber > 0 ||
+      this.difficultyMaxElement.valueAsNumber < 15 ||
+      this.difficultyLevelElements.some(el => el.value !== 'ALLOWED');
+    if (hasDifficultyCriteria) {
+      this.noGuessElement.checked = true;
+    }
+    this.noGuessElement.disabled = hasDifficultyCriteria;
+    this.syncOpeningStyleForNoGuess();
   }
 
   private updateHuntEstimate() {
@@ -1211,32 +1254,172 @@ class MinesweeperUi implements EncodeBoardIdListener {
     return false;
   }
 
-  private updateDifficultyRange(changed?: 'MIN' | 'MAX') {
-    const minLimit = 0;
-    const maxLimit = 15;
-    const minGap = 2.0;
-    let minVal = this.difficultyMinElement.valueAsNumber;
-    let maxVal = this.difficultyMaxElement.valueAsNumber;
+  private getStandardWrMinBbbv(): number | undefined {
+    const w = this.widthElement.valueAsNumber;
+    const h = this.heightElement.valueAsNumber;
+    const m = this.mineCountElement.valueAsNumber;
+    if (w === 30 && h === 16 && m === 99) return 100;
+    if (w === 16 && h === 16 && m === 40) return 30;
+    if (w === 9 && h === 9 && m === 10) return 2;
+    return undefined;
+  }
 
+  private getBbbvMinLimit(): number {
+    const wrMin = this.getStandardWrMinBbbv();
+    return wrMin !== undefined && this.wrBbbvElement.checked ? wrMin : 0;
+  }
+
+  private getBbbvLimit(): number {
+    const w = Math.max(1, this.widthElement.valueAsNumber || 1);
+    const h = Math.max(1, this.heightElement.valueAsNumber || 1);
+    return maxBbbvForCells(w * h);
+  }
+
+  private syncBbbvBounds() {
+    const wrMin = this.getStandardWrMinBbbv();
+    this.wrBbbvLabel.hidden = wrMin === undefined;
+    const prevMax = Number(this.bbbvMaxElement.max) || 0;
+    const wasAtMax = this.bbbvMaxElement.valueAsNumber >= prevMax;
+    const newMin = this.getBbbvMinLimit();
+    const newMax = this.getBbbvLimit();
+    this.bbbvMinElement.min = String(newMin);
+    this.bbbvMaxElement.min = String(newMin);
+    this.bbbvMinElement.max = String(newMax);
+    this.bbbvMaxElement.max = String(newMax);
+    if (wasAtMax || this.bbbvMaxElement.valueAsNumber > newMax) {
+      this.bbbvMaxElement.value = String(newMax);
+    }
+    if (this.bbbvMinElement.valueAsNumber < newMin) {
+      this.bbbvMinElement.value = String(newMin);
+    }
+    if (this.bbbvMinElement.valueAsNumber > newMax) {
+      this.bbbvMinElement.value = String(newMax);
+    }
+    this.updateBbbvRange();
+  }
+
+  private bindDualRange(
+    minEl: HTMLInputElement,
+    maxEl: HTMLInputElement,
+    rangeEl: HTMLElement,
+    getMaxLimit: () => number,
+    step: number,
+    update: (changed?: 'MIN' | 'MAX') => void,
+  ) {
+    minEl.addEventListener('input', () => {
+      update('MIN');
+      this.syncNoGuessForDifficultyCriteria();
+      this.updateHuntEstimate();
+    });
+    maxEl.addEventListener('input', () => {
+      update('MAX');
+      this.syncNoGuessForDifficultyCriteria();
+      this.updateHuntEstimate();
+    });
+    const onChange = () => {
+      this.saveState();
+      if (!this.game.isStarted()) {
+        this.rebuildMineField();
+      }
+    };
+    minEl.addEventListener('change', onChange);
+    maxEl.addEventListener('change', onChange);
+    rangeEl.addEventListener('pointerdown', e => {
+      if (e.target === minEl || e.target === maxEl) {
+        return;
+      }
+      const rect = rangeEl.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const maxLimit = getMaxLimit();
+      if (maxLimit <= 0) return;
+      const ratio = Math.min(
+        Math.max((e.clientX - rect.left) / rect.width, 0),
+        1,
+      );
+      const clicked = Math.round((ratio * maxLimit) / step) * step;
+      const minVal = minEl.valueAsNumber;
+      const maxVal = maxEl.valueAsNumber;
+      const moveMin =
+        clicked < minVal ||
+        (clicked <= maxVal &&
+          Math.abs(clicked - minVal) <= Math.abs(clicked - maxVal));
+      if (moveMin) {
+        minEl.value = String(clicked);
+        update('MIN');
+      } else {
+        maxEl.value = String(clicked);
+        update('MAX');
+      }
+      this.syncNoGuessForDifficultyCriteria();
+      this.updateHuntEstimate();
+      onChange();
+    });
+  }
+
+  private updateDualRange(
+    minEl: HTMLInputElement,
+    maxEl: HTMLInputElement,
+    rangeEl: HTMLElement,
+    valueEl: HTMLElement,
+    maxLimit: number,
+    minGap: number,
+    decimals: number,
+    changed?: 'MIN' | 'MAX',
+  ) {
+    const minLimit = Number(minEl.min) || 0;
+    let minVal = minEl.valueAsNumber;
+    let maxVal = maxEl.valueAsNumber;
     if (isNaN(minVal)) minVal = minLimit;
     if (isNaN(maxVal)) maxVal = maxLimit;
+    const gap = Math.min(minGap, Math.max(0, maxLimit - minLimit));
 
-    if (changed === 'MIN' && minVal > maxVal - minGap) {
-      minVal = Math.max(minLimit, maxVal - minGap);
-      this.difficultyMinElement.value = String(minVal);
-    } else if (changed === 'MAX' && maxVal < minVal + minGap) {
-      maxVal = Math.min(maxLimit, minVal + minGap);
-      this.difficultyMaxElement.value = String(maxVal);
-    } else if (maxVal - minVal < minGap) {
-      maxVal = Math.min(maxLimit, minVal + minGap);
-      this.difficultyMaxElement.value = String(maxVal);
+    if (changed === 'MIN' && minVal > maxVal - gap) {
+      minVal = Math.max(minLimit, maxVal - gap);
+      minEl.value = String(minVal);
+    } else if (changed === 'MAX' && maxVal < minVal + gap) {
+      maxVal = Math.min(maxLimit, minVal + gap);
+      maxEl.value = String(maxVal);
+    } else if (maxVal - minVal < gap) {
+      maxVal = Math.min(maxLimit, minVal + gap);
+      maxEl.value = String(maxVal);
     }
 
-    const minPct = ((minVal - minLimit) / (maxLimit - minLimit)) * 100;
-    const maxPct = ((maxVal - minLimit) / (maxLimit - minLimit)) * 100;
-    this.difficultyScoreRange.style.setProperty('--min-pct', `${minPct}%`);
-    this.difficultyScoreRange.style.setProperty('--max-pct', `${maxPct}%`);
-    this.difficultyScoreValue.textContent = `${minVal.toFixed(1)} – ${maxVal.toFixed(1)}`;
+    const span = maxLimit - minLimit || 1;
+    rangeEl.style.setProperty(
+      '--min-pct',
+      `${((minVal - minLimit) / span) * 100}%`,
+    );
+    rangeEl.style.setProperty(
+      '--max-pct',
+      `${((maxVal - minLimit) / span) * 100}%`,
+    );
+    valueEl.textContent = `${minVal.toFixed(decimals)} – ${maxVal.toFixed(decimals)}`;
+  }
+
+  private updateDifficultyRange(changed?: 'MIN' | 'MAX') {
+    this.updateDualRange(
+      this.difficultyMinElement,
+      this.difficultyMaxElement,
+      this.difficultyScoreRange,
+      this.difficultyScoreValue,
+      15,
+      2.0,
+      1,
+      changed,
+    );
+  }
+
+  private updateBbbvRange(changed?: 'MIN' | 'MAX') {
+    this.updateDualRange(
+      this.bbbvMinElement,
+      this.bbbvMaxElement,
+      this.bbbvRange,
+      this.bbbvValue,
+      this.getBbbvLimit(),
+      5,
+      0,
+      changed,
+    );
   }
 
   private saveState() {
@@ -1369,6 +1552,59 @@ class MinesweeperUi implements EncodeBoardIdListener {
       elem.classList.remove('hint_safe', 'hint_mine', 'hint_wrong');
       elem.removeAttribute('data-prob');
     }
+  }
+
+  private initTooltips() {
+    const show = (target: HTMLElement) => {
+      const text = target.dataset['tooltip'];
+      if (!text) return;
+      clearTimeout(this.tooltipTimer);
+      this.tooltipTimer = setTimeout(() => {
+        this.tooltipElement.textContent = text;
+        this.tooltipElement.hidden = false;
+        const targetRect = target.getBoundingClientRect();
+        const tipRect = this.tooltipElement.getBoundingClientRect();
+        const left = Math.min(
+          Math.max(8, targetRect.left),
+          this.win.innerWidth - tipRect.width - 8,
+        );
+        const top =
+          targetRect.bottom + 6 + tipRect.height <= this.win.innerHeight - 8
+            ? targetRect.bottom + 6
+            : Math.max(8, targetRect.top - tipRect.height - 6);
+        this.tooltipElement.style.left = `${left}px`;
+        this.tooltipElement.style.top = `${top}px`;
+      }, 350);
+    };
+
+    const hide = () => {
+      clearTimeout(this.tooltipTimer);
+      this.tooltipElement.hidden = true;
+    };
+
+    this.win.document.addEventListener('mouseover', e => {
+      const target = (e.target as HTMLElement | null)?.closest?.(
+        '[title], [data-tooltip]',
+      ) as HTMLElement | null;
+      if (!target) {
+        hide();
+        return;
+      }
+      if (target.hasAttribute('title')) {
+        target.dataset['tooltip'] = target.getAttribute('title') ?? '';
+        target.removeAttribute('title');
+      }
+      show(target);
+    });
+    this.win.document.addEventListener('mouseout', e => {
+      const related = (e.relatedTarget as HTMLElement | null)?.closest?.(
+        '[title], [data-tooltip]',
+      );
+      if (!related) {
+        hide();
+      }
+    });
+    this.win.document.addEventListener('pointerdown', hide);
   }
 
   /** Handle an asyncronous 'encode board id' response */
@@ -1877,6 +2113,20 @@ function getDocumentElements(win: Window) {
   const difficultyScoreValue = win.document.getElementById(
     'difficulty_score_value',
   ) as HTMLElement;
+  const bbbvMinElement = win.document.getElementById(
+    'bbbv_min',
+  ) as HTMLInputElement;
+  const bbbvMaxElement = win.document.getElementById(
+    'bbbv_max',
+  ) as HTMLInputElement;
+  const bbbvRange = win.document.getElementById('bbbv_range') as HTMLElement;
+  const bbbvValue = win.document.getElementById('bbbv_value') as HTMLElement;
+  const wrBbbvElement = win.document.getElementById(
+    'wr_bbbv',
+  ) as HTMLInputElement;
+  const wrBbbvLabel = win.document.getElementById(
+    'wr_bbbv_label',
+  ) as HTMLElement;
   const difficultyLevelElements = Array.from(
     win.document.querySelectorAll<HTMLSelectElement>(
       '.difficulty_level_row select',
@@ -1885,6 +2135,9 @@ function getDocumentElements(win: Window) {
   const huntEstimateElement = win.document.getElementById(
     'hunt_estimate',
   ) as HTMLElement;
+  const resetCriteriaElement = win.document.getElementById(
+    'reset_criteria',
+  ) as HTMLButtonElement;
   const boardStatsElement = win.document.getElementById(
     'board_stats',
   ) as HTMLElement;
@@ -1903,8 +2156,11 @@ function getDocumentElements(win: Window) {
     [noMineElement, openAreaElement, minePossibleElement],
     [noGuessElement],
     [multiWorkerHuntElement],
+    [bbbvMinElement, bbbvMaxElement],
+    [wrBbbvElement],
     [difficultyMinElement, difficultyMaxElement],
     ...difficultyLevelElements.map(el => [el]),
+    [resetCriteriaElement],
   ]);
 
   const settingsMenu = new Menu(settingsMenuElement, settingsMenuPulldown, [
@@ -1932,8 +2188,15 @@ function getDocumentElements(win: Window) {
     difficultyMaxElement,
     difficultyScoreRange,
     difficultyScoreValue,
+    bbbvMinElement,
+    bbbvMaxElement,
+    bbbvRange,
+    bbbvValue,
+    wrBbbvElement,
+    wrBbbvLabel,
     difficultyLevelElements,
     huntEstimateElement,
+    resetCriteriaElement,
     boardStatsElement,
     cancelHuntElement,
     useHardestElement,

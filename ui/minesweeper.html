@@ -164,6 +164,48 @@
           </div>
           <div
             class="difficulty_score_control"
+            title="Bechtel's Board Benchmark Value (minimum clicks to clear)"
+          >
+            <div class="difficulty_score_header">
+              <span>3BV</span>
+              <label
+                id="wr_bbbv_label"
+                class="wr_bbbv_label"
+                title="Enforce world-record minimum 3BV (Expert: 100, Intermediate: 30, Beginner: 2)"
+              >
+                <input type="checkbox" id="wr_bbbv" checked tabindex="-1" />
+                WR min
+              </label>
+              <span id="bbbv_value">0 – 360</span>
+            </div>
+            <div class="dual_range" id="bbbv_range">
+              <div class="dual_range_track">
+                <div class="dual_range_fill"></div>
+              </div>
+              <input
+                type="range"
+                id="bbbv_min"
+                min="0"
+                max="360"
+                step="1"
+                value="0"
+                tabindex="-1"
+                aria-label="Minimum 3BV"
+              />
+              <input
+                type="range"
+                id="bbbv_max"
+                min="0"
+                max="360"
+                step="1"
+                value="360"
+                tabindex="-1"
+                aria-label="Maximum 3BV"
+              />
+            </div>
+          </div>
+          <div
+            class="difficulty_score_control"
             title="0 <= Easy <= 1.5 <= Average <= 3.0 <= Hard <= 7.0 <= Insane <= 15"
           >
             <div class="difficulty_score_header">
@@ -317,7 +359,17 @@
               </select>
             </div>
           </div>
-          <div id="hunt_estimate" class="hunt_estimate"></div>
+          <div class="criteria_footer">
+            <div id="hunt_estimate" class="hunt_estimate"></div>
+            <button
+              id="reset_criteria"
+              class="persistent_button reset_criteria"
+              tabindex="-1"
+              title="Reset all board criteria to defaults"
+            >
+              Reset
+            </button>
+          </div>
         </fieldset>
       </div>
       <div class="menu_pulldown_wrapper">
@@ -381,8 +433,12 @@
         </fieldset>
         <fieldset class="play_style" role="presentation">
           <legend>Play style</legend>
-          <label for="allow_undo" class="switch_label">
-            Allow back-button undo
+          <label
+            for="allow_undo"
+            class="switch_label"
+            title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
+          >
+            Back-button undo
           </label>
           <input
             type="checkbox"
@@ -390,9 +446,17 @@
             class="switch_control"
             tabindex="-1"
           />
-          <label for="allow_undo" class="switch"></label>
-          <label for="single_click_chord" class="switch_label">
-            Allow single-click chords
+          <label
+            for="allow_undo"
+            class="switch"
+            title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
+          ></label>
+          <label
+            for="single_click_chord"
+            class="switch_label"
+            title="Chord open cells with a single primary click instead of pressing both buttons"
+          >
+            Single-click chord
           </label>
           <input
             type="checkbox"
@@ -400,9 +464,17 @@
             class="switch_control"
             tabindex="-1"
           />
-          <label for="single_click_chord" class="switch"></label>
-          <label for="allow_flag_chord" class="switch_label">
-            "Chord" when flagging open cells
+          <label
+            for="single_click_chord"
+            class="switch"
+            title="Chord open cells with a single primary click instead of pressing both buttons"
+          ></label>
+          <label
+            for="allow_flag_chord"
+            class="switch_label"
+            title="Allow the secondary (flag) button to chord when clicked on an open cell"
+          >
+            Right-click chord
           </label>
           <input
             type="checkbox"
@@ -410,9 +482,17 @@
             class="switch_control"
             tabindex="-1"
           />
-          <label for="allow_flag_chord" class="switch"></label>
-          <label for="open_on_press" class="switch_label">
-            Open cells on mouse press
+          <label
+            for="allow_flag_chord"
+            class="switch"
+            title="Allow the secondary (flag) button to chord when clicked on an open cell"
+          ></label>
+          <label
+            for="open_on_press"
+            class="switch_label"
+            title="Open cells immediately on mouse press rather than waiting for release"
+          >
+            Open on press
           </label>
           <input
             type="checkbox"
@@ -420,7 +500,11 @@
             class="switch_control"
             tabindex="-1"
           />
-          <label for="open_on_press" class="switch"></label>
+          <label
+            for="open_on_press"
+            class="switch"
+            title="Open cells immediately on mouse press rather than waiting for release"
+          ></label>
         </fieldset>
         <fieldset class="hints_config">
           <legend>Hints</legend>

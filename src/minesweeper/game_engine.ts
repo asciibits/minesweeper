@@ -62,8 +62,11 @@ export type DifficultyLevelRule = 'ALLOWED' | 'PROHIBITED' | 'REQUIRED';
 /** Board-hunting criteria for filtering generated boards. */
 export interface BoardCriteriaConfig {
   noGuess: boolean;
+  wrMinBbbv?: boolean;
   minDifficulty: number;
   maxDifficulty: number;
+  minBbbv?: number;
+  maxBbbv?: number;
   levelRules: Record<number, DifficultyLevelRule>;
 }
 

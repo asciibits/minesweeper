@@ -31,13 +31,17 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
       );
       const hasMinDifficulty = req.boardCriteria.minDifficulty > 0;
 
+      const cellCount = req.width * req.height;
       if (hasMinDifficulty) {
         // Hunt in short chunks without minDifficulty so we can track and
         // preserve the hardest qualifying board found so far.
-        const chunkCriteria = buildHuntCriteria({
-          ...req.boardCriteria,
-          minDifficulty: 0,
-        });
+        const chunkCriteria = buildHuntCriteria(
+          {
+            ...req.boardCriteria,
+            minDifficulty: 0,
+          },
+          cellCount,
+        );
         if (req.initialClick === OpeningRestrictions.ZERO) {
           chunkCriteria.with_fixed_zero_region(
             new Point(req.firstClick.x, req.firstClick.y),
@@ -105,7 +109,7 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
         }
       }
 
-      const criteria = buildHuntCriteria(req.boardCriteria);
+      const criteria = buildHuntCriteria(req.boardCriteria, cellCount);
       if (req.initialClick === OpeningRestrictions.ZERO) {
         criteria.with_fixed_zero_region(
           new Point(req.firstClick.x, req.firstClick.y),

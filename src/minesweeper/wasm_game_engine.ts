@@ -30,8 +30,13 @@ import {fillRandomBytes} from '../util/random.js';
 
 const CLOCK_INTERVAL_MS = 200;
 
+export function maxBbbvForCells(cellCount: number): number {
+  return Math.floor(cellCount * 0.75);
+}
+
 export function buildHuntCriteria(
   boardCriteria?: BoardCriteriaConfig,
+  cellCount?: number,
 ): HuntCriteria {
   const criteria = boardCriteria?.noGuess
     ? HuntCriteria.no_guess()
@@ -47,6 +52,20 @@ export function buildHuntCriteria(
   if (minScore !== undefined || maxScore !== undefined) {
     criteria.with_difficulty_score(minScore, maxScore);
   }
+  const bbbvLimit =
+    cellCount !== undefined ? maxBbbvForCells(cellCount) : undefined;
+  const minBbbv =
+    boardCriteria?.minBbbv !== undefined && boardCriteria.minBbbv > 0
+      ? boardCriteria.minBbbv
+      : undefined;
+  const maxBbbv =
+    boardCriteria?.maxBbbv !== undefined &&
+    (bbbvLimit === undefined || boardCriteria.maxBbbv < bbbvLimit)
+      ? boardCriteria.maxBbbv
+      : undefined;
+  if (minBbbv !== undefined || maxBbbv !== undefined) {
+    criteria.with_bbbv(minBbbv, maxBbbv);
+  }
   for (const [levelStr, rule] of Object.entries(
     boardCriteria?.levelRules ?? {},
   )) {
@@ -60,12 +79,20 @@ export function buildHuntCriteria(
   return criteria;
 }
 
-function hasActiveBoardCriteria(boardCriteria?: BoardCriteriaConfig): boolean {
+function hasActiveBoardCriteria(
+  boardCriteria?: BoardCriteriaConfig,
+  cellCount?: number,
+): boolean {
   if (!boardCriteria) return false;
+  const bbbvLimit =
+    cellCount !== undefined ? maxBbbvForCells(cellCount) : undefined;
   if (
     boardCriteria.noGuess ||
     boardCriteria.minDifficulty > 0 ||
-    boardCriteria.maxDifficulty < 15
+    boardCriteria.maxDifficulty < 15 ||
+    (boardCriteria.minBbbv !== undefined && boardCriteria.minBbbv > 0) ||
+    (boardCriteria.maxBbbv !== undefined &&
+      (bbbvLimit === undefined || boardCriteria.maxBbbv < bbbvLimit))
   ) {
     return true;
   }
@@ -89,14 +116,15 @@ export function estimateHuntDurationMs(
   config: GameConfig,
   usPerCell: number,
 ): number | undefined {
-  if (!hasActiveBoardCriteria(config.boardCriteria)) {
+  const cellCount = config.width * config.height;
+  if (!hasActiveBoardCriteria(config.boardCriteria, cellCount)) {
     return 0;
   }
   const boardConfig = BoardConfig.from_dimensions(
     new Dimensions(config.width, config.height),
     config.mines,
   );
-  const criteria = buildHuntCriteria(config.boardCriteria);
+  const criteria = buildHuntCriteria(config.boardCriteria, cellCount);
   const estimate = criteria.estimate_for_with_us_per_cell(
     boardConfig,
     usPerCell,
@@ -191,14 +219,16 @@ export class WasmGameEngine implements GameEngine {
     if (!this.wasmGame || this.exploded || this.complete) {
       return undefined;
     }
-    const pt = this.wasmGame.hint();
-    if (!pt) {
+    const hint = this.wasmGame.easiest_hint();
+    if (!hint) {
       return undefined;
     }
+    const pt = hint.point();
     try {
       return {x: pt.x, y: pt.y};
     } finally {
       pt.free();
+      hint.free();
     }
   }
 
@@ -273,7 +303,7 @@ export class WasmGameEngine implements GameEngine {
     if (!this.wasmGame) {
       if (
         this.huntBoard &&
-        hasActiveBoardCriteria(this.boardCriteria) &&
+        hasActiveBoardCriteria(this.boardCriteria, this.width * this.height) &&
         this.boardCriteria
       ) {
         return this.huntAndOpen(pos, this.boardCriteria);
@@ -619,8 +649,11 @@ export class WasmGameEngine implements GameEngine {
       new Dimensions(this.width, this.height),
       this.mineCount,
     );
-    if (hasActiveBoardCriteria(this.boardCriteria)) {
-      const criteria = buildHuntCriteria(this.boardCriteria);
+    if (hasActiveBoardCriteria(this.boardCriteria, this.width * this.height)) {
+      const criteria = buildHuntCriteria(
+        this.boardCriteria,
+        this.width * this.height,
+      );
       if (this.initialClick === OpeningRestrictions.ZERO) {
         criteria.with_fixed_zero_region(new Point(firstClick.x, firstClick.y));
       } else if (this.initialClick === OpeningRestrictions.NO_MINE) {
