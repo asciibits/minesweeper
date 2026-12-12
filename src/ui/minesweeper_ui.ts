@@ -1,18 +1,13 @@
 import {
-  MineBoard,
-  MineField,
-  Cell,
-  CellEventType,
-  Position,
-  BoardEventType,
-  DelayedMineField,
-  OpeningRestrictions,
-  CellVisibleState,
-  CellEvent,
   BoardEvent,
-  applyBoardState,
-  getBoardState,
-} from '../minesweeper/minesweeper.js';
+  BoardEventType,
+  CellEventType,
+  GameCellEvent,
+  GameEngine,
+  MineBoardGameEngine,
+  OpeningRestrictions,
+  Position,
+} from '../minesweeper/game_engine.js';
 import {
   BoardIdWorker,
   EncodeBoardIdListener,
@@ -44,12 +39,10 @@ export function initUi(win: Window) {
 
 /** A Class to manage all the UI elements of the game */
 class MinesweeperUi implements EncodeBoardIdListener {
-  // the Board data
-  private readonly board: MineBoard;
-  private getCellElement(cell: Cell): HTMLButtonElement {
-    return this.cellElements[
-      cell.position.y * this.boardWidth + cell.position.x
-    ];
+  // the Game engine
+  private readonly game: GameEngine;
+  private getCellElement(pos: Position): HTMLButtonElement {
+    return this.cellElements[pos.y * this.boardWidth + pos.x];
   }
 
   private boardWidth = 0;
@@ -95,10 +88,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
     viewState?: string,
     elapsedTime?: string,
   ) {
-    // Initialize the board
-    this.board = new MineBoard(new MineField(1, 1, []));
-    this.board.setClockEventInterval(200);
-    this.board.addListener((_, e) => this.handleBoardEvent(e));
+    // Initialize the game engine
+    this.game = new MineBoardGameEngine();
+    this.game.addBoardListener(e => this.handleBoardEvent(e));
+    this.game.addCellListener(e => this.handleCellEvent(e));
 
     // Initialize the boardIdWorker
     this.boardIdWorker = this.initBoardIdWorker();
@@ -202,11 +195,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // the "complete" state. This allows the board_id to be properly set
         // *without* all the exposed flags.
         setTimeout(() => {
-          for (const cell of this.board.getAllCells()) {
-            if (!cell.isOpened()) {
-              cell.flag(true, {EXPOSING: true});
-            }
-          }
+          this.game.exposeCompletedBoard();
           this.bodyElement.classList.add('complete');
           // this.resetButton.innerText = '😎';
         }, 0);
@@ -220,23 +209,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // the "explode" state. This allows the board_id to be properly set
         // *without* all the exposed mines.
         setTimeout(() => {
-          const unflaggedMines = new Set<Cell>();
-          for (const cell of this.board.getAllCells()) {
-            const isMine = cell.peek() === CellVisibleState.MINE;
-            if (isMine && !cell.isFlagged()) {
-              if (cell.isOpened()) {
-                // this is the source bomm - mark it wrong
-                cell.setWrong(true, {EXPOSING: true});
-              } else {
-                unflaggedMines.add(cell);
-              }
-            } else if (cell.isFlagged() && !isMine) {
-              cell.setWrong(true, {EXPOSING: true});
-            }
-          }
-          // set to "building" mode to supress the board-id generation while
-          // exposing the mines
-          this.board.openGroup(unflaggedMines, {EXPOSING: true});
+          this.game.exposeExplodedBoard();
           this.bodyElement.classList.add('explode');
           // this.resetButton.innerText = '😵';
         }, 0);
@@ -244,7 +217,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case BoardEventType.UNEXPLODE:
         this.bodyElement.classList.remove('explode');
         // this.resetButton.innerText = '🤔';
-        this.board.getAllCells().forEach(c => c.setWrong(false));
+        this.game.clearWrongStates();
         break;
       case BoardEventType.TIME_ELAPSED:
         this.updateTimer();
@@ -254,9 +227,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.updateMinesRemaining();
         this.updateTimer();
         this.resetBoard();
-        this.widthElement.value = String(this.board.getView().width);
-        this.heightElement.value = String(this.board.getView().height);
-        this.mineCountElement.value = String(this.board.getView().mineCount);
+        this.widthElement.value = String(this.game.getWidth());
+        this.heightElement.value = String(this.game.getHeight());
+        this.mineCountElement.value = String(this.game.getMineCount());
         if (!e.attributes?.['DECODING']) {
           this.bodyElement.classList.remove('in_progress');
           this.bodyElement.classList.remove('explode');
@@ -275,8 +248,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
   }
 
-  private handleCellEvent(cell: Cell, event: CellEvent) {
-    const elem = this.getCellElement(cell);
+  private handleCellEvent(event: GameCellEvent) {
+    const {cell} = event;
+    const elem = this.getCellElement(cell.position);
     if (!elem) {
       return;
     }
@@ -285,13 +259,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
         elem.classList.remove('closed');
         elem.classList.add('open');
         elem.classList.remove('pressed');
-        if (cell.peek() < 0) {
+        if (cell.value < 0) {
           elem.textContent = '*';
           elem.classList.add('mine');
         } else {
-          if (!this.board.isExploded()) {
-            elem.textContent = cell.peek().toString();
-            elem.classList.add('n' + cell.peek());
+          if (!this.game.isExploded()) {
+            elem.textContent = cell.value.toString();
+            elem.classList.add('n' + cell.value);
           }
         }
         break;
@@ -320,27 +294,27 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }
         break;
       case CellEventType.FLAG:
-        if (cell.isFlagged()) {
+        if (cell.isFlagged) {
           elem.classList.add('flagged');
-          if (!cell.isOpened()) {
+          if (!cell.isOpened) {
             elem.textContent = '`';
           }
         } else {
           elem.classList.remove('flagged');
-          if (!cell.isOpened()) {
+          if (!cell.isOpened) {
             elem.textContent = '';
           }
         }
         break;
       case CellEventType.WRONG:
-        if (cell.isWrong()) {
+        if (cell.isWrong) {
           elem.classList.add('wrong');
         } else {
           elem.classList.remove('wrong');
         }
         break;
       case CellEventType.PRESS:
-        if (cell.isPressed()) {
+        if (cell.isPressed) {
           elem.classList.add('pressed');
         } else {
           // remove the "pressed" class from this and adjacent cells
@@ -350,8 +324,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private handleCellMouseEvent(event: MouseEvent) {
-    const cell = this.getCellForUiEvent(event);
-    if (!cell) {
+    const pos = this.getCellForUiEvent(event);
+    if (!pos) {
       return;
     }
     switch (event.type) {
@@ -362,15 +336,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
           if (this.openOnPressElement.checked) {
             if (event.buttons & 1) {
               this.processClick(
-                cell,
+                pos,
                 this.singleClickChordElement.checked || !!(event.buttons & 6),
               );
             } else {
-              this.processClick(cell, true, false);
+              this.processClick(pos, true, false);
             }
           } else {
             // left/middle-click - show cells as 'pressed'
-            cell.pressCellOrChord(
+            this.game.pressCellOrChord(
+              pos,
               true,
               this.singleClickChordElement.checked || !!(event.buttons & 6),
               !!(event.buttons & 1),
@@ -378,7 +353,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           }
         } else if (event.buttons & 2) {
           // right-click - Either flag if unopened, or chord
-          this.processFlag(cell);
+          this.processFlag(pos);
         }
         // don't prevent default on mouse-down. This allows the 'click' event
         // to fire, which handles focus properly
@@ -387,17 +362,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
         const releasedButtons = this.cellMouseDownButtons & ~event.buttons;
         this.cellMouseDownButtons &= event.buttons;
         this.cellMouseReleasedButtons |= releasedButtons;
-        cell.pressCellOrChord(false);
+        this.game.pressCellOrChord(pos, false);
         if (!this.openOnPressElement.checked) {
           if (this.cellMouseReleasedButtons & 1) {
             this.processClick(
-              cell,
+              pos,
               this.singleClickChordElement.checked ||
                 !!(this.cellMouseReleasedButtons & 6),
             );
           } else if (this.cellMouseReleasedButtons & 4) {
             // middle click. Chord-only
-            this.processClick(cell, true, false);
+            this.processClick(pos, true, false);
           }
         }
         break;
@@ -408,20 +383,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
         if (this.cellMouseDownButtons & 1) {
           // If the user clicks the left button and drags it around the board,
           // this keeps the cells under the cursor visually 'pressed'
-          cell.pressCellOrChord();
+          this.game.pressCellOrChord(pos);
         }
         break;
       case 'mouseleave':
         this.cellMouseReleasedButtons = 0;
-        cell.pressCellOrChord(false);
+        this.game.pressCellOrChord(pos, false);
         break;
     }
     event.preventDefault();
   }
 
   private handleCellTouchEvent(event: TouchEvent) {
-    const cell = this.getCellForUiEvent(event);
-    if (!cell) {
+    const pos = this.getCellForUiEvent(event);
+    if (!pos) {
       return;
     }
     const touches = event.touches.length ? event.touches : event.changedTouches;
@@ -455,7 +430,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           return undefined;
         }
         // get the width of one square
-        const cellElement = this.getCellElement(cell);
+        const cellElement = this.getCellElement(pos);
         const {width, height} = cellElement?.getBoundingClientRect?.() ?? {
           width: 0,
           height: 0,
@@ -477,7 +452,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           if (event.cancelable) {
             event.preventDefault();
           }
-          this.processClick(cell);
+          this.processClick(pos);
         }
         break;
       default:
@@ -486,12 +461,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private handleCellKeyEvent(event: KeyboardEvent) {
-    const cell = this.getCellForUiEvent(event);
-    if (!cell) {
+    const pos = this.getCellForUiEvent(event);
+    if (!pos) {
       return;
     }
-    let {x, y} = cell.position;
-    const {width, height} = this.board.getView();
+    let {x, y} = pos;
+    const width = this.game.getWidth();
+    const height = this.game.getHeight();
     let refocus = false;
 
     switch (event.key) {
@@ -515,10 +491,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case ' ':
         // capture space so we handle the click on 'keydown' rather than
         // 'keypressed' - it seems more agile in a game environment
-        this.processClick(cell, this.singleClickChordElement.checked);
+        this.processClick(pos, this.singleClickChordElement.checked);
         break;
       case 'f':
-        this.processFlag(cell);
+        this.processFlag(pos);
         break;
       case 'Escape':
         // move focus to the reset button
@@ -530,11 +506,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     event.preventDefault();
     if (refocus) {
-      const cell = this.board.getCell(
-        (x + width) % width,
-        (y + height) % height,
-      );
-      const cellElement = this.getCellElement(cell);
+      const cellElement = this.getCellElement({
+        x: (x + width) % width,
+        y: (y + height) % height,
+      });
       if (this.previousActiveCell) {
         this.previousActiveCell.tabIndex = -1;
       }
@@ -546,7 +521,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private handleConfigChangeEvent(e: Event) {
     if (e.defaultPrevented) return;
-    if (this.board.isStarted()) {
+    if (this.game.isStarted()) {
       // don't make changes to an in-progress game
       return;
     }
@@ -703,9 +678,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private resetBoard() {
     // reset container
     this.mineFieldBoard.innerHTML = '';
-    const {width: w, height: h} = this.board.getView();
+    const w = this.game.getWidth();
+    const h = this.game.getHeight();
 
-    const cellListener = (c: Cell, e: CellEvent) => this.handleCellEvent(c, e);
     const mouseListener = (e: MouseEvent) => this.handleCellMouseEvent(e);
     const touchListener = (e: TouchEvent) => this.handleCellTouchEvent(e);
     const keyListener = (e: KeyboardEvent) => this.handleCellKeyEvent(e);
@@ -722,10 +697,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
         elem.setAttribute('x', String(x));
         elem.setAttribute('y', String(y));
 
-        const cell = this.board.getCell(x, y);
         this.cellElements.push(elem);
 
-        cell.addListener(cellListener);
         elem.addEventListener('mousedown', mouseListener);
         elem.addEventListener('mouseup', mouseListener);
         elem.addEventListener('mouseenter', mouseListener);
@@ -774,7 +747,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private updateElapsedTime() {
-    const encoded = encodeElapsedTime(this.board.getTimeElapsed());
+    const encoded = encodeElapsedTime(this.game.getTimeElapsed());
     const url = new URL(location.href);
     if (encoded) {
       url.searchParams.set('elapsed_time', encoded);
@@ -808,13 +781,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       } else {
         state = boardIdOrState;
       }
-      applyBoardState(this.board, state, {DECODING: true});
+      this.game.applyBoardState(state, {DECODING: true});
     } else {
       const {width, height, mines, initialClick} = this.getBoardConfig();
-      // use a mine field that delays creation until the initial click
-      this.board.reset(
-        new DelayedMineField(width, height, mines, initialClick),
-      );
+      this.game.reset({width, height, mines, initialClick});
     }
   }
 
@@ -950,10 +920,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private getCellForUiEvent(
     event: MouseEvent | KeyboardEvent | TouchEvent,
-  ): Cell | undefined {
+  ): Position | undefined {
     if (event.defaultPrevented) return undefined;
 
-    if (this.board.isExploded() || this.board.isComplete()) {
+    if (this.game.isExploded() || this.game.isComplete()) {
       // no more action until game is reset
       return undefined;
     }
@@ -962,9 +932,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       return undefined;
     }
 
-    const position = getPosition(event.target);
-    const {x, y} = position ?? {x: 0, y: 0};
-    return this.board.getCell(x, y);
+    return getPosition(event.target) ?? {x: 0, y: 0};
   }
 
   /** Handle an asyncronous 'encode board id' response */
@@ -974,42 +942,44 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private requestBoardEncode(attributes?: Record<string, unknown>) {
     if (!attributes?.['DECODING'] && !attributes?.['EXPOSING']) {
-      this.boardIdWorker.requestEncode(getBoardState(this.board));
+      this.boardIdWorker.requestEncode(this.game.getBoardState());
     }
   }
 
   private updateMinesRemaining() {
-    this.minesRemainingDisplay.setValue(this.board.getMinesRemaining());
+    this.minesRemainingDisplay.setValue(this.game.getMinesRemaining());
   }
   private updateTimer() {
-    if (this.timerDisplay.setValue(this.board.getTimeElapsed() / 1000)) {
+    if (this.timerDisplay.setValue(this.game.getTimeElapsed() / 1000)) {
       this.updateElapsedTime();
     }
   }
 
-  private processClick(cell: Cell, allowChord = false, allowOpen = true) {
+  private processClick(pos: Position, allowChord = false, allowOpen = true) {
     if (this.previousActiveCell) {
       this.previousActiveCell.tabIndex = -1;
     }
-    this.previousActiveCell = this.getCellElement(cell);
+    this.previousActiveCell = this.getCellElement(pos);
     this.previousActiveCell.tabIndex = 0;
-    if (cell.isOpened() && allowChord) {
-      cell.chord();
-    } else if (!cell.isFlagged() && allowOpen) {
-      cell.open();
+    const cell = this.game.getCellState(pos);
+    if (cell.isOpened && allowChord) {
+      this.game.chordCell(pos);
+    } else if (!cell.isFlagged && allowOpen) {
+      this.game.openCell(pos);
     }
   }
 
-  private processFlag(cell: Cell) {
+  private processFlag(pos: Position) {
     if (this.previousActiveCell) {
       this.previousActiveCell.tabIndex = -1;
     }
-    this.previousActiveCell = this.getCellElement(cell);
+    this.previousActiveCell = this.getCellElement(pos);
     this.previousActiveCell.tabIndex = 0;
-    if (cell.isOpened() && this.allowFlagChordElement.checked) {
-      cell.chord();
+    const cell = this.game.getCellState(pos);
+    if (cell.isOpened && this.allowFlagChordElement.checked) {
+      this.game.chordCell(pos);
     } else {
-      cell.flag(!cell.isFlagged());
+      this.game.setCellFlagged(pos, !cell.isFlagged);
     }
   }
 
@@ -1025,11 +995,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         boardIdWorker.requestDecode({boardId, viewState, elapsedTime});
       } else {
         if (this.allowUndoElement.checked) {
-          // close all cells
-          this.board.getAllCells().forEach(c => {
-            c.close();
-            c.flag(false);
-          });
+          this.game.clearCellStates();
         } else {
           this.rebuildMineField();
         }
@@ -1038,7 +1004,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
     boardIdWorker.addDecodeListener({
       handleDecodeResponse: state =>
-        applyBoardState(this.board, state, {DECODING: true}),
+        this.game.applyBoardState(state, {DECODING: true}),
     });
     boardIdWorker.addEncodeListener(this);
     return boardIdWorker;
