@@ -90,6 +90,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly singleClickChordElement: HTMLInputElement;
   private readonly allowFlagChordElement: HTMLInputElement;
   private readonly openOnPressElement: HTMLInputElement;
+  private readonly enableSingleHintElement: HTMLInputElement;
+  private readonly singleHintKeyElement: HTMLSelectElement;
+  private readonly enableInferencesElement: HTMLInputElement;
+  private readonly inferencesKeyElement: HTMLSelectElement;
+  private readonly enableProbabilitiesElement: HTMLInputElement;
+  private readonly probabilitiesKeyElement: HTMLSelectElement;
   private readonly mineFieldBoard: HTMLElement;
   private readonly minefieldBoardWrapper: HTMLElement;
   private readonly resetButton: HTMLElement;
@@ -177,6 +183,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.singleClickChordElement = elements.singleClickChordElement;
     this.allowFlagChordElement = elements.allowFlagChordElement;
     this.openOnPressElement = elements.openOnPressElement;
+    this.enableSingleHintElement = elements.enableSingleHintElement;
+    this.singleHintKeyElement = elements.singleHintKeyElement;
+    this.enableInferencesElement = elements.enableInferencesElement;
+    this.inferencesKeyElement = elements.inferencesKeyElement;
+    this.enableProbabilitiesElement = elements.enableProbabilitiesElement;
+    this.probabilitiesKeyElement = elements.probabilitiesKeyElement;
     this.mineFieldBoard = elements.mineFieldBoard;
     this.minefieldBoardWrapper = elements.minefieldBoardWrapper;
     this.resetButton = elements.resetButton;
@@ -331,6 +343,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
       playStyleChangeHandler,
     );
     this.openOnPressElement.addEventListener('change', playStyleChangeHandler);
+    for (const el of [
+      this.enableSingleHintElement,
+      this.singleHintKeyElement,
+      this.enableInferencesElement,
+      this.inferencesKeyElement,
+      this.enableProbabilitiesElement,
+      this.probabilitiesKeyElement,
+    ]) {
+      el.addEventListener('change', () => this.saveState());
+    }
+
+    this.win.addEventListener('keydown', e => this.handleHintKeyEvent(e, true));
+    this.win.addEventListener('keyup', e => this.handleHintKeyEvent(e, false));
+    this.win.addEventListener('blur', () => this.clearHintOverlays());
 
     // reset related listeners
     this.resetButton.addEventListener('click', () => this.rebuildMineField());
@@ -1071,6 +1097,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
       allowFlagChord,
       openOnPress,
       multiWorkerHunt: this.multiWorkerHuntElement.checked,
+      hints: {
+        singleHintEnabled: this.enableSingleHintElement.checked,
+        singleHintKey: this.singleHintKeyElement.value as HintModifierKey,
+        inferencesEnabled: this.enableInferencesElement.checked,
+        inferencesKey: this.inferencesKeyElement.value as HintModifierKey,
+        probabilitiesEnabled: this.enableProbabilitiesElement.checked,
+        probabilitiesKey: this.probabilitiesKeyElement.value as HintModifierKey,
+      },
       boardCriteria: {
         noGuess: this.noGuessElement.checked,
         minDifficulty: this.difficultyMinElement.valueAsNumber,
@@ -1103,6 +1137,18 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.singleClickChord ?? false;
     this.allowFlagChordElement.checked = configState?.allowFlagChord ?? false;
     this.openOnPressElement.checked = configState?.openOnPress ?? false;
+    this.enableSingleHintElement.checked =
+      configState?.hints?.singleHintEnabled ?? true;
+    this.singleHintKeyElement.value =
+      configState?.hints?.singleHintKey ?? 'Shift';
+    this.enableInferencesElement.checked =
+      configState?.hints?.inferencesEnabled ?? true;
+    this.inferencesKeyElement.value =
+      configState?.hints?.inferencesKey ?? 'Control';
+    this.enableProbabilitiesElement.checked =
+      configState?.hints?.probabilitiesEnabled ?? true;
+    this.probabilitiesKeyElement.value =
+      configState?.hints?.probabilitiesKey ?? 'Alt';
     this.multiWorkerHuntElement.checked = configState?.multiWorkerHunt ?? true;
     this.huntWorker.setWorkerCount(
       this.multiWorkerHuntElement.checked ? undefined : 1,
@@ -1212,12 +1258,114 @@ class MinesweeperUi implements EncodeBoardIdListener {
       // no more action until game is reset or hunt finishes
       return undefined;
     }
-    if (event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) {
-      // don't handle any of the modified keys
+    if (
+      (event.altKey && !this.isActiveHintModifier('Alt')) ||
+      (event.shiftKey && !this.isActiveHintModifier('Shift')) ||
+      (event.ctrlKey && !this.isActiveHintModifier('Control')) ||
+      (event.metaKey && !this.isActiveHintModifier('Meta'))
+    ) {
+      // don't handle any of the modified keys unless used for hints
       return undefined;
     }
 
     return getPosition(event.target) ?? {x: 0, y: 0};
+  }
+
+  private isActiveHintModifier(key: HintModifierKey): boolean {
+    return (
+      (this.enableSingleHintElement.checked &&
+        this.singleHintKeyElement.value === key) ||
+      (this.enableInferencesElement.checked &&
+        this.inferencesKeyElement.value === key) ||
+      (this.enableProbabilitiesElement.checked &&
+        this.probabilitiesKeyElement.value === key)
+    );
+  }
+
+  private handleHintKeyEvent(event: KeyboardEvent, isDown: boolean) {
+    if (
+      event.key !== 'Shift' &&
+      event.key !== 'Control' &&
+      event.key !== 'Alt' &&
+      event.key !== 'Meta'
+    ) {
+      return;
+    }
+    const key = event.key as HintModifierKey;
+    if (!this.isActiveHintModifier(key)) {
+      return;
+    }
+    if (key === 'Alt') {
+      event.preventDefault();
+    }
+    if (!isDown) {
+      this.clearHintOverlays();
+      return;
+    }
+    if (event.repeat || !this.game.isStarted()) {
+      return;
+    }
+
+    if (
+      this.enableSingleHintElement.checked &&
+      this.singleHintKeyElement.value === key
+    ) {
+      const hint = this.game.getHint();
+      if (hint) {
+        this.getCellElement(hint)?.classList.add('hint_safe');
+      }
+    }
+    if (
+      this.enableInferencesElement.checked &&
+      this.inferencesKeyElement.value === key
+    ) {
+      const {safe, mines} = this.game.getInferences();
+      for (const pos of safe) {
+        const elem = this.getCellElement(pos);
+        if (!elem) continue;
+        if (this.game.getCellState(pos).isFlagged) {
+          elem.classList.add('hint_wrong');
+        } else {
+          elem.classList.add('hint_safe');
+        }
+      }
+      for (const pos of mines) {
+        if (!this.game.getCellState(pos).isFlagged) {
+          this.getCellElement(pos)?.classList.add('hint_mine');
+        }
+      }
+    }
+    if (
+      this.enableProbabilitiesElement.checked &&
+      this.probabilitiesKeyElement.value === key
+    ) {
+      const probs = this.game.getProbabilities();
+      const width = this.game.getWidth();
+      for (let i = 0; i < probs.length; i++) {
+        const p = probs[i];
+        if (p === undefined) continue;
+        const pct = Math.round(p * 100);
+        const pos = {x: i % width, y: Math.floor(i / width)};
+        const isFlagged = this.game.getCellState(pos).isFlagged;
+        if (isFlagged) {
+          if (pct === 100) {
+            continue;
+          }
+          if (pct === 0) {
+            this.cellElements[i]?.classList.add('hint_wrong');
+            continue;
+          }
+        }
+        this.cellElements[i]?.setAttribute('data-prob', String(pct));
+      }
+    }
+  }
+
+  private clearHintOverlays() {
+    for (const elem of this.cellElements) {
+      elem.classList.remove('hint_safe', 'hint_mine', 'hint_wrong');
+      elem.removeAttribute('data-prob');
+    }
   }
 
   /** Handle an asyncronous 'encode board id' response */
@@ -1358,6 +1506,17 @@ function getPosition(cell: unknown): Position | null {
   return null;
 }
 
+type HintModifierKey = 'Shift' | 'Control' | 'Alt' | 'Meta';
+
+interface HintsConfig {
+  singleHintEnabled: boolean;
+  singleHintKey: HintModifierKey;
+  inferencesEnabled: boolean;
+  inferencesKey: HintModifierKey;
+  probabilitiesEnabled: boolean;
+  probabilitiesKey: HintModifierKey;
+}
+
 interface ConfigState {
   colorPalette?: 'SYSTEM' | 'LIGHT' | 'DARK';
   width?: number;
@@ -1369,6 +1528,7 @@ interface ConfigState {
   allowFlagChord?: boolean;
   openOnPress?: boolean;
   multiWorkerHunt?: boolean;
+  hints?: HintsConfig;
   boardCriteria?: BoardCriteriaConfig;
 }
 
@@ -1655,6 +1815,24 @@ function getDocumentElements(win: Window) {
   const openOnPressElement = window.document.getElementById(
     'open_on_press',
   ) as HTMLInputElement;
+  const enableSingleHintElement = window.document.getElementById(
+    'enable_single_hint',
+  ) as HTMLInputElement;
+  const singleHintKeyElement = window.document.getElementById(
+    'single_hint_key',
+  ) as HTMLSelectElement;
+  const enableInferencesElement = window.document.getElementById(
+    'enable_inferences',
+  ) as HTMLInputElement;
+  const inferencesKeyElement = window.document.getElementById(
+    'inferences_key',
+  ) as HTMLSelectElement;
+  const enableProbabilitiesElement = window.document.getElementById(
+    'enable_probabilities',
+  ) as HTMLInputElement;
+  const probabilitiesKeyElement = window.document.getElementById(
+    'probabilities_key',
+  ) as HTMLSelectElement;
   const boardBuilderLink = window.document.getElementById(
     'board_builder_link',
   ) as HTMLAnchorElement;
@@ -1732,6 +1910,9 @@ function getDocumentElements(win: Window) {
     [singleClickChordElement],
     [allowFlagChordElement],
     [openOnPressElement],
+    [singleHintKeyElement, enableSingleHintElement],
+    [inferencesKeyElement, enableInferencesElement],
+    [probabilitiesKeyElement, enableProbabilitiesElement],
     [boardBuilderLink],
   ]);
 
@@ -1766,6 +1947,12 @@ function getDocumentElements(win: Window) {
     singleClickChordElement,
     allowFlagChordElement,
     openOnPressElement,
+    enableSingleHintElement,
+    singleHintKeyElement,
+    enableInferencesElement,
+    inferencesKeyElement,
+    enableProbabilitiesElement,
+    probabilitiesKeyElement,
     boardBuilderLink,
     mineFieldBoard,
     minefieldBoardWrapper,

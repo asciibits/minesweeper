@@ -855,7 +855,8 @@ body.complete #reset {
   background-size: 100%;
   color: black;
 }
-.minefield .flagged.wrong {
+.minefield .flagged.wrong,
+.minefield .flagged.hint_wrong {
   background-image:
     linear-gradient(0deg, black 50%, var(--flag-color) 50%),
     linear-gradient(var(--wrong-flag-bg), var(--wrong-flag-bg));
@@ -1038,6 +1039,68 @@ body.hunting * {
 
 .hunt_action[hidden] {
   display: none;
+}
+
+.hints_config {
+  margin-top: 0.8rem;
+  grid-template-columns: auto min-content min-content;
+  align-items: center;
+}
+
+.hint_row {
+  display: contents;
+}
+
+.hint_key_select {
+  font-family: inherit;
+  font-size: 0.8rem;
+  padding: 0.2rem 0.4rem;
+  border: 0.1rem solid var(--text-subdued);
+  border-radius: 0.5rem;
+  background-color: transparent;
+  color: var(--text-subdued);
+  cursor: pointer;
+  outline: none;
+}
+
+.hint_key_select:hover,
+.hint_key_select:focus {
+  color: var(--text-highlight);
+  border-color: var(--text-highlight);
+}
+
+.hint_key_select option {
+  background-color: var(--background-color);
+  color: var(--text-color);
+}
+
+.minefield .cell {
+  position: relative;
+}
+
+.minefield .cell.hint_safe {
+  background-color: rgba(46, 160, 67, 0.45);
+}
+
+.minefield .cell.hint_mine {
+  background-color: rgba(248, 81, 73, 0.45);
+}
+
+.minefield .cell[data-prob]::after {
+  content: attr(data-prob);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 0.55em;
+  font-weight: 700;
+  color: var(--text-color);
+  pointer-events: none;
 }
 
 #debug_element {

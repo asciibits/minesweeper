@@ -22,6 +22,7 @@ import {
   GameEngine,
   OpeningRestrictions,
   Position,
+  SolverInferences,
 } from './game_engine.js';
 import {HuntRequest, HuntResult} from './hunt_worker.js';
 import {KnownBoardState, OpenState} from './minesweeper_storage.js';
@@ -184,6 +185,68 @@ export class WasmGameEngine implements GameEngine {
       }
     }
     return {bbbv, difficultyScore, huntStats: this.huntStats};
+  }
+
+  getHint(): Position | undefined {
+    if (!this.wasmGame || this.exploded || this.complete) {
+      return undefined;
+    }
+    const pt = this.wasmGame.hint();
+    if (!pt) {
+      return undefined;
+    }
+    try {
+      return {x: pt.x, y: pt.y};
+    } finally {
+      pt.free();
+    }
+  }
+
+  getInferences(): SolverInferences {
+    if (!this.wasmGame || this.exploded || this.complete) {
+      return {safe: [], mines: []};
+    }
+    this.wasmGame.solve();
+    const safePts = this.wasmGame.inferred_safe_cells();
+    const minePts = this.wasmGame.inferred_mine_cells();
+    const safe = safePts.map(pt => {
+      try {
+        return {x: pt.x, y: pt.y};
+      } finally {
+        pt.free();
+      }
+    });
+    const mines = minePts.map(pt => {
+      try {
+        return {x: pt.x, y: pt.y};
+      } finally {
+        pt.free();
+      }
+    });
+    return {safe, mines};
+  }
+
+  getProbabilities(): (number | undefined)[] {
+    const size = this.width * this.height;
+    const probs = new Array<number | undefined>(size).fill(undefined);
+    if (!this.wasmGame || this.exploded || this.complete) {
+      return probs;
+    }
+    this.wasmGame.calculate_probabilities_with_timeout(250);
+    for (let y = 0, idx = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++, idx++) {
+        if (this.opened[idx]) {
+          continue;
+        }
+        const prob = this.wasmGame.cell_probability(new Point(x, y));
+        try {
+          probs[idx] = prob.value();
+        } finally {
+          prob.free();
+        }
+      }
+    }
+    return probs;
   }
 
   isStarted(): boolean {

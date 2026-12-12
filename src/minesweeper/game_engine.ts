@@ -77,6 +77,12 @@ export interface BoardStats {
   };
 }
 
+/** Inferred safe and mine positions from the solver. */
+export interface SolverInferences {
+  safe: Position[];
+  mines: Position[];
+}
+
 /** Configuration required to start a new game. */
 export interface GameConfig {
   width: number;
@@ -118,6 +124,9 @@ export interface GameEngine {
   getMinesRemaining(): number;
   getTimeElapsed(): number;
   getBoardStats(): BoardStats | undefined;
+  getHint(): Position | undefined;
+  getInferences(): SolverInferences;
+  getProbabilities(): (number | undefined)[];
   isStarted(): boolean;
   isComplete(): boolean;
   isExploded(): boolean;

@@ -422,6 +422,90 @@
           />
           <label for="open_on_press" class="switch"></label>
         </fieldset>
+        <fieldset class="hints_config">
+          <legend>Hints</legend>
+          <div
+            class="hint_row"
+            title="Highlight a single safe cell (or best guess)"
+          >
+            <label for="enable_single_hint" class="switch_label"
+              >Single hint</label
+            >
+            <select
+              id="single_hint_key"
+              class="hint_key_select"
+              tabindex="-1"
+              aria-label="Single hint hotkey"
+            >
+              <option value="Shift" selected>Shift</option>
+              <option value="Control">Ctrl</option>
+              <option value="Alt">Alt</option>
+              <option value="Meta">Meta</option>
+            </select>
+            <input
+              type="checkbox"
+              id="enable_single_hint"
+              class="switch_control"
+              checked
+              tabindex="-1"
+            />
+            <label for="enable_single_hint" class="switch"></label>
+          </div>
+          <div
+            class="hint_row"
+            title="Highlight all logically inferred safe and mine cells"
+          >
+            <label for="enable_inferences" class="switch_label"
+              >All inferences</label
+            >
+            <select
+              id="inferences_key"
+              class="hint_key_select"
+              tabindex="-1"
+              aria-label="All inferences hotkey"
+            >
+              <option value="Shift">Shift</option>
+              <option value="Control" selected>Ctrl</option>
+              <option value="Alt">Alt</option>
+              <option value="Meta">Meta</option>
+            </select>
+            <input
+              type="checkbox"
+              id="enable_inferences"
+              class="switch_control"
+              checked
+              tabindex="-1"
+            />
+            <label for="enable_inferences" class="switch"></label>
+          </div>
+          <div
+            class="hint_row"
+            title="Show mine probability (0-100) in unopened cells"
+          >
+            <label for="enable_probabilities" class="switch_label"
+              >Probabilities</label
+            >
+            <select
+              id="probabilities_key"
+              class="hint_key_select"
+              tabindex="-1"
+              aria-label="Probabilities hotkey"
+            >
+              <option value="Shift">Shift</option>
+              <option value="Control">Ctrl</option>
+              <option value="Alt" selected>Alt</option>
+              <option value="Meta">Meta</option>
+            </select>
+            <input
+              type="checkbox"
+              id="enable_probabilities"
+              class="switch_control"
+              checked
+              tabindex="-1"
+            />
+            <label for="enable_probabilities" class="switch"></label>
+          </div>
+        </fieldset>
         <div class="menu_link">
           Open in
           <a id="board_builder_link" href="./board_builder?" tabindex="-1">
