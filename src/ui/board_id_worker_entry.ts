@@ -38,7 +38,7 @@ class CachedDecoder {
       cellsMatch = true;
       const cachedCellData = this.cellData ?? [];
       for (let i = 0; i < cellData.length; i++) {
-        if (cellData[i] !== cachedCellData[i]) {
+        if (cellData[i].openState !== cachedCellData[i]?.openState) {
           cellsMatch = false;
           if (cellData[i].isMine !== cachedCellData[i]?.isMine) {
             minesMatch = false;

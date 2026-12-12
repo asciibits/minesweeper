@@ -2,14 +2,6 @@ import {Bit, BitSetWriter, toBitReader, toBitWriter} from '../util/io.js';
 import {DeltaCoder} from '../util/storage.js';
 import {assert} from '../util/assert.js';
 import {
-  BoardEventType,
-  Cell,
-  CellVisibleState,
-  MineBoard,
-  MineField,
-  mineFieldsEqual,
-} from './minesweeper.js';
-import {
   ArithmeticDecoder,
   ArithmeticEncoder,
   ArithmeticValueCoder,
@@ -97,16 +89,8 @@ export function encodeViewState(
   if (!hasData) {
     return undefined;
   }
-  const minefield = MineField.createMineFieldWithMineMap(
-    boardInfo.width,
-    boardInfo.height,
-    boardInfo.cellData.map(c => c.isMine),
-  );
-  const coder = new OpenStateCoder(
-    boardInfo.width,
-    boardInfo.height,
-    minefield,
-  );
+  const mines = boardInfo.cellData.map(c => c.isMine);
+  const coder = new OpenStateCoder(boardInfo.width, boardInfo.height, mines);
   return encodeBase64(encodeValueToBitSet(openState, coder).toReader());
 }
 
@@ -150,16 +134,8 @@ export function decodeViewState(
   if (!viewState) {
     return;
   }
-  const minefield = MineField.createMineFieldWithMineMap(
-    boardInfo.width,
-    boardInfo.height,
-    boardInfo.cellData.map(c => c.isMine),
-  );
-  const coder = new OpenStateCoder(
-    boardInfo.width,
-    boardInfo.height,
-    minefield,
-  );
+  const mines = boardInfo.cellData.map(c => c.isMine);
+  const coder = new OpenStateCoder(boardInfo.width, boardInfo.height, mines);
   const openState: OpenState[] = decodeValue(
     decodeBase64(viewState).bitset.toReader(),
     coder,
@@ -184,63 +160,6 @@ export function decodeBoardState(
     boardInfo.elapsedTime = elapsedTime;
   }
   return boardInfo;
-}
-
-export function applyBoardState(
-  board: MineBoard,
-  boardState: KnownBoardState,
-  attributes?: Record<string, unknown>,
-) {
-  const mineField = getMineField(boardState);
-  // only reset the board if we have a new minefield. This optimization
-  // prevents building up the entire board when only a part of it is
-  // changing
-  const needsReset = !mineFieldsEqual(mineField, board.getView());
-  if (needsReset) {
-    board.reset(mineField, attributes);
-  }
-  const openMines = new Set<Cell>();
-  for (let i = 0; i < boardState.cellData.length; i++) {
-    const cell = board.getCell(i);
-    cell.setWrong(false, attributes);
-    switch (boardState.cellData[i].openState) {
-      case OpenState.OPENED:
-        if (cell.isMine()) {
-          openMines.add(cell);
-        } else {
-          cell.openNoExpand(attributes);
-        }
-        break;
-      case OpenState.FLAGGED:
-        cell.close(attributes);
-        cell.flag(true, attributes);
-        break;
-      default:
-        cell.close(attributes);
-        cell.flag(false, attributes);
-        break;
-    }
-  }
-  // open mines after the rest of the board is build (allows the UI to
-  // have everything else properly rendered before showing the bomb
-  // status)
-  board.openGroup(openMines, attributes);
-  if (needsReset && boardState.elapsedTime) {
-    board.setTimeElapsed(boardState.elapsedTime, attributes);
-  }
-  // force a TIME event for completed game
-  if (board.isComplete() || board.isExploded()) {
-    board.fireEvent(BoardEventType.TIME_ELAPSED, attributes);
-  }
-}
-
-export function getMineField(boardInfo: KnownBoardState): MineField {
-  const {width, height, cellData} = boardInfo;
-  return MineField.createMineFieldWithMineMap(
-    width,
-    height,
-    cellData.map(c => c.isMine),
-  );
 }
 
 export function assertBoardState(
@@ -442,14 +361,14 @@ class MineTallyCoder implements ArithmeticValueCoder<MineTally> {
   constructor(
     private readonly width: number,
     private readonly height: number,
-    private readonly mineField: MineField,
+    private readonly mineCount: number,
   ) {
     this.cellCount = width * height;
 
     // Use a fixed-size number coder for the open count
     this.openCountCoder = new NumberCoder(this.cellCount + 1);
     this.flagCountCoder = new BitExtendedCoder(
-      Math.max(32 - Math.clz32(this.mineField.mineCount) - 1, 1),
+      Math.max(32 - Math.clz32(this.mineCount) - 1, 1),
     );
     this.openMineCountCoder =
       this.wrongFlagCountCoder =
@@ -478,7 +397,7 @@ class MineTallyCoder implements ArithmeticValueCoder<MineTally> {
 
     return {
       cells: this.cellCount,
-      mines: this.mineField.mineCount,
+      mines: this.mineCount,
       opened,
       openMines,
       flags,
@@ -494,14 +413,18 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
   constructor(
     private readonly width: number,
     private readonly height: number,
-    private readonly mineField: MineField,
+    private readonly mines: boolean[],
   ) {
-    this.tallyCoder = new MineTallyCoder(width, height, mineField);
+    const mineCount = mines.reduce(
+      (count, isMine) => count + (isMine ? 1 : 0),
+      0,
+    );
+    this.tallyCoder = new MineTallyCoder(width, height, mineCount);
   }
 
   encodeValue(cells: OpenState[], encoder: ArithmeticEncoder) {
     trace('[OpenStateCoder.encodeValue] encoding: %o', cells);
-    const tally = generateTally(this.width, this.height, this.mineField, cells);
+    const tally = generateTally(this.mines, cells);
     this.tallyCoder.encodeValue(tally, encoder);
 
     // flagRatio indicates the flagging style of game-play... a value near or
@@ -516,17 +439,13 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
             tally.mines /
             (tally.opened / (tally.cells - tally.mines));
 
-    // Use a board to track groups of opened cells. This helps compress opened
-    // areas
-    const board = new MineBoard(this.mineField);
     let i = 0;
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++, i++) {
-        const left = this.left(cells, this.mineField, x, y);
-        const up = this.up(cells, this.mineField, x, y);
-        const isMine =
-          this.mineField.getCellValue(x, y) === CellVisibleState.MINE;
-        const isInOpenGroup = board.getCell(x, y).isOpened();
+        const left = this.left(cells, this.mines, x, y);
+        const up = this.up(cells, this.mines, x, y);
+        const isMine = this.mines[i];
+        const isInOpenGroup = false;
 
         const {pOpen, pFlag} = pOpenState(
           [left, up].filter((n): n is KnownCell => !!n),
@@ -551,9 +470,6 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
         }));
         encodeOpenState(cellState, pOpen, pFlag, encoder);
 
-        if (cellState === OpenState.OPENED) {
-          board.getCell(x, y).openNoExpand();
-        }
         updateTally(tally, isMine, cells[i], isInOpenGroup, -1);
       }
     }
@@ -572,17 +488,14 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
             tally.mines /
             (tally.opened / (tally.cells - tally.mines));
 
-    // Use a board to track groups of opened cells. This helps compress opened
-    // areas
-    const board = new MineBoard(this.mineField);
+    let i = 0;
     for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++) {
-        const left = this.left(cells, this.mineField, x, y);
-        const up = this.up(cells, this.mineField, x, y);
+      for (let x = 0; x < this.width; x++, i++) {
+        const left = this.left(cells, this.mines, x, y);
+        const up = this.up(cells, this.mines, x, y);
 
-        const isMine =
-          this.mineField.getCellValue(x, y) === CellVisibleState.MINE;
-        const isInOpenGroup = board.getCell(x, y).isOpened();
+        const isMine = this.mines[i];
+        const isInOpenGroup = false;
 
         const {pOpen, pFlag} = pOpenState(
           [left, up].filter((n): n is KnownCell => !!n),
@@ -594,9 +507,6 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
         const cellState = decodeOpenState(pOpen, pFlag, decoder);
         cells.push(cellState);
 
-        if (cellState === OpenState.OPENED) {
-          board.getCell(x, y).openNoExpand();
-        }
         updateTally(tally, isMine, cellState, isInOpenGroup, -1);
       }
     }
@@ -605,7 +515,7 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
 
   private neighbor(
     cells: OpenState[],
-    mineField: MineField,
+    mines: boolean[],
     x: number,
     y: number,
     dx: number,
@@ -616,16 +526,17 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
     if (nx < 0 || nx >= this.width || ny < 0 || ny >= this.height) {
       return undefined;
     }
+    const ni = ny * this.width + nx;
     return {
-      isMine: mineField.getCellValue(nx, ny) === CellVisibleState.MINE,
-      openState: cells[ny * this.width + nx],
+      isMine: mines[ni],
+      openState: cells[ni],
     };
   }
-  private left(cells: OpenState[], mineField: MineField, x: number, y: number) {
-    return this.neighbor(cells, mineField, x, y, -1, 0);
+  private left(cells: OpenState[], mines: boolean[], x: number, y: number) {
+    return this.neighbor(cells, mines, x, y, -1, 0);
   }
-  private up(cells: OpenState[], mineField: MineField, x: number, y: number) {
-    return this.neighbor(cells, mineField, x, y, 0, -1);
+  private up(cells: OpenState[], mines: boolean[], x: number, y: number) {
+    return this.neighbor(cells, mines, x, y, 0, -1);
   }
 }
 
@@ -730,12 +641,7 @@ interface MineTally {
 }
 
 /** Go through the board and generate a tally of the various values */
-function generateTally(
-  width: number,
-  height: number,
-  mineField: MineField,
-  openState: OpenState[],
-): MineTally {
+function generateTally(mines: boolean[], openState: OpenState[]): MineTally {
   const tally: MineTally = {
     flags: 0,
     opened: 0,
@@ -745,19 +651,9 @@ function generateTally(
     cells: 0,
     closedInOpenGroup: 0,
   };
-  const board = new MineBoard(mineField);
 
-  let i = 0;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++, i++) {
-      const isMine = mineField.getCellValue(x, y) === CellVisibleState.MINE;
-      const isOpenGroup = board.getCell(i).isOpened();
-      if (openState[i] === OpenState.OPENED) {
-        board.getCell(i).openNoExpand();
-      }
-
-      updateTally(tally, isMine, openState[i], isOpenGroup, 1);
-    }
+  for (let i = 0; i < mines.length; i++) {
+    updateTally(tally, mines[i], openState[i], false, 1);
   }
 
   return tally;
@@ -889,17 +785,4 @@ export function bezier(cx: number, x: number) {
   const s = 2 * cx - 1;
   const n = cx - Math.sqrt(cx * cx - x * s);
   return (1 / s - 1) * n + (n * n) / s;
-}
-
-/**
- * The state of an "unknown" board (i.e. a board where the only information is
- * what's visible to the player). The locations of the mines are not known,
- * though with some analysis, some information may be inferred. This provides
- * enough information for some analysis, but in general does not provide a
- * playable game.
- */
-export interface VisibleBoardInfo {
-  height: number;
-  width: number;
-  cellState: CellVisibleState[];
 }

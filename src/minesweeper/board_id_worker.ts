@@ -1,20 +1,11 @@
-import {BitSet} from '../util/io.js';
 import {error, info, trace} from '../util/logging.js';
 import {assert} from '../util/assert.js';
-import {CellVisibleState, MineBoard, MineFieldView} from './minesweeper.js';
 import {
   EncodedBoardState,
   KnownBoardState,
-  OpenState,
-  applyBoardState,
   assertBoardState,
   assertEncodedBoardState,
 } from './minesweeper_storage.js';
-
-export interface BitSetInfo {
-  buffer: number[];
-  bitCount: number;
-}
 
 export interface DecodeMessageRequest {
   messageType: 'DECODE';
@@ -49,18 +40,7 @@ export class BoardIdWorker {
   private readonly worker: Worker;
   private readonly encodeListeners = new Set<EncodeBoardIdListener>();
   private readonly decodeListeners = new Set<DecodeBoardIdListener>();
-  private readonly boardListeners = new Map<MineBoard, DecodeBoardIdListener>();
   private terminated = false;
-
-  /**
-   * The last view decoded. This offers a simple cache for multiple calls to
-   * requestEncode with the same view, but different exposed
-   */
-  private lastEncoded?: {
-    view: MineFieldView;
-    rawBoardId: BitSet;
-    boardId: string;
-  };
 
   constructor() {
     info('[BoardIdWorker] Starting Board ID worker');
@@ -116,20 +96,15 @@ export class BoardIdWorker {
     info('[BoardIdWorker] Board ID worker initialized');
   }
 
-  requestEncode(board: MineBoard) {
+  requestEncode(boardState: KnownBoardState) {
     assert(!this.terminated, 'BoardIdWorker has been terminated');
-    const view = board.getView();
-    if (this.lastEncoded?.view === view) {
-      // TODO: optimize case where the board to encode is the same as before
-    }
-    const boardInfo = getBoardInfo(board);
     trace(
       '[BoardIdWorker.requestEncode] Sending encode request: %o',
-      boardInfo,
+      boardState,
     );
     this.worker.postMessage({
       messageType: 'ENCODE',
-      boardState: boardInfo,
+      boardState,
     } as EncodeMessageRequest);
   }
 
@@ -169,55 +144,10 @@ export class BoardIdWorker {
     this.decodeListeners.delete(listener);
   }
 
-  /**
-   * Add a decode listener that updates a given `MineBoard`. All events will
-   * have the attribute: 'DECODING; set to 'true;
-   *
-   * @param board The board to receive all decoded info.
-   */
-  addDecodeToBoardListener(board: MineBoard) {
-    assert(!this.terminated, 'BoardIdWorker has been terminated');
-    trace('[BoardIdWorker.addDecodeToBoardListener]');
-    const listener: DecodeBoardIdListener = {
-      handleDecodeResponse: (boardState: KnownBoardState) => {
-        applyBoardState(board, boardState, {DECODING: true});
-      },
-    };
-    this.removeDecodeToBoardListener(board);
-    this.boardListeners.set(board, listener);
-    this.addDecodeListener(listener);
-  }
-
-  removeDecodeToBoardListener(board: MineBoard) {
-    const listener = this.boardListeners.get(board);
-    if (listener) {
-      this.removeDecodeListener(listener);
-      this.boardListeners.delete(board);
-    }
-  }
-
   terminate() {
     this.terminated = true;
     this.encodeListeners.clear();
     this.decodeListeners.clear();
-    this.boardListeners.clear();
     this.worker.terminate();
   }
-}
-
-function getBoardInfo(board: MineBoard): KnownBoardState {
-  const elapsedTime = board.getTimeElapsed();
-  const view = board.getView();
-  const {width, height} = view;
-  const cellData = board.getAllCells().map(c => ({
-    isMine:
-      view.getCellValue(c.position.x, c.position.y) === CellVisibleState.MINE,
-    openState: c.isOpened()
-      ? OpenState.OPENED
-      : c.isFlagged()
-        ? OpenState.FLAGGED
-        : OpenState.CLOSED,
-  }));
-
-  return {width, height, elapsedTime, cellData};
 }

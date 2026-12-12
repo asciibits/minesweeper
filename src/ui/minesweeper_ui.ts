@@ -10,6 +10,8 @@ import {
   CellVisibleState,
   CellEvent,
   BoardEvent,
+  applyBoardState,
+  getBoardState,
 } from '../minesweeper/minesweeper.js';
 import {
   BoardIdWorker,
@@ -18,7 +20,6 @@ import {
 import {
   EncodedBoardState,
   KnownBoardState,
-  applyBoardState,
   encodeElapsedTime,
   decodeBoardState,
 } from '../minesweeper/minesweeper_storage.js';
@@ -973,7 +974,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private requestBoardEncode(attributes?: Record<string, unknown>) {
     if (!attributes?.['DECODING'] && !attributes?.['EXPOSING']) {
-      this.boardIdWorker.requestEncode(this.board);
+      this.boardIdWorker.requestEncode(getBoardState(this.board));
     }
   }
 
@@ -1035,7 +1036,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
     });
 
-    boardIdWorker.addDecodeToBoardListener(this.board);
+    boardIdWorker.addDecodeListener({
+      handleDecodeResponse: state =>
+        applyBoardState(this.board, state, {DECODING: true}),
+    });
     boardIdWorker.addEncodeListener(this);
     return boardIdWorker;
   }

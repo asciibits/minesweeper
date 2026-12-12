@@ -6,6 +6,7 @@ import {
 } from '../util/combinitorics.js';
 import {Random, random} from '../util/random.js';
 import {IterType, asIterable} from '../util/utils.js';
+import {KnownBoardState, OpenState} from './minesweeper_storage.js';
 
 /** The value displayed in a cell. */
 export enum CellVisibleState {
@@ -1049,4 +1050,78 @@ function getInferredData(cell: Cell): InferredCellInfo {
 
 function clearInferredData(cell: Cell) {
   cell.setAttribute('inferred', undefined);
+}
+
+export function getMineField(boardInfo: KnownBoardState): MineField {
+  const {width, height, cellData} = boardInfo;
+  return MineField.createMineFieldWithMineMap(
+    width,
+    height,
+    cellData.map(c => c.isMine),
+  );
+}
+
+export function getBoardState(board: MineBoard): KnownBoardState {
+  const elapsedTime = board.getTimeElapsed();
+  const view = board.getView();
+  const {width, height} = view;
+  const cellData = board.getAllCells().map(c => ({
+    isMine:
+      view.getCellValue(c.position.x, c.position.y) === CellVisibleState.MINE,
+    openState: c.isOpened()
+      ? OpenState.OPENED
+      : c.isFlagged()
+        ? OpenState.FLAGGED
+        : OpenState.CLOSED,
+  }));
+
+  return {width, height, elapsedTime, cellData};
+}
+
+export function applyBoardState(
+  board: MineBoard,
+  boardState: KnownBoardState,
+  attributes?: Record<string, unknown>,
+) {
+  const mineField = getMineField(boardState);
+  // only reset the board if we have a new minefield. This optimization
+  // prevents building up the entire board when only a part of it is
+  // changing
+  const needsReset = !mineFieldsEqual(mineField, board.getView());
+  if (needsReset) {
+    board.reset(mineField, attributes);
+  }
+  const openMines = new Set<Cell>();
+  for (let i = 0; i < boardState.cellData.length; i++) {
+    const cell = board.getCell(i);
+    cell.setWrong(false, attributes);
+    switch (boardState.cellData[i].openState) {
+      case OpenState.OPENED:
+        if (cell.isMine()) {
+          openMines.add(cell);
+        } else {
+          cell.openNoExpand(attributes);
+        }
+        break;
+      case OpenState.FLAGGED:
+        cell.close(attributes);
+        cell.flag(true, attributes);
+        break;
+      default:
+        cell.close(attributes);
+        cell.flag(false, attributes);
+        break;
+    }
+  }
+  // open mines after the rest of the board is built (allows the UI to
+  // have everything else properly rendered before showing the bomb
+  // status)
+  board.openGroup(openMines, attributes);
+  if (needsReset && boardState.elapsedTime) {
+    board.setTimeElapsed(boardState.elapsedTime, attributes);
+  }
+  // force a TIME event for completed game
+  if (board.isComplete() || board.isExploded()) {
+    board.fireEvent(BoardEventType.TIME_ELAPSED, attributes);
+  }
 }
