@@ -16,16 +16,16 @@
 
 :root {
   --dark: 0;
-  --light-background-color: #e6e6e6;
-  --light-select-color: #fc3;
-  --light-text-color: #555;
-  --light-text-highlight: #000;
-  --light-input-text-color: #555;
-  --light-text-subdued: #aaa;
-  --light-input-border-color: #ccc;
-  --light-tooltip-content-background-color: #333;
-  --light-tooltip-content-color: #fff;
-  --light-link-color: #268;
+  --light-background-color: #f7f7f7;
+  --light-select-color: #d9e6f2;
+  --light-text-color: #333333;
+  --light-text-highlight: #111111;
+  --light-input-text-color: #222222;
+  --light-text-subdued: #767676;
+  --light-input-border-color: #cccccc;
+  --light-tooltip-content-background-color: #222222;
+  --light-tooltip-content-color: #f7f7f7;
+  --light-link-color: #1d5bbf;
   --light-board-background-color: #c4c4c4;
   --light-board-border-light: #feffff;
   --light-board-border-dark: #7f7f7f;
@@ -457,28 +457,47 @@ fieldset legend {
 .menu_content {
   position: relative;
   max-height: 0;
+  max-width: min(92vw, 22rem);
   overflow: hidden;
-  padding: 0 0.5rem;
+  padding: 0 0.75rem;
+  opacity: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  opacity: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
   background-color: color-mix(
     in srgb,
-    var(--background-color) 80%,
+    var(--background-color) 85%,
     transparent
   );
-  box-shadow: var(--text-color) 0.1rem 0.1rem 0.2rem;
+  backdrop-filter: blur(10px);
+  border-bottom-right-radius: 0.5rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
   /*
    * Keep transition time here in sync with the in_progress_message transition
    * delay
    */
-  transition: all 0.25s;
+  transition: all 0.25s ease;
 }
-#settings_menu {
-  box-shadow: var(--text-color) -0.1rem 0.1rem 0.2rem;
+#settings_menu .menu_content {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0.5rem;
 }
 
 .menu.active .menu_content {
-  padding: 0.5rem;
+  padding: 0.75rem;
   visibility: visible;
+  opacity: 1;
   max-height: 30rem;
+}
+
+input:invalid {
+  border-color: var(--flag-color);
 }
 .menu_pulldown_wrapper {
   position: absolute;
@@ -490,12 +509,15 @@ fieldset legend {
     var(--background-color) 40%,
     transparent
   );
-  box-shadow: var(--text-color) 0.1rem 0.1rem 0.2rem;
-  transition: all 0.2s;
+  backdrop-filter: blur(6px);
+  border-bottom-right-radius: 0.35rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  transition: all 0.2s ease;
 }
 #settings_menu .menu_pulldown_wrapper {
   right: 0;
-  box-shadow: var(--text-color) -0.1rem 0.1rem 0.2rem;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0.35rem;
 }
 .menu.active .menu_pulldown_wrapper,
 .menu:not(.active) .menu_pulldown_wrapper:hover {
