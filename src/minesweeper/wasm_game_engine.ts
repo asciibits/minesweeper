@@ -1,6 +1,5 @@
 import {
   BoardConfig,
-  CellKind,
   Dimensions,
   Point,
   Game as WasmGame,
@@ -232,11 +231,11 @@ export class WasmGameEngine implements GameEngine {
     if (!this.wasmGame) {
       return;
     }
-    for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++) {
+    const mines = this.wasmGame.mine_map();
+    for (let y = 0, idx = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++, idx++) {
         const pos = {x, y};
-        const idx = y * this.width + x;
-        const isMine = this.wasmGame.is_mine(new Point(x, y));
+        const isMine = mines[idx] === 1;
         if (isMine && !this.flagged[idx]) {
           if (this.opened[idx]) {
             this.wrong[idx] = true;
@@ -266,20 +265,16 @@ export class WasmGameEngine implements GameEngine {
   }
 
   getBoardState(): KnownBoardState {
+    const mines = this.wasmGame?.mine_map();
     const cellData = [];
-    for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++) {
-        const idx = y * this.width + x;
-        const isMine = this.wasmGame
-          ? this.wasmGame.is_mine(new Point(x, y))
-          : false;
-        const openState = this.opened[idx]
-          ? OpenState.OPENED
-          : this.flagged[idx]
-            ? OpenState.FLAGGED
-            : OpenState.CLOSED;
-        cellData.push({isMine, openState});
-      }
+    for (let idx = 0; idx < this.width * this.height; idx++) {
+      const isMine = mines ? mines[idx] === 1 : false;
+      const openState = this.opened[idx]
+        ? OpenState.OPENED
+        : this.flagged[idx]
+          ? OpenState.FLAGGED
+          : OpenState.CLOSED;
+      cellData.push({isMine, openState});
     }
     return {
       width: this.width,
@@ -451,41 +446,30 @@ export class WasmGameEngine implements GameEngine {
     let openedMine = false;
     let anyMineOpenNow = false;
 
-    const wasmCells = this.wasmGame.cells();
-    for (const boardCell of wasmCells) {
-      const pt = boardCell.point();
-      const val = boardCell.value();
-      try {
-        const idx = pt.y * this.width + pt.x;
-        const kind = val.kind();
-        if (kind === CellKind.Mine) {
+    const visible = this.wasmGame.visible_cells();
+    for (let y = 0, idx = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++, idx++) {
+        const v = visible[idx];
+        if (v === -2) {
           anyMineOpenNow = true;
         }
-        if (!this.opened[idx] && kind !== CellKind.Unknown) {
+        // -1 = Unknown, -2 = Mine, -3 = Wall, 0..=8 = Opened(n)
+        if (!this.opened[idx] && v !== -1 && v !== -3) {
           if (this.flagged[idx]) {
-            this.setCellFlagged({x: pt.x, y: pt.y}, false, attributes);
+            this.setCellFlagged({x, y}, false, attributes);
           }
           this.opened[idx] = true;
           this.pressed[idx] = false;
-          if (kind === CellKind.Mine) {
+          if (v === -2) {
             this.values[idx] = CellVisibleState.MINE;
             openedMine = true;
           } else {
-            this.values[idx] = (val.opened_count() ?? 0) as CellVisibleState;
+            this.values[idx] = v as CellVisibleState;
             openedSafe = true;
           }
           anyOpened = true;
-          this.emitCellEvent(
-            idx,
-            {x: pt.x, y: pt.y},
-            CellEventType.OPEN,
-            attributes,
-          );
+          this.emitCellEvent(idx, {x, y}, CellEventType.OPEN, attributes);
         }
-      } finally {
-        val.free();
-        pt.free();
-        boardCell.free();
       }
     }
 
@@ -530,12 +514,10 @@ export class WasmGameEngine implements GameEngine {
     ) {
       return false;
     }
-    for (let y = 0; y < state.height; y++) {
-      for (let x = 0; x < state.width; x++) {
-        const expected = state.cellData[y * state.width + x].isMine;
-        if (this.wasmGame.is_mine(new Point(x, y)) !== expected) {
-          return false;
-        }
+    const mines = this.wasmGame.mine_map();
+    for (let i = 0; i < state.cellData.length; i++) {
+      if ((mines[i] === 1) !== state.cellData[i].isMine) {
+        return false;
       }
     }
     return true;

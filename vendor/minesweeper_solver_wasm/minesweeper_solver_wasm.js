@@ -182,6 +182,23 @@ export class Board {
         return ret[0] !== 0;
     }
     /**
+     * Returns `true` if `(x, y)` contains a mine on the underlying [`Board`].
+     * @param {number} x
+     * @param {number} y
+     * @returns {boolean}
+     */
+    is_mine_at(x, y) {
+        if (this.__wbg_ptr == 0) throw new Error('Attempt to use a moved value');
+        _assertNum(this.__wbg_ptr);
+        _assertNum(x);
+        _assertNum(y);
+        const ret = wasm.board_is_mine_at(this.__wbg_ptr, x, y);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] !== 0;
+    }
+    /**
      * Returns `true` if `point` is an interior wall on the underlying [`Board`].
      * @param {Point} point
      * @returns {boolean}
@@ -208,6 +225,18 @@ export class Board {
         _assertNum(this.__wbg_ptr);
         const ret = wasm.board_mine_count(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * Returns a flat row-major `Uint8Array` (`1` = mine, `0` = not mine).
+     * @returns {Uint8Array}
+     */
+    mine_map() {
+        if (this.__wbg_ptr == 0) throw new Error('Attempt to use a moved value');
+        _assertNum(this.__wbg_ptr);
+        const ret = wasm.board_mine_map(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
     }
     /**
      * Returns all mine [`Point`] coordinates in row-major order.
@@ -1822,6 +1851,21 @@ export class Game {
         return ret !== 0;
     }
     /**
+     * Reveals `(x, y)` and recursively flood-fills any revealed `0`-count region.
+     * @param {number} x
+     * @param {number} y
+     */
+    expand_point(x, y) {
+        if (this.__wbg_ptr == 0) throw new Error('Attempt to use a moved value');
+        _assertNum(this.__wbg_ptr);
+        _assertNum(x);
+        _assertNum(y);
+        const ret = wasm.game_expand_point(this.__wbg_ptr, x, y);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * Reveals `points` and recursively flood-fills any revealed `0`-count regions.
      * @param {Point[]} points
      */
@@ -2145,6 +2189,23 @@ export class Game {
         return ret[0] !== 0;
     }
     /**
+     * Returns `true` if `(x, y)` contains a mine on the underlying [`Board`].
+     * @param {number} x
+     * @param {number} y
+     * @returns {boolean}
+     */
+    is_mine_at(x, y) {
+        if (this.__wbg_ptr == 0) throw new Error('Attempt to use a moved value');
+        _assertNum(this.__wbg_ptr);
+        _assertNum(x);
+        _assertNum(y);
+        const ret = wasm.game_is_mine_at(this.__wbg_ptr, x, y);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] !== 0;
+    }
+    /**
      * Returns `true` if `point` is an interior wall on the underlying [`Board`].
      * @param {Point} point
      * @returns {boolean}
@@ -2181,6 +2242,18 @@ export class Game {
         _assertNum(this.__wbg_ptr);
         const ret = wasm.game_mine_count(this.__wbg_ptr);
         return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    }
+    /**
+     * Returns a flat row-major `Uint8Array` (`1` = mine, `0` = not mine).
+     * @returns {Uint8Array}
+     */
+    mine_map() {
+        if (this.__wbg_ptr == 0) throw new Error('Attempt to use a moved value');
+        _assertNum(this.__wbg_ptr);
+        const ret = wasm.game_mine_map(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
     }
     /**
      * Returns all mine [`Point`] coordinates in row-major order.
@@ -2428,6 +2501,19 @@ export class Game {
         _assertNum(this.__wbg_ptr);
         const ret = wasm.game_unknown_count(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * Returns a flat row-major `Int8Array` of visible cell states:
+     * `-1 = Unknown`, `-2 = Mine`, `-3 = Wall`, `0..=8 = Opened(n)`.
+     * @returns {Int8Array}
+     */
+    visible_cells() {
+        if (this.__wbg_ptr == 0) throw new Error('Attempt to use a moved value');
+        _assertNum(this.__wbg_ptr);
+        const ret = wasm.game_visible_cells(this.__wbg_ptr);
+        var v1 = getArrayI8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
     }
     /**
      * Returns the number of interior wall cells (`@`).
@@ -3249,6 +3335,23 @@ export class HuntedBoard {
         return ret[0] !== 0;
     }
     /**
+     * Returns `true` if `(x, y)` contains a mine on the underlying [`Board`].
+     * @param {number} x
+     * @param {number} y
+     * @returns {boolean}
+     */
+    is_mine_at(x, y) {
+        if (this.__wbg_ptr == 0) throw new Error('Attempt to use a moved value');
+        _assertNum(this.__wbg_ptr);
+        _assertNum(x);
+        _assertNum(y);
+        const ret = wasm.huntedboard_is_mine_at(this.__wbg_ptr, x, y);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] !== 0;
+    }
+    /**
      * Returns `true` if `point` is an interior wall on the underlying [`Board`].
      * @param {Point} point
      * @returns {boolean}
@@ -3275,6 +3378,18 @@ export class HuntedBoard {
         _assertNum(this.__wbg_ptr);
         const ret = wasm.huntedboard_mine_count(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * Returns a flat row-major `Uint8Array` (`1` = mine, `0` = not mine).
+     * @returns {Uint8Array}
+     */
+    mine_map() {
+        if (this.__wbg_ptr == 0) throw new Error('Attempt to use a moved value');
+        _assertNum(this.__wbg_ptr);
+        const ret = wasm.huntedboard_mine_map(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
     }
     /**
      * Returns all mine [`Point`] coordinates in row-major order.
@@ -4067,6 +4182,19 @@ export class MineField {
         return ret >>> 0;
     }
     /**
+     * Returns a flat row-major `Int8Array` of visible cell states:
+     * `-1 = Unknown`, `-2 = Mine`, `-3 = Wall`, `0..=8 = Opened(n)`.
+     * @returns {Int8Array}
+     */
+    visible_cells() {
+        if (this.__wbg_ptr == 0) throw new Error('Attempt to use a moved value');
+        _assertNum(this.__wbg_ptr);
+        const ret = wasm.minefield_visible_cells(this.__wbg_ptr);
+        var v1 = getArrayI8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
      * Returns the number of interior wall cells (`@`).
      * @returns {number}
      */
@@ -4763,6 +4891,11 @@ function _assertNum(n) {
     if (typeof(n) !== 'number') throw new Error(`expected a number argument, found ${typeof(n)}`);
 }
 
+function getArrayI8FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getInt8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
+}
+
 function getArrayJsValueFromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     const mem = getDataViewMemory0();
@@ -4785,6 +4918,14 @@ function getDataViewMemory0() {
         cachedDataViewMemory0 = new DataView(wasm.memory.buffer);
     }
     return cachedDataViewMemory0;
+}
+
+let cachedInt8ArrayMemory0 = null;
+function getInt8ArrayMemory0() {
+    if (cachedInt8ArrayMemory0 === null || cachedInt8ArrayMemory0.byteLength === 0) {
+        cachedInt8ArrayMemory0 = new Int8Array(wasm.memory.buffer);
+    }
+    return cachedInt8ArrayMemory0;
 }
 
 function getStringFromWasm0(ptr, len) {
@@ -4871,6 +5012,7 @@ function __wbg_finalize_init(instance, module) {
     wasm = instance.exports;
     wasmModule = module;
     cachedDataViewMemory0 = null;
+    cachedInt8ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;
