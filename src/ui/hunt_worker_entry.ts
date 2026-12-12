@@ -12,14 +12,9 @@ import {
   HuntWorkerResponse,
 } from '../minesweeper/hunt_worker.js';
 import {buildHuntCriteria} from '../minesweeper/wasm_game_engine.js';
+import {fillRandomBytes} from '../util/random.js';
 
 let wasmReady: Promise<unknown> | undefined;
-
-function fillRandomBytes(byteCount: number): Uint8Array {
-  const buf = new Uint8Array(byteCount);
-  globalThis.crypto.getRandomValues(buf);
-  return buf;
-}
 
 if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
   onmessage = async (e: MessageEvent<HuntWorkerRequest>) => {
@@ -74,6 +69,7 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
                 const response: HuntWorkerResponse = {
                   type: 'RESULT',
                   requestId: req.requestId,
+                  attempts: totalAttempts,
                   mineMap,
                   difficultyScore: score,
                 };
@@ -142,6 +138,7 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
             return true;
           },
         );
+        const attempts = outcome.attempts();
         const hunted = outcome.into_board();
         if (!hunted) {
           throw new Error('Hunt stopped without finding a board');
@@ -152,6 +149,7 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
           const response: HuntWorkerResponse = {
             type: 'RESULT',
             requestId: req.requestId,
+            attempts,
             mineMap,
             difficultyScore,
           };

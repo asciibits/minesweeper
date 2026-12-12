@@ -71,6 +71,10 @@ export interface BoardCriteriaConfig {
 export interface BoardStats {
   bbbv: number;
   difficultyScore: number;
+  huntStats?: {
+    attempts: number;
+    durationMs: number;
+  };
 }
 
 /** Configuration required to start a new game. */

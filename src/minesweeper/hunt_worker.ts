@@ -23,6 +23,7 @@ export interface HuntProgressInfo {
 export interface HuntResult {
   mineMap: Uint8Array;
   difficultyScore: number;
+  attempts?: number;
 }
 
 export interface HuntWorkerRequest extends HuntRequest {
@@ -39,31 +40,44 @@ export interface HuntWorkerResponse {
   error?: string;
 }
 
-/** Manages a persistent Web Worker for off-thread BoardHunter searches. */
+function defaultWorkerCount(): number {
+  const cores = globalThis.navigator?.hardwareConcurrency ?? 2;
+  return Math.max(1, cores - 1);
+}
+
+/** Manages a pool of persistent Web Workers for parallel BoardHunter searches. */
 export class HuntWorker {
-  private worker: Worker;
+  workerCount: number;
+  private workers: Worker[];
   private nextRequestId = 1;
   private pending?: {
     requestId: number;
     resolve: (result: HuntResult) => void;
     reject: (err: unknown) => void;
     onProgress?: (progress: HuntProgressInfo) => void;
+    attemptsByWorker: number[];
     bestBoard?: HuntResult;
+    errors: number;
   };
 
-  constructor() {
-    this.worker = this.createWorker();
+  constructor(workerCount = defaultWorkerCount()) {
+    this.workerCount = Math.max(1, workerCount);
+    info('[HuntWorker] Starting %d Hunt worker(s)', this.workerCount);
+    this.workers = Array.from({length: this.workerCount}, (_, i) =>
+      this.createWorker(i),
+    );
   }
 
-  private createWorker(): Worker {
-    info('[HuntWorker] Starting Hunt worker');
+  private createWorker(index: number): Worker {
     const worker = new Worker('../lib/ui/hunt_worker_entry.js', {
       type: 'module',
-      name: 'HuntWorker',
+      name: `HuntWorker-${index}`,
     });
     worker.onerror = (e: ErrorEvent) => {
-      error('[HuntWorker.worker.onerror] %o', e);
-      if (this.pending) {
+      error('[HuntWorker-%d.worker.onerror] %o', index, e);
+      if (!this.pending) return;
+      this.pending.errors++;
+      if (this.pending.errors >= this.workerCount) {
         const {reject} = this.pending;
         this.pending = undefined;
         reject(new Error(e.message || 'HuntWorker error'));
@@ -71,38 +85,73 @@ export class HuntWorker {
     };
     worker.onmessage = (e: MessageEvent<HuntWorkerResponse>) => {
       const msg = e.data;
-      trace('[HuntWorker.worker.onmessage] %o', msg);
+      trace('[HuntWorker-%d.worker.onmessage] %o', index, msg);
       if (!this.pending || msg.requestId !== this.pending.requestId) {
         return;
       }
       if (msg.type === 'PROGRESS') {
-        if (msg.mineMap && msg.bestScore !== undefined) {
+        this.pending.attemptsByWorker[index] = msg.attempts ?? 0;
+        const totalAttempts = this.pending.attemptsByWorker.reduce(
+          (sum, n) => sum + n,
+          0,
+        );
+        if (
+          msg.mineMap &&
+          msg.bestScore !== undefined &&
+          (this.pending.bestBoard === undefined ||
+            msg.bestScore > this.pending.bestBoard.difficultyScore)
+        ) {
           this.pending.bestBoard = {
             mineMap: msg.mineMap,
             difficultyScore: msg.bestScore,
           };
         }
         this.pending.onProgress?.({
-          attempts: msg.attempts ?? 0,
-          bestScore: msg.bestScore,
+          attempts: totalAttempts,
+          bestScore: this.pending.bestBoard?.difficultyScore ?? msg.bestScore,
           hasBestBoard: this.pending.bestBoard !== undefined,
         });
         return;
       }
-      const {resolve, reject} = this.pending;
-      this.pending = undefined;
+
       if (msg.error) {
-        reject(new Error(msg.error));
-      } else if (msg.mineMap && msg.difficultyScore !== undefined) {
+        this.pending.errors++;
+        if (this.pending.errors >= this.workerCount) {
+          const {reject} = this.pending;
+          this.pending = undefined;
+          reject(new Error(msg.error));
+        }
+        return;
+      }
+
+      if (msg.mineMap && msg.difficultyScore !== undefined) {
+        if (msg.attempts !== undefined) {
+          this.pending.attemptsByWorker[index] = msg.attempts;
+        }
+        const totalAttempts = this.pending.attemptsByWorker.reduce(
+          (sum, n) => sum + n,
+          0,
+        );
+        const {resolve} = this.pending;
+        this.pending = undefined;
+        this.resetOtherWorkers(index);
         resolve({
           mineMap: msg.mineMap,
           difficultyScore: msg.difficultyScore,
+          attempts: totalAttempts,
         });
-      } else {
-        reject(new Error('Invalid HuntWorker response'));
       }
     };
     return worker;
+  }
+
+  private resetOtherWorkers(winnerIndex?: number): void {
+    for (let i = 0; i < this.workers.length; i++) {
+      if (i !== winnerIndex) {
+        this.workers[i].terminate();
+        this.workers[i] = this.createWorker(i);
+      }
+    }
   }
 
   hunt(
@@ -112,9 +161,18 @@ export class HuntWorker {
     this.cancelPending();
     const requestId = this.nextRequestId++;
     return new Promise<HuntResult>((resolve, reject) => {
-      this.pending = {requestId, resolve, reject, onProgress};
+      this.pending = {
+        requestId,
+        resolve,
+        reject,
+        onProgress,
+        attemptsByWorker: new Array<number>(this.workerCount).fill(0),
+        errors: 0,
+      };
       const payload: HuntWorkerRequest = {...request, requestId};
-      this.worker.postMessage(payload);
+      for (const worker of this.workers) {
+        worker.postMessage(payload);
+      }
     });
   }
 
@@ -122,11 +180,11 @@ export class HuntWorker {
     if (!this.pending?.bestBoard) {
       return false;
     }
-    const {resolve, bestBoard} = this.pending;
+    const {resolve, bestBoard, attemptsByWorker} = this.pending;
+    const totalAttempts = attemptsByWorker.reduce((sum, n) => sum + n, 0);
     this.pending = undefined;
-    this.worker.terminate();
-    this.worker = this.createWorker();
-    resolve(bestBoard);
+    this.resetOtherWorkers();
+    resolve({...bestBoard, attempts: totalAttempts});
     return true;
   }
 
@@ -134,14 +192,31 @@ export class HuntWorker {
     if (this.pending) {
       const {reject} = this.pending;
       this.pending = undefined;
-      this.worker.terminate();
-      this.worker = this.createWorker();
+      this.resetOtherWorkers();
       reject(new Error('Hunt cancelled'));
     }
   }
 
+  setWorkerCount(workerCount?: number): void {
+    const nextCount = Math.max(1, workerCount ?? defaultWorkerCount());
+    if (nextCount === this.workerCount) {
+      return;
+    }
+    this.cancelPending();
+    for (const worker of this.workers) {
+      worker.terminate();
+    }
+    this.workerCount = nextCount;
+    info('[HuntWorker] Resizing pool to %d Hunt worker(s)', this.workerCount);
+    this.workers = Array.from({length: this.workerCount}, (_, i) =>
+      this.createWorker(i),
+    );
+  }
+
   terminate(): void {
     this.pending = undefined;
-    this.worker.terminate();
+    for (const worker of this.workers) {
+      worker.terminate();
+    }
   }
 }

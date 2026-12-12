@@ -189,6 +189,23 @@ export function choose<T>(
   return items;
 }
 
+/** Fill a `Uint8Array` of `byteCount` bytes from `rand`. */
+export function fillRandomBytes(byteCount: number, rand = random): Uint8Array {
+  const buf = new Uint8Array(byteCount);
+  let i = 0;
+  while (i + 4 <= byteCount) {
+    const word = rand.getRandomBits(32);
+    buf[i++] = word & 0xff;
+    buf[i++] = (word >>> 8) & 0xff;
+    buf[i++] = (word >>> 16) & 0xff;
+    buf[i++] = (word >>> 24) & 0xff;
+  }
+  while (i < byteCount) {
+    buf[i++] = rand.getRandomBits(8);
+  }
+  return buf;
+}
+
 const MAX_UINT32 = (1n << 32n) - 1n;
 
 function boundingLog2(n: number | bigint): number {

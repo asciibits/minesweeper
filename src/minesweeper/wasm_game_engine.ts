@@ -25,14 +25,9 @@ import {
 } from './game_engine.js';
 import {HuntRequest, HuntResult} from './hunt_worker.js';
 import {KnownBoardState, OpenState} from './minesweeper_storage.js';
+import {fillRandomBytes} from '../util/random.js';
 
 const CLOCK_INTERVAL_MS = 200;
-
-function fillRandomBytes(byteCount: number): Uint8Array {
-  const buf = new Uint8Array(byteCount);
-  globalThis.crypto.getRandomValues(buf);
-  return buf;
-}
 
 export function buildHuntCriteria(
   boardCriteria?: BoardCriteriaConfig,
@@ -127,6 +122,7 @@ export class WasmGameEngine implements GameEngine {
   private initialClick = OpeningRestrictions.ZERO;
   private boardCriteria?: BoardCriteriaConfig;
   private huntedDifficultyScore?: number;
+  private huntStats?: {attempts: number; durationMs: number};
 
   private opened: boolean[] = [false];
   private flagged: boolean[] = [false];
@@ -187,7 +183,7 @@ export class WasmGameEngine implements GameEngine {
         stats.free();
       }
     }
-    return {bbbv, difficultyScore};
+    return {bbbv, difficultyScore, huntStats: this.huntStats};
   }
 
   isStarted(): boolean {
@@ -228,6 +224,7 @@ export class WasmGameEngine implements GameEngine {
     pos: Position,
     boardCriteria: BoardCriteriaConfig,
   ): Promise<void> {
+    const startedAt = Date.now();
     const result = await this.huntBoard!({
       width: this.width,
       height: this.height,
@@ -236,6 +233,11 @@ export class WasmGameEngine implements GameEngine {
       initialClick: this.initialClick,
       boardCriteria,
     });
+    const durationMs = Date.now() - startedAt;
+    this.huntStats =
+      result.attempts !== undefined
+        ? {attempts: result.attempts, durationMs}
+        : undefined;
     const minePoints: Point[] = [];
     for (let y = 0, i = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++, i++) {
@@ -546,6 +548,7 @@ export class WasmGameEngine implements GameEngine {
     this.accumulatedElapsedMs = 0;
     this.clockStartedAt = undefined;
     this.huntedDifficultyScore = undefined;
+    this.huntStats = undefined;
   }
 
   private materializeGame(firstClick: Position): void {

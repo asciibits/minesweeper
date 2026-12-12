@@ -65,6 +65,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly heightElement: HTMLInputElement;
   private readonly mineCountElement: HTMLInputElement;
   private readonly noGuessElement: HTMLInputElement;
+  private readonly multiWorkerHuntElement: HTMLInputElement;
   private readonly difficultyMinElement: HTMLInputElement;
   private readonly difficultyMaxElement: HTMLInputElement;
   private readonly difficultyScoreRange: HTMLElement;
@@ -114,11 +115,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.huntWorker = new HuntWorker();
     this.game = new WasmGameEngine(req =>
       this.huntWorker.hunt(req, progress => {
+        const elapsedSec = Math.max(
+          (Date.now() - this.huntStartedAt) / 1000,
+          0.001,
+        );
+        const rate = Math.round(progress.attempts / elapsedSec);
         const scorePart =
           progress.bestScore !== undefined
             ? ` · Max difficulty: ${progress.bestScore.toFixed(2)}`
             : '';
-        this.boardStatsElement.textContent = `Hunting... ${progress.attempts} boards${scorePart}`;
+        this.boardStatsElement.textContent = `Hunting... ${progress.attempts} boards (${rate}/s)${scorePart}`;
         this.cancelHuntElement.hidden = false;
         this.useHardestElement.hidden =
           !progress.hasBestBoard || Date.now() - this.huntStartedAt < 2000;
@@ -138,6 +144,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.heightElement = elements.heightElement;
     this.mineCountElement = elements.mineCountElement;
     this.noGuessElement = elements.noGuessElement;
+    this.multiWorkerHuntElement = elements.multiWorkerHuntElement;
     this.difficultyMinElement = elements.difficultyMinElement;
     this.difficultyMaxElement = elements.difficultyMaxElement;
     this.difficultyScoreRange = elements.difficultyScoreRange;
@@ -201,6 +208,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (!this.game.isStarted()) {
         this.rebuildMineField();
       }
+    });
+    this.multiWorkerHuntElement.addEventListener('change', () => {
+      this.huntWorker.setWorkerCount(
+        this.multiWorkerHuntElement.checked ? undefined : 1,
+      );
+      this.updateHuntEstimate();
+      this.saveState();
     });
     this.difficultyMinElement.addEventListener('input', () => {
       this.updateDifficultyRange('MIN');
@@ -1056,6 +1070,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       singleClickChord,
       allowFlagChord,
       openOnPress,
+      multiWorkerHunt: this.multiWorkerHuntElement.checked,
       boardCriteria: {
         noGuess: this.noGuessElement.checked,
         minDifficulty: this.difficultyMinElement.valueAsNumber,
@@ -1088,6 +1103,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.singleClickChord ?? false;
     this.allowFlagChordElement.checked = configState?.allowFlagChord ?? false;
     this.openOnPressElement.checked = configState?.openOnPress ?? false;
+    this.multiWorkerHuntElement.checked = configState?.multiWorkerHunt ?? true;
+    this.huntWorker.setWorkerCount(
+      this.multiWorkerHuntElement.checked ? undefined : 1,
+    );
     this.noGuessElement.checked = configState?.boardCriteria?.noGuess ?? false;
     this.syncOpeningStyleForNoGuess();
     this.difficultyMinElement.value = String(
@@ -1105,10 +1124,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private updateHuntEstimate() {
-    const durationMs = estimateHuntDurationMs(
+    const rawDurationMs = estimateHuntDurationMs(
       this.getBoardConfig(),
       this.usPerCell,
     );
+    const durationMs =
+      rawDurationMs !== undefined && rawDurationMs > 0
+        ? rawDurationMs / this.huntWorker.workerCount
+        : rawDurationMs;
     this.huntEstimateElement.classList.remove('slow');
     if (durationMs === undefined) {
       this.huntEstimateElement.textContent = 'Est. hunt: unsatisfiable';
@@ -1213,9 +1236,18 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
   private updateBoardStats() {
     const stats = this.game.getBoardStats();
-    this.boardStatsElement.textContent = stats
-      ? `Difficulty: ${stats.difficultyScore.toFixed(2)} · 3BV: ${stats.bbbv}`
-      : '';
+    if (!stats) {
+      this.boardStatsElement.textContent = '';
+      return;
+    }
+    let text = `Difficulty: ${stats.difficultyScore.toFixed(2)} · 3BV: ${stats.bbbv}`;
+    if (stats.huntStats) {
+      const {attempts, durationMs} = stats.huntStats;
+      const elapsedSec = Math.max(durationMs / 1000, 0.001);
+      const rate = Math.round(attempts / elapsedSec);
+      text += ` · Hunted ${attempts} boards in ${elapsedSec.toFixed(1)}s (${rate}/s)`;
+    }
+    this.boardStatsElement.textContent = text;
   }
   private updateTimer() {
     if (this.timerDisplay.setValue(this.game.getTimeElapsed() / 1000)) {
@@ -1336,6 +1368,7 @@ interface ConfigState {
   singleClickChord?: boolean;
   allowFlagChord?: boolean;
   openOnPress?: boolean;
+  multiWorkerHunt?: boolean;
   boardCriteria?: BoardCriteriaConfig;
 }
 
@@ -1648,6 +1681,9 @@ function getDocumentElements(win: Window) {
   const noGuessElement = win.document.getElementById(
     'no_guess',
   ) as HTMLInputElement;
+  const multiWorkerHuntElement = win.document.getElementById(
+    'multi_worker_hunt',
+  ) as HTMLInputElement;
   const difficultyMinElement = win.document.getElementById(
     'difficulty_min',
   ) as HTMLInputElement;
@@ -1685,6 +1721,7 @@ function getDocumentElements(win: Window) {
     [mineCountElement],
     [noMineElement, openAreaElement, minePossibleElement],
     [noGuessElement],
+    [multiWorkerHuntElement],
     [difficultyMinElement, difficultyMaxElement],
     ...difficultyLevelElements.map(el => [el]),
   ]);
@@ -1706,6 +1743,7 @@ function getDocumentElements(win: Window) {
     heightElement,
     mineCountElement,
     noGuessElement,
+    multiWorkerHuntElement,
     difficultyMinElement,
     difficultyMaxElement,
     difficultyScoreRange,
