@@ -540,6 +540,24 @@ export class Dimensions {
 }
 
 /**
+ * Safest-to-find logical deduction returned by `MineField.easiest_hint()` and
+ * `Game.easiest_hint()`.
+ */
+export class EasiestHint {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell.
+     */
+    level(): DifficultyLevel;
+    /**
+     * Coordinate of the deduced safe cell to open.
+     */
+    point(): Point;
+}
+
+/**
  * An un-inferred unknown cell on the active frontier paired with its [`CellProbability`].
  */
 export class FrontierCell {
@@ -620,6 +638,12 @@ export class Game {
      */
     dimensions(): Dimensions;
     /**
+     * Returns the easiest logical safe deduction (lowest [`DifficultyLevel`] bottleneck)
+     * to emulate real human deduction solving, or `undefined` if a guess is required.
+     * Prefer `Game.hint()` / `best_guess_fast()` when performance is important.
+     */
+    easiest_hint(): EasiestHint | undefined;
+    /**
      * Expands all currently inferred safe cells (flood-filling zeros) and returns `true` if any
      * were opened.
      */
@@ -688,8 +712,14 @@ export class Game {
     hide_points(points: Point[]): void;
     /**
      * Returns the safest unknown, non-mine cell using already-available probabilities/inferences.
+     * Prefer this over `hint_easiest()` / `easiest_hint()` when performance is important.
      */
     hint(): Point | undefined;
+    /**
+     * Returns the easiest logical safe cell if one exists (to emulate real human deduction
+     * solving), or falls back to `hint()`. Prefer `hint()` when performance is important.
+     */
+    hint_easiest(): Point | undefined;
     /**
      * Returns cumulative per-[`DifficultyLevel`](crate::DifficultyLevel) inference
      * accounting for the [`MineField`].
@@ -848,6 +878,10 @@ export class HuntCriteria {
      */
     fixed_start_point(): Point | undefined;
     /**
+     * Returns the configured maximum 3BV bound (`u32::MAX` when unbounded).
+     */
+    max_bbbv(): number;
+    /**
      * Returns the configured maximum difficulty score, if any.
      */
     max_difficulty_score(): number | undefined;
@@ -863,6 +897,10 @@ export class HuntCriteria {
      * Returns the configured maximum wave count at `level`.
      */
     max_waves(level: DifficultyLevel): number;
+    /**
+     * Returns the configured minimum 3BV bound.
+     */
+    min_bbbv(): number;
     /**
      * Returns the configured minimum difficulty score, if any.
      */
@@ -895,6 +933,10 @@ export class HuntCriteria {
      * A `no_guess` config rejecting any deductions beyond [`DifficultyLevel::Basic`].
      */
     static trivial(): HuntCriteria;
+    /**
+     * Sets inclusive `[min, max]` 3BV bounds (`undefined` = unbounded).
+     */
+    with_bbbv(min?: number | null, max?: number | null): void;
     /**
      * Sets inclusive `[min, max]` difficulty score bounds (`undefined` = unbounded).
      */
@@ -1301,6 +1343,12 @@ export class MineField {
      */
     dimensions(): Dimensions;
     /**
+     * Returns the easiest logical safe deduction (lowest [`DifficultyLevel`] bottleneck)
+     * to emulate real human deduction solving, or `undefined` if a guess is required.
+     * Prefer `Game.hint()` / `best_guess_fast()` when performance is important.
+     */
+    easiest_hint(): EasiestHint | undefined;
+    /**
      * Returns all currently `Unknown` exterior cell coordinates.
      */
     exterior_cells(): Point[];
@@ -1603,6 +1651,7 @@ export interface InitOutput {
     readonly __wbg_cellprobability_free: (a: number, b: number) => void;
     readonly __wbg_cellvalue_free: (a: number, b: number) => void;
     readonly __wbg_dimensions_free: (a: number, b: number) => void;
+    readonly __wbg_easiesthint_free: (a: number, b: number) => void;
     readonly __wbg_frontiercell_free: (a: number, b: number) => void;
     readonly __wbg_game_free: (a: number, b: number) => void;
     readonly __wbg_get_dimensions_height: (a: number) => number;
@@ -1727,6 +1776,8 @@ export interface InitOutput {
     readonly dimensions_perimeter: (a: number) => number;
     readonly dimensions_points: (a: number) => [number, number];
     readonly dimensions_to_string: (a: number) => [number, number];
+    readonly easiesthint_level: (a: number) => number;
+    readonly easiesthint_point: (a: number) => number;
     readonly frontiercell_point: (a: number) => number;
     readonly frontiercell_probability: (a: number) => number;
     readonly game_bbbv: (a: number) => number;
@@ -1741,6 +1792,7 @@ export interface InitOutput {
     readonly game_cell_probability: (a: number, b: number) => [number, number, number];
     readonly game_cells: (a: number) => [number, number];
     readonly game_dimensions: (a: number) => number;
+    readonly game_easiest_hint: (a: number) => number;
     readonly game_expand_inferred_safe: (a: number) => number;
     readonly game_expand_point: (a: number, b: number, c: number) => [number, number];
     readonly game_expand_points: (a: number, b: number, c: number) => [number, number];
@@ -1758,6 +1810,7 @@ export interface InitOutput {
     readonly game_height: (a: number) => number;
     readonly game_hide_points: (a: number, b: number, c: number) => [number, number];
     readonly game_hint: (a: number) => number;
+    readonly game_hint_easiest: (a: number) => number;
     readonly game_inference_stats: (a: number) => number;
     readonly game_inferred_mine_cells: (a: number) => [number, number];
     readonly game_inferred_safe_cells: (a: number) => [number, number];
@@ -1794,10 +1847,12 @@ export interface InitOutput {
     readonly huntcriteria_estimate_for: (a: number, b: number) => number;
     readonly huntcriteria_estimate_for_with_us_per_cell: (a: number, b: number, c: number) => number;
     readonly huntcriteria_fixed_start_point: (a: number) => number;
+    readonly huntcriteria_max_bbbv: (a: number) => number;
     readonly huntcriteria_max_difficulty_score: (a: number) => [number, number];
     readonly huntcriteria_max_guesses: (a: number) => number;
     readonly huntcriteria_max_inferences: (a: number, b: number) => number;
     readonly huntcriteria_max_waves: (a: number, b: number) => number;
+    readonly huntcriteria_min_bbbv: (a: number) => number;
     readonly huntcriteria_min_difficulty_score: (a: number) => [number, number];
     readonly huntcriteria_min_guesses: (a: number) => number;
     readonly huntcriteria_min_inferences: (a: number, b: number) => number;
@@ -1806,6 +1861,7 @@ export interface InitOutput {
     readonly huntcriteria_no_guess: () => number;
     readonly huntcriteria_strategy: (a: number) => number;
     readonly huntcriteria_trivial: () => number;
+    readonly huntcriteria_with_bbbv: (a: number, b: number, c: number) => void;
     readonly huntcriteria_with_difficulty_score: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly huntcriteria_with_fixed_safe_cell: (a: number, b: number) => void;
     readonly huntcriteria_with_fixed_zero_region: (a: number, b: number) => void;
@@ -1873,6 +1929,7 @@ export interface InitOutput {
     readonly minefield_cell_probability: (a: number, b: number) => [number, number, number];
     readonly minefield_cells: (a: number) => [number, number];
     readonly minefield_dimensions: (a: number) => number;
+    readonly minefield_easiest_hint: (a: number) => number;
     readonly minefield_exterior_cells: (a: number) => [number, number];
     readonly minefield_exterior_probability: (a: number) => number;
     readonly minefield_from_cells: (a: number, b: number, c: number, d: number) => [number, number, number];
