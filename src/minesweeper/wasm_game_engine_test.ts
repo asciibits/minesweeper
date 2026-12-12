@@ -2,7 +2,11 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {initSync} from 'minesweeper_solver_wasm';
 import {BoardEventType, OpeningRestrictions} from './game_engine.js';
-import {OpenState} from './minesweeper_storage.js';
+import {
+  OpenState,
+  decodeBoardState,
+  encodeBoardState,
+} from './minesweeper_storage.js';
 import {WasmGameEngine} from './wasm_game_engine.js';
 
 describe('WasmGameEngine', () => {
@@ -103,5 +107,37 @@ describe('WasmGameEngine', () => {
     expect(engine.getCellState({x: 0, y: 0}).isWrong).toBeTrue();
     expect(engine.getCellState({x: 1, y: 0}).isOpened).toBeTrue();
     expect(engine.getCellState({x: 0, y: 1}).isWrong).toBeTrue();
+  });
+
+  it('respects NO_MINE and ANY opening styles and round-trips through storage', () => {
+    const engine = new WasmGameEngine();
+    engine.reset({
+      width: 6,
+      height: 6,
+      mines: 10,
+      initialClick: OpeningRestrictions.NO_MINE,
+    });
+    engine.openCell({x: 2, y: 2});
+    expect(engine.getCellState({x: 2, y: 2}).isOpened).toBeTrue();
+    expect(engine.isExploded()).toBeFalse();
+
+    const encoded = encodeBoardState(engine.getBoardState());
+    const decoded = decodeBoardState(encoded);
+    const restored = new WasmGameEngine();
+    restored.applyBoardState(decoded, {DECODING: true});
+    expect(restored.getWidth()).toBe(6);
+    expect(restored.getHeight()).toBe(6);
+    expect(restored.getMineCount()).toBe(10);
+    expect(restored.getCellState({x: 2, y: 2}).isOpened).toBeTrue();
+
+    restored.reset({
+      width: 4,
+      height: 4,
+      mines: 4,
+      initialClick: OpeningRestrictions.ANY,
+    });
+    expect(restored.getWidth()).toBe(4);
+    expect(restored.getHeight()).toBe(4);
+    expect(restored.getMineCount()).toBe(4);
   });
 });

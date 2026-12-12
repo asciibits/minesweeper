@@ -1,5 +1,7 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import {initSync} from 'minesweeper_solver_wasm';
 import {testRandom} from '../util/random.js';
-import {Cell, CellVisibleState, MineBoard, MineField} from './minesweeper.js';
 import {
   KnownBoardState,
   KnownCell,
@@ -8,8 +10,37 @@ import {
   OpenState,
   EncodedBoardState,
 } from './minesweeper_storage.js';
+import {WasmGameEngine} from './wasm_game_engine.js';
+
+function createRandomMines(
+  cellCount: number,
+  mineCount: number,
+  reserved = new Set<number>(),
+): boolean[] {
+  const mines = new Array<boolean>(cellCount).fill(false);
+  const available: number[] = [];
+  for (let i = 0; i < cellCount; i++) {
+    if (!reserved.has(i)) {
+      available.push(i);
+    }
+  }
+  for (let i = 0; i < mineCount; i++) {
+    const pick = testRandom.getRandomInteger(available.length, i);
+    const idx = available[pick];
+    available[pick] = available[i];
+    mines[idx] = true;
+  }
+  return mines;
+}
 
 describe('Minesweeper Storage', () => {
+  beforeAll(() => {
+    const wasmPath = path.resolve(
+      'node_modules/minesweeper_solver_wasm/minesweeper_solver_wasm_bg.wasm',
+    );
+    initSync({module: fs.readFileSync(wasmPath)});
+  });
+
   describe('encode/decode Board State', () => {
     it('round trip encode/decode for random board', () => {
       const samples = 25;
@@ -18,18 +49,13 @@ describe('Minesweeper Storage', () => {
         const height = testRandom.getRandomInteger(150, 1);
         const cellCount = width * height;
         const mineCount = testRandom.getRandomInteger(cellCount + 1);
-        const mineField = MineField.createRandomMineField(
-          width,
-          height,
-          mineCount,
-        );
+        const mines = createRandomMines(cellCount, mineCount);
 
         const cellData: KnownCell[] = [];
         for (let i = 0; i < cellCount; i++) {
-          const isMine = mineField.getValueMap()[i] === CellVisibleState.MINE;
           const openState = testRandom.getRandomInteger(3) as OpenState;
           cellData[i] = {
-            isMine,
+            isMine: mines[i],
             openState,
           };
         }
@@ -49,7 +75,7 @@ describe('Minesweeper Storage', () => {
             width,
             height,
             mineCount,
-            cellData,
+            cellData: boardInfo.cellData,
             restoredBoardInfo,
             i,
           });
@@ -85,70 +111,53 @@ describe('Minesweeper Storage', () => {
           cellCount + 1 - reserved.size,
         );
 
-        const mineField = MineField.createRandomMineField(
+        const mines = createRandomMines(cellCount, mineCount, reserved);
+        const engine = new WasmGameEngine();
+        engine.applyBoardState({
           width,
           height,
-          mineCount,
-          [...reserved],
-        );
-        const board = new MineBoard(mineField);
-        const unprocessed = new Set<Cell>();
+          cellData: mines.map(isMine => ({
+            isMine,
+            openState: OpenState.CLOSED,
+          })),
+        });
         for (const {x, y} of openings) {
-          const cell = board.getCell(x, y);
-          cell.open();
-          unprocessed.add(cell);
+          engine.openCell({x, y});
         }
 
-        const processed = new Set<Cell>();
-        const border = new Set<Cell>();
-        function pop() {
-          for (const cell of unprocessed) {
-            unprocessed.delete(cell);
-            return cell;
-          }
-          throw new Error('empty');
-        }
-        while (unprocessed.size) {
-          const cell = pop();
-          processed.add(cell);
-          for (const n of cell.getNeighbors()) {
-            if (n.isOpened()) {
-              if (!processed.has(n)) {
-                unprocessed.add(n);
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            const idx = y * width + x;
+            if (engine.getCellState({x, y}).isOpened) {
+              continue;
+            }
+            let hasOpenNeighbor = false;
+            for (
+              let nx = Math.max(0, x - 1);
+              nx <= Math.min(width - 1, x + 1);
+              nx++
+            ) {
+              for (
+                let ny = Math.max(0, y - 1);
+                ny <= Math.min(height - 1, y + 1);
+                ny++
+              ) {
+                if (engine.getCellState({x: nx, y: ny}).isOpened) {
+                  hasOpenNeighbor = true;
+                }
               }
-            } else {
-              border.add(n);
+            }
+            if (hasOpenNeighbor) {
+              if (mines[idx]) {
+                engine.setCellFlagged({x, y}, true);
+              } else {
+                engine.openCell({x, y});
+              }
             }
           }
         }
-        for (const c of border) {
-          if (
-            mineField.getCellValue(c.position.x, c.position.y) ===
-            CellVisibleState.MINE
-          ) {
-            c.flag();
-          } else {
-            c.open();
-          }
-        }
 
-        const cellData: KnownCell[] = [];
-        let i = 0;
-        for (let y = 0; y < height; y++) {
-          for (let x = 0; x < width; x++, i++) {
-            const isMine = mineField.getValueMap()[i] === CellVisibleState.MINE;
-            const cell = board.getCell(x, y);
-
-            cellData.push({
-              isMine,
-              openState: cell.isOpened()
-                ? OpenState.OPENED
-                : cell.isFlagged()
-                  ? OpenState.FLAGGED
-                  : OpenState.CLOSED,
-            });
-          }
-        }
+        const {cellData} = engine.getBoardState();
         const boardInfo: KnownBoardState = {
           height,
           width,
@@ -165,7 +174,7 @@ describe('Minesweeper Storage', () => {
             width,
             height,
             mineCount,
-            cellData,
+            cellData: boardInfo.cellData,
             restoredBoardInfo,
             i,
           });

@@ -1,22 +1,61 @@
-import {
-  BoardEvent,
-  BoardEventType,
-  Cell,
-  CellEvent,
-  CellEventType,
-  CellVisibleState,
-  DelayedMineField,
-  MineBoard,
-  MineField,
-  OpeningRestrictions,
-  Position,
-  applyBoardState,
-  getBoardState,
-} from './minesweeper.js';
 import {KnownBoardState} from './minesweeper_storage.js';
 
-export {BoardEventType, CellEventType, OpeningRestrictions};
-export type {BoardEvent, Position};
+/** The value displayed in a cell. */
+export enum CellVisibleState {
+  ZERO = 0,
+  ONE = 1,
+  TWO = 2,
+  THREE = 3,
+  FOUR = 4,
+  FIVE = 5,
+  SIX = 6,
+  SEVEN = 7,
+  EIGHT = 8,
+  UNKNOWN = -1,
+  MINE = -2,
+  FLAG = -3,
+}
+
+/** The position of a cell in a mine field. */
+export interface Position {
+  x: number;
+  y: number;
+}
+
+/** Restrictions for the initial click on a generated board. */
+export enum OpeningRestrictions {
+  ANY,
+  NO_MINE,
+  ZERO,
+}
+
+/** Events emitted at the board level. */
+export enum BoardEventType {
+  FIRST_MOVE,
+  CELLS_OPENED,
+  EXPLODE,
+  UNEXPLODE,
+  COMPLETE,
+  UNCOMPLETE,
+  MINE_COUNT_CHANGED,
+  RESET,
+  TIME_ELAPSED,
+}
+
+export interface BoardEvent {
+  type: BoardEventType;
+  attributes?: Record<string, unknown>;
+}
+
+/** Events emitted at the cell level. */
+export enum CellEventType {
+  OPEN,
+  CLOSE,
+  FLAG,
+  WRONG,
+  PRESS,
+  RESET,
+}
 
 /** Configuration required to start a new game. */
 export interface GameConfig {
@@ -86,181 +125,4 @@ export interface GameEngine {
 
   addBoardListener(listener: GameBoardListener): void;
   addCellListener(listener: GameCellListener): void;
-}
-
-/** GameEngine backed by the local TypeScript MineBoard implementation. */
-export class MineBoardGameEngine implements GameEngine {
-  private readonly board: MineBoard;
-  private readonly boardListeners: GameBoardListener[] = [];
-  private readonly cellListeners: GameCellListener[] = [];
-
-  constructor() {
-    this.board = new MineBoard(new MineField(1, 1, []));
-    this.board.setClockEventInterval(200);
-    this.board.addListener((_, e) => this.handleBoardEvent(e));
-    this.attachCellListeners();
-  }
-
-  getWidth(): number {
-    return this.board.getView().width;
-  }
-
-  getHeight(): number {
-    return this.board.getView().height;
-  }
-
-  getMineCount(): number {
-    return this.board.getView().mineCount;
-  }
-
-  getMinesRemaining(): number {
-    return this.board.getMinesRemaining();
-  }
-
-  getTimeElapsed(): number {
-    return this.board.getTimeElapsed();
-  }
-
-  isStarted(): boolean {
-    return this.board.isStarted();
-  }
-
-  isComplete(): boolean {
-    return this.board.isComplete();
-  }
-
-  isExploded(): boolean {
-    return this.board.isExploded();
-  }
-
-  getCellState(pos: Position): GameCellState {
-    return toGameCellState(this.board.getCell(pos.x, pos.y));
-  }
-
-  openCell(pos: Position): void {
-    this.board.getCell(pos.x, pos.y).open();
-  }
-
-  chordCell(pos: Position): void {
-    this.board.getCell(pos.x, pos.y).chord();
-  }
-
-  setCellFlagged(pos: Position, flagged: boolean): void {
-    this.board.getCell(pos.x, pos.y).flag(flagged);
-  }
-
-  pressCellOrChord(
-    pos: Position,
-    pressed = true,
-    chordAllowed = true,
-    openAllowed = true,
-  ): void {
-    this.board
-      .getCell(pos.x, pos.y)
-      .pressCellOrChord(pressed, chordAllowed, openAllowed);
-  }
-
-  clearCellStates(): void {
-    this.board.getAllCells().forEach(c => {
-      c.close();
-      c.flag(false);
-    });
-  }
-
-  clearWrongStates(): void {
-    this.board.getAllCells().forEach(c => c.setWrong(false));
-  }
-
-  exposeCompletedBoard(): void {
-    for (const cell of this.board.getAllCells()) {
-      if (!cell.isOpened()) {
-        cell.flag(true, {EXPOSING: true});
-      }
-    }
-  }
-
-  exposeExplodedBoard(): void {
-    const unflaggedMines = new Set<Cell>();
-    for (const cell of this.board.getAllCells()) {
-      const isMine = cell.peek() === CellVisibleState.MINE;
-      if (isMine && !cell.isFlagged()) {
-        if (cell.isOpened()) {
-          // this is the source bomb - mark it wrong
-          cell.setWrong(true, {EXPOSING: true});
-        } else {
-          unflaggedMines.add(cell);
-        }
-      } else if (cell.isFlagged() && !isMine) {
-        cell.setWrong(true, {EXPOSING: true});
-      }
-    }
-    // set to "exposing" mode to suppress board-id generation while exposing mines
-    this.board.openGroup(unflaggedMines, {EXPOSING: true});
-  }
-
-  reset(config: GameConfig): void {
-    this.board.reset(
-      new DelayedMineField(
-        config.width,
-        config.height,
-        config.mines,
-        config.initialClick,
-      ),
-    );
-  }
-
-  getBoardState(): KnownBoardState {
-    return getBoardState(this.board);
-  }
-
-  applyBoardState(
-    state: KnownBoardState,
-    attributes?: Record<string, unknown>,
-  ): void {
-    applyBoardState(this.board, state, attributes);
-  }
-
-  addBoardListener(listener: GameBoardListener): void {
-    this.boardListeners.push(listener);
-  }
-
-  addCellListener(listener: GameCellListener): void {
-    this.cellListeners.push(listener);
-  }
-
-  private handleBoardEvent(event: BoardEvent): void {
-    if (event.type === BoardEventType.RESET) {
-      this.attachCellListeners();
-    }
-    for (const listener of this.boardListeners) {
-      listener(event);
-    }
-  }
-
-  private attachCellListeners(): void {
-    const forward = (cell: Cell, event: CellEvent) => {
-      const gameEvent: GameCellEvent = {
-        cell: toGameCellState(cell),
-        type: event.type,
-        attributes: event.attributes,
-      };
-      for (const listener of this.cellListeners) {
-        listener(gameEvent);
-      }
-    };
-    for (const cell of this.board.getAllCells()) {
-      cell.addListener(forward);
-    }
-  }
-}
-
-function toGameCellState(cell: Cell): GameCellState {
-  return {
-    position: cell.position,
-    isOpened: cell.isOpened(),
-    isFlagged: cell.isFlagged(),
-    isWrong: cell.isWrong(),
-    isPressed: cell.isPressed(),
-    value: cell.getVisibleState(),
-  };
 }

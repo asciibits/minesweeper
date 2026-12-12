@@ -8,6 +8,7 @@ import {
   BoardEvent,
   BoardEventType,
   CellEventType,
+  CellVisibleState,
   GameBoardListener,
   GameCellEvent,
   GameCellListener,
@@ -17,7 +18,6 @@ import {
   OpeningRestrictions,
   Position,
 } from './game_engine.js';
-import {CellVisibleState} from './minesweeper.js';
 import {KnownBoardState, OpenState} from './minesweeper_storage.js';
 
 const CLOCK_INTERVAL_MS = 200;
