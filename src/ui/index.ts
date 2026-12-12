@@ -6,6 +6,6 @@ const win: Window | undefined =
 
 if (win) {
   win.addEventListener('load', () => {
-    initUi(win);
+    void initUi(win);
   });
 }

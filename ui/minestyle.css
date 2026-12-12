@@ -836,21 +836,12 @@ body.complete #reset {
   color: black;
 }
 .minefield .flagged.wrong {
+  background-image:
+    linear-gradient(0deg, black 50%, var(--flag-color) 50%),
+    linear-gradient(var(--wrong-flag-bg), var(--wrong-flag-bg));
+  background-clip: text, border-box;
   position: relative;
-  color: black;
-  background: var(--wrong-flag-bg);
 }
-/* .minefield .flagged.wrong::after {
-  content: "`";
-  color: red;
-  position: absolute;
-  overflow: hidden;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 50%;
-  padding-left: 0.1rem;
-} */
 
 input::-webkit-outer-spin-button,
 input::-webkit-inner-spin-button {

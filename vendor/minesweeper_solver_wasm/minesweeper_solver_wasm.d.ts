@@ -1,0 +1,1853 @@
+/* tslint:disable */
+/* eslint-disable */
+
+/**
+ * Complete ground-truth mine placements, interior walls, and adjacent mine
+ * counts.
+ */
+export class Board {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * Computes the standard 3BV (Bechtel's Board Benchmark Value) for the
+   * underlying board.
+   */
+  bbbv(): number;
+  /**
+   * Returns the ground-truth [`CellValue`] (`Mine`, `Wall`, or
+   * `Opened(0..=8)`) at `point` on the underlying [`Board`].
+   *
+   * Unlike `MineField.cell(point)` / `Game.cell(point)` which return the
+   * player-visible and solver-inferred `BoardCell`, `board_cell(point)`
+   * always reads the hidden ground-truth layout.
+   */
+  board_cell(point: Point): CellValue;
+  /** Grid dimensions. */
+  dimensions(): Dimensions;
+  /**
+   * Creates an empty [`Board`] of `dimensions` with zero mines and zero
+   * walls.
+   */
+  static empty(dimensions: Dimensions): Board;
+  /** Creates a [`Board`] of `dimensions` with mines placed at `mines`. */
+  static from_points(dimensions: Dimensions, mines: Point[]): Board;
+  /**
+   * Creates a [`Board`] of `dimensions` with mines at `mines` and interior
+   * walls at `walls`.
+   */
+  static from_points_with_walls(
+    dimensions: Dimensions,
+    mines: Point[],
+    walls: Point[],
+  ): Board;
+  /** Height of the board in cells. */
+  height(): number;
+  /** Consumes this [`Board`] into a playable [`Game`] without cloning. */
+  into_game(): Game;
+  /** Returns `true` if `point` contains a mine on the underlying [`Board`]. */
+  is_mine(point: Point): boolean;
+  /**
+   * Returns `true` if `point` is an interior wall on the underlying
+   * [`Board`].
+   */
+  is_wall(point: Point): boolean;
+  /** Total number of mines on the board. */
+  mine_count(): number;
+  /** Returns all mine [`Point`] coordinates in row-major order. */
+  mines(): Point[];
+  /** Generates a random [`Board`] guaranteeing `start` is mine-free. */
+  static random_safe_cell(
+    config: BoardConfig,
+    start: Point,
+    fill_random: Function,
+  ): Board;
+  /** Generates a random [`Board`] with unconstrained mine placement. */
+  static random_unconstrained(
+    config: BoardConfig,
+    fill_random: Function,
+  ): Board;
+  /**
+   * Generates a random [`Board`] with a mine-free 3×3 neighborhood around
+   * `start`.
+   */
+  static random_zero_region(
+    config: BoardConfig,
+    start: Point,
+    fill_random: Function,
+  ): Board;
+  /**
+   * Generates a random [`Board`] deterministically from `seed` with a
+   * mine-free 3×3 region.
+   */
+  static random_zero_region_seeded(
+    config: BoardConfig,
+    start: Point,
+    seed: number,
+  ): Board;
+  /** Creates a playable [`Game`] from a clone of this board. */
+  to_game(): Game;
+  /** Formats the ground-truth board as an ASCII spec string. */
+  to_spec(): string;
+  /** Total number of interior wall cells on the board. */
+  wall_count(): number;
+  /** Returns all interior wall [`Point`] coordinates in row-major order. */
+  walls(): Point[];
+  /** Width of the board in cells. */
+  width(): number;
+}
+
+/**
+ * A cell on a [`MineField`](crate::MineField) paired with its visible
+ * [`CellValue`] and solver [`InferredValue`].
+ */
+export class BoardCell {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Solver deduction for this cell. */
+  inferred(): InferredValue;
+  /** Grid coordinates of the cell. */
+  point(): Point;
+  /** Converts this [`BoardCell`] into a [`Cell`]. */
+  to_cell(): Cell;
+  /** Visible state supplied by the user or revealed from the board. */
+  value(): CellValue;
+}
+
+/** Grid dimensions and total mine count for a Minesweeper board. */
+export class BoardConfig {
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Returns the grid area. */
+  area(): number;
+  /** Standard Beginner board (`9×9`, `10` mines). */
+  static beginner(): BoardConfig;
+  /** Returns the grid dimensions. */
+  dimensions(): Dimensions;
+  /** Standard Expert board (`30×16`, `99` mines). */
+  static expert(): BoardConfig;
+  /** Creates a new [`BoardConfig`] from [`Dimensions`] and `mine_count`. */
+  static from_dimensions(
+    dimensions: Dimensions,
+    mine_count: number,
+  ): BoardConfig;
+  /** Returns the grid height in cells. */
+  height(): number;
+  /** Standard Intermediate board (`16×16`, `40` mines). */
+  static intermediate(): BoardConfig;
+  /** Generic Large board (`100×100`, `1700` mines). */
+  static large(): BoardConfig;
+  /** Returns the total number of mines. */
+  mine_count(): number;
+  /** Creates a new [`BoardConfig`] from `width`, `height`, and `mine_count`. */
+  constructor(width: number, height: number, mine_count: number);
+  /** Formats the config as `<width> x <height>/<mines>`. */
+  to_string(): string;
+  /** Returns the grid width in cells. */
+  width(): number;
+}
+
+/** Reusable board hunter backed by [`CoreBoardHunter`]. */
+export class BoardHunter {
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Board configuration for candidate boards. */
+  board_config(): BoardConfig;
+  /**
+   * Runs a brief (~15 ms) benchmark on `board_config()` to measure
+   * `us_per_cell` speed for `estimate_with_us_per_cell()`.
+   */
+  calibrate(): number;
+  /** Qualification criteria checked for each candidate board. */
+  criteria(): HuntCriteria;
+  /** Dimensions of candidate boards. */
+  dimensions(): Dimensions;
+  /**
+   * Returns a heuristic estimate of attempts and duration for this hunter's
+   * config & criteria.
+   */
+  estimate(): HuntEstimate;
+  /**
+   * Like `estimate()`, using a caller-supplied `us_per_cell` speed
+   * calibration (e.g. from `calibrate()`).
+   */
+  estimate_with_us_per_cell(us_per_cell: number): HuntEstimate;
+  /** Height of candidate boards in cells. */
+  height(): number;
+  /**
+   * Searches random boards using `fill_random: (byteCount: number) =>
+   * Uint8Array` until one qualifies.
+   */
+  hunt(fill_random: Function): HuntedBoard;
+  /**
+   * Searches using `fill_random` for up to `max_duration_ms` milliseconds and
+   * returns the highest-scoring qualifying board found.
+   */
+  hunt_hardest(max_duration_ms: number, fill_random: Function): HuntOutcome;
+  /**
+   * Searches deterministically from `seed` for up to `max_duration_ms`
+   * milliseconds and returns the highest-scoring qualifying board found.
+   */
+  hunt_hardest_seeded(max_duration_ms: number, seed: number): HuntOutcome;
+  /**
+   * Searches using `fill_random` until `limits` expire, returning the
+   * highest-scoring qualifying board found.
+   */
+  hunt_hardest_with_limits(
+    limits: SolveLimits,
+    fill_random: Function,
+  ): HuntOutcome;
+  /**
+   * Searches deterministically from `seed` until `limits` expire, returning
+   * the highest-scoring qualifying board found.
+   */
+  hunt_hardest_with_limits_seeded(
+    limits: SolveLimits,
+    seed: number,
+  ): HuntOutcome;
+  /**
+   * Searches using `fill_random` until `limits` expire or
+   * `on_progress(progress)` returns `false`, returning the highest-scoring
+   * qualifying board found.
+   */
+  hunt_hardest_with_progress(
+    limits: SolveLimits,
+    fill_random: Function,
+    on_progress: Function,
+  ): HuntOutcome;
+  /**
+   * Searches deterministically from `seed` until `limits` expire or
+   * `on_progress(progress)` returns `false`, returning the highest-scoring
+   * qualifying board found.
+   */
+  hunt_hardest_with_progress_seeded(
+    limits: SolveLimits,
+    seed: number,
+    on_progress: Function,
+  ): HuntOutcome;
+  /** Hunts deterministically from a `u32` `seed`. */
+  hunt_seeded(seed: number): HuntedBoard;
+  /** Hunts using `fill_random` until a board qualifies or `limits` expire. */
+  hunt_with_limits(limits: SolveLimits, fill_random: Function): HuntOutcome;
+  /**
+   * Hunts deterministically from `seed` until a board qualifies or `limits`
+   * expire.
+   */
+  hunt_with_limits_seeded(limits: SolveLimits, seed: number): HuntOutcome;
+  /**
+   * Hunts using `fill_random` until a board qualifies, `limits` expire, or
+   * `on_progress(progress)` returns `false`.
+   */
+  hunt_with_progress(
+    limits: SolveLimits,
+    fill_random: Function,
+    on_progress: Function,
+  ): HuntOutcome;
+  /**
+   * Hunts deterministically from `seed` until a board qualifies, `limits`
+   * expire, or `on_progress(progress)` returns `false`.
+   */
+  hunt_with_progress_seeded(
+    limits: SolveLimits,
+    seed: number,
+    on_progress: Function,
+  ): HuntOutcome;
+  /** Target mine count for candidate boards. */
+  mine_count(): number;
+  /** Creates a new [`BoardHunter`] for `config` matching `criteria`. */
+  constructor(config: BoardConfig, criteria: HuntCriteria);
+  /**
+   * Creates a new [`BoardHunter`] targeting [`HuntCriteria::no_guess`] boards
+   * for `config`.
+   */
+  static no_guess(config: BoardConfig): BoardHunter;
+  /** Updates the qualification criteria checked for future hunts. */
+  set_criteria(criteria: HuntCriteria): void;
+  /**
+   * Updates `mine_count` for future hunts while preserving internal
+   * allocations.
+   */
+  set_mine_count(mine_count: number): void;
+  /** Width of candidate boards in cells. */
+  width(): number;
+}
+
+/** A cell input pairing its [`Point`] coordinate with its [`CellValue`]. */
+export class Cell {
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Creates a `Mine` cell at `point`. */
+  static mine(point: Point): Cell;
+  /** Creates a new [`Cell`] at `point` with `value`. */
+  constructor(point: Point, value: CellValue);
+  /** Creates an `Opened(count)` cell at `point`. */
+  static opened(point: Point, count: number): Cell;
+  /** Grid coordinates of the cell. */
+  point(): Point;
+  /** Formats the cell as `<point>: <value>`. */
+  to_string(): string;
+  /** Creates an `Unknown` cell at `point`. */
+  static unknown(point: Point): Cell;
+  /** State/value of the cell. */
+  value(): CellValue;
+  /** Creates a `Wall` cell at `point`. */
+  static wall(point: Point): Cell;
+}
+
+/** Discriminant for [`CellValue`]. */
+export enum CellKind {
+  /** Unrevealed / unflagged cell. */
+  Unknown = 0,
+  /** Interior wall cell. */
+  Wall = 1,
+  /** Mine cell. */
+  Mine = 2,
+  /** Revealed safe cell with adjacent mine count (`0..=8`). */
+  Opened = 3,
+}
+
+/**
+ * Calculated mine probability state for a cell on a
+ * [`MineField`](crate::MineField).
+ */
+export class CellProbability {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Returns `true` when a numeric probability is available. */
+  is_calculated(): boolean;
+  /**
+   * Returns `true` when the probability is exact (not density-estimated or
+   * interrupted).
+   */
+  is_exact(): boolean;
+  /**
+   * Returns the numeric probability in `0.0..=1.0`, or `undefined` if not
+   * calculated.
+   */
+  value(): number | undefined;
+}
+
+/**
+ * State/value of a single cell on a [`Board`](crate::Board) or
+ * [`MineField`](crate::MineField).
+ */
+export class CellValue {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Returns `true` if the cell is [`CellKind::Mine`]. */
+  is_mine(): boolean;
+  /** Returns `true` if the cell is [`CellKind::Opened`]. */
+  is_opened(): boolean;
+  /** Returns `true` if the cell is [`CellKind::Unknown`]. */
+  is_unknown(): boolean;
+  /** Returns `true` if the cell is [`CellKind::Wall`]. */
+  is_wall(): boolean;
+  /** Returns the discriminant [`CellKind`]. */
+  kind(): CellKind;
+  /** Creates [`CellValue::Mine`]. */
+  static mine(): CellValue;
+  /** Creates [`CellValue::Opened(count)`] (`0..=8`). */
+  static opened(count: number): CellValue;
+  /**
+   * Returns the adjacent mine count (`0..=8`) if [`CellKind::Opened`],
+   * otherwise `undefined`.
+   */
+  opened_count(): number | undefined;
+  /** Formats the cell value as a human-readable string. */
+  to_string(): string;
+  /** Creates [`CellValue::Unknown`]. */
+  static unknown(): CellValue;
+  /** Creates [`CellValue::Wall`]. */
+  static wall(): CellValue;
+}
+
+/** Human-oriented difficulty tier for a Minesweeper deduction. */
+export enum DifficultyLevel {
+  /**
+   * Single-clue deductions where all remaining unknown neighbors are forced
+   * mines or safe.
+   */
+  Basic = 1,
+  /** Pairwise deductions across two overlapping opened clues. */
+  Pair = 2,
+  /** Trivial endgame `mine_count` deductions. */
+  EndgameMineCount = 3,
+  /** Three-clue additive subset deductions. */
+  TripleLinear = 4,
+  /** Three-clue coupled deductions (3-cycles, parity). */
+  TripleCoupled = 5,
+  /** Deductions proved by 1-step human bifurcation. */
+  Bifurcation = 6,
+  /** Partition-coupled global `mine_count` deductions. */
+  MineCount = 7,
+  /**
+   * Deep multi-clue (4+ clues) deductions, or unsplit complex deductions
+   * under `Fast`.
+   */
+  Complex = 8,
+}
+
+/** Width and height of a Minesweeper grid. */
+export class Dimensions {
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Returns the total number of cells (`width * height`). */
+  area(): number;
+  /** Standard Beginner grid dimensions (`9×9`). */
+  static beginner(): Dimensions;
+  /** Returns `true` if `point` lies within `0..width` and `0..height`. */
+  contains(point: Point): boolean;
+  /** Standard Expert grid dimensions (`30×16`). */
+  static expert(): Dimensions;
+  /** Standard Intermediate grid dimensions (`16×16`). */
+  static intermediate(): Dimensions;
+  /** Generic Large grid dimensions (`100×100`). */
+  static large(): Dimensions;
+  /** Creates a new [`Dimensions`] with the given `width` and `height`. */
+  constructor(width: number, height: number);
+  /** Returns the grid perimeter (`(width + height) * 2`). */
+  perimeter(): number;
+  /** Returns all coordinates in row-major order. */
+  points(): Point[];
+  /** Formats the dimensions as `<width> x <height>`. */
+  to_string(): string;
+  /** Grid height in cells. */
+  height: number;
+  /** Grid width in cells. */
+  width: number;
+}
+
+/**
+ * An un-inferred unknown cell on the active frontier paired with its
+ * [`CellProbability`].
+ */
+export class FrontierCell {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Board coordinates of the frontier cell. */
+  point(): Point;
+  /** Calculated mine probability for this cell. */
+  probability(): CellProbability;
+}
+
+/**
+ * Interactive Minesweeper game pairing a ground-truth [`Board`] with a live
+ * [`MineField`].
+ */
+export class Game {
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * Computes the standard 3BV (Bechtel's Board Benchmark Value) for the
+   * underlying board.
+   */
+  bbbv(): number;
+  /**
+   * Calculates probabilities if needed and returns the safest unknown cell
+   * coordinate.
+   */
+  best_guess(): Point | undefined;
+  /**
+   * Returns the safest unknown cell using only already-available
+   * probabilities/inferences.
+   */
+  best_guess_fast(): Point | undefined;
+  /**
+   * Returns the ground-truth [`CellValue`] (`Mine`, `Wall`, or
+   * `Opened(0..=8)`) at `point` on the underlying [`Board`].
+   *
+   * Unlike `MineField.cell(point)` / `Game.cell(point)` which return the
+   * player-visible and solver-inferred `BoardCell`, `board_cell(point)`
+   * always reads the hidden ground-truth layout.
+   */
+  board_cell(point: Point): CellValue;
+  /** Formats the underlying ground-truth [`Board`] as an ASCII spec string. */
+  board_to_spec(): string;
+  /**
+   * Computes marginal mine probabilities across all unresolved frontier and
+   * exterior cells.
+   */
+  calculate_probabilities(): boolean;
+  /**
+   * Like `calculate_probabilities()`, governed by `options` and returning
+   * [`SolveOutcome`].
+   */
+  calculate_probabilities_with_options(options: SolveOptions): SolveOutcome;
+  /** Like `calculate_probabilities()`, bounded to `timeout_ms` milliseconds. */
+  calculate_probabilities_with_timeout(timeout_ms: number): boolean;
+  /**
+   * Returns the visible + solver-inferred [`BoardCell`] at `point` on the
+   * [`MineField`].
+   */
+  cell(point: Point): BoardCell;
+  /** Returns the calculated or trivial [`CellProbability`] for `point`. */
+  cell_probability(point: Point): CellProbability;
+  /** Returns every [`BoardCell`] in row-major order. */
+  cells(): BoardCell[];
+  /** Returns the grid dimensions. */
+  dimensions(): Dimensions;
+  /**
+   * Expands all currently inferred safe cells (flood-filling zeros) and
+   * returns `true` if any were opened.
+   */
+  expand_inferred_safe(): boolean;
+  /**
+   * Reveals `points` and recursively flood-fills any revealed `0`-count
+   * regions.
+   */
+  expand_points(points: Point[]): void;
+  /**
+   * Reveals the ground-truth values at `points` on the [`MineField`] without
+   * flood-filling.
+   */
+  expose_points(points: Point[]): void;
+  /** Returns all currently `Unknown` exterior cell coordinates. */
+  exterior_cells(): Point[];
+  /**
+   * Returns the common [`CellProbability`] for un-inferred `Unknown` exterior
+   * cells.
+   */
+  exterior_probability(): CellProbability;
+  /** Creates a [`Game`] wrapping an existing [`Board`]. */
+  static from_board(board: Board): Game;
+  /**
+   * Creates a [`Game`] from an existing [`Board`] and immediately exposes
+   * `exposed` coordinates on its [`MineField`].
+   */
+  static from_board_with_exposed(board: Board, exposed: Point[]): Game;
+  /** Creates a [`Game`] of `dimensions` with mines placed at `mines`. */
+  static from_points(dimensions: Dimensions, mines: Point[]): Game;
+  /**
+   * Creates a [`Game`] of `dimensions` with mines at `mines` and interior
+   * walls at `walls`.
+   */
+  static from_points_with_walls(
+    dimensions: Dimensions,
+    mines: Point[],
+    walls: Point[],
+  ): Game;
+  /**
+   * Returns all currently `Unknown` frontier cells paired with their
+   * [`CellProbability`] (sorted safest-first when probabilities have been
+   * calculated).
+   */
+  frontier_cells(): FrontierCell[];
+  /** Returns `true` if any unknown cell is deduced as either safe or a mine. */
+  has_inferred_cells(): boolean;
+  /** Returns `true` if any unknown cell is currently deduced as a mine. */
+  has_inferred_mine_cells(): boolean;
+  /** Returns `true` if any unknown cell is currently deduced as safe. */
+  has_inferred_safe_cells(): boolean;
+  /** Height of the board in cells. */
+  height(): number;
+  /** Reverts `points` on the [`MineField`] back to `Unknown`. */
+  hide_points(points: Point[]): void;
+  /**
+   * Returns the safest unknown, non-mine cell using already-available
+   * probabilities/inferences.
+   */
+  hint(): Point | undefined;
+  /**
+   * Returns cumulative per-[`DifficultyLevel`](crate::DifficultyLevel)
+   * inference accounting for the [`MineField`].
+   */
+  inference_stats(): InferenceStats;
+  /** Returns all unknown [`Point`] coordinates currently deduced as mines. */
+  inferred_mine_cells(): Point[];
+  /** Returns all unknown [`Point`] coordinates currently deduced as safe. */
+  inferred_safe_cells(): Point[];
+  /**
+   * Consumes this [`Game`] and returns the ground-truth [`Board`] without
+   * cloning.
+   */
+  into_board(): Board;
+  /** Consumes this [`Game`] and returns the [`MineField`] without cloning. */
+  into_mine_field(): MineField;
+  /** Returns all contradictory opened cell [`Point`] coordinates. */
+  invalid_cells(): Point[];
+  /** Returns `true` if `point` contains a mine on the underlying [`Board`]. */
+  is_mine(point: Point): boolean;
+  /**
+   * Returns `true` if `point` is an interior wall on the underlying
+   * [`Board`].
+   */
+  is_wall(point: Point): boolean;
+  /**
+   * Returns `true` when all non-mine cells have been revealed without
+   * contradictions.
+   */
+  is_won(): boolean;
+  /** Returns the total mine count, if configured. */
+  mine_count(): number | undefined;
+  /** Returns all mine [`Point`] coordinates in row-major order. */
+  mines(): Point[];
+  /** Creates an empty [`Game`] of `dimensions` with zero mines. */
+  constructor(dimensions: Dimensions);
+  /** Returns the number of currently opened cells. */
+  opened_count(): number;
+  /** Generates a random [`Game`] guaranteeing `start` is mine-free. */
+  static random_safe_cell(
+    config: BoardConfig,
+    start: Point,
+    fill_random: Function,
+  ): Game;
+  /** Generates a random [`Game`] with unconstrained mine placement. */
+  static random_unconstrained(config: BoardConfig, fill_random: Function): Game;
+  /**
+   * Generates a random [`Game`] with a mine-free 3×3 neighborhood around
+   * `start`.
+   */
+  static random_zero_region(
+    config: BoardConfig,
+    start: Point,
+    fill_random: Function,
+  ): Game;
+  /**
+   * Generates a random [`Game`] deterministically from `seed` with a
+   * mine-free 3×3 region.
+   */
+  static random_zero_region_seeded(
+    config: BoardConfig,
+    start: Point,
+    seed: number,
+  ): Game;
+  /** Applies a single [`Cell`] update without running solver deductions. */
+  set_cell(cell: Cell): void;
+  /** Applies a batch of [`Cell`] updates without running solver deductions. */
+  set_cells(cells: Cell[]): void;
+  /**
+   * Runs exhaustive logical solver deductions without calculating marginal
+   * probabilities.
+   */
+  solve(): boolean;
+  /**
+   * Progressively runs solver deductions until at least one safe cell is
+   * deduced.
+   */
+  solve_until_safe(): boolean;
+  /** Like `solve_until_safe()`, bounded to `timeout_ms` milliseconds. */
+  solve_until_safe_with_timeout(timeout_ms: number): boolean;
+  /**
+   * Runs logical deductions governed by `options`, returning a
+   * [`SolveOutcome`].
+   */
+  solve_with_options(options: SolveOptions): SolveOutcome;
+  /** Like `solve()`, bounded to `timeout_ms` milliseconds. */
+  solve_with_timeout(timeout_ms: number): boolean;
+  /**
+   * Formats the combined board + visible field state as a two-part (`===`)
+   * ASCII spec string.
+   */
+  to_spec(): string;
+  /**
+   * Returns the number of remaining unresolved `Unknown` cells (excluding
+   * inferred cells).
+   */
+  unknown_count(): number;
+  /** Returns the number of interior wall cells (`@`). */
+  wall_count(): number;
+  /** Returns all interior wall [`Point`] coordinates in row-major order. */
+  walls(): Point[];
+  /** Width of the board in cells. */
+  width(): number;
+}
+
+/** Criteria controlling which boards [`BoardHunter`] accepts. */
+export class HuntCriteria {
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * A `no_guess` config rejecting any deductions beyond
+   * [`DifficultyLevel::Pair`].
+   */
+  static easy(): HuntCriteria;
+  /**
+   * Returns a heuristic estimate of attempts and time required to satisfy
+   * these criteria.
+   */
+  estimate_for(config: BoardConfig): HuntEstimate;
+  /**
+   * Like `estimate_for()`, using a caller-supplied `us_per_cell` speed
+   * calibration (e.g. from `BoardHunter.calibrate()`).
+   */
+  estimate_for_with_us_per_cell(
+    config: BoardConfig,
+    us_per_cell: number,
+  ): HuntEstimate;
+  /**
+   * Returns the fixed starting coordinate if a fixed `ZeroRegion` or
+   * `SafeCell` start is set.
+   */
+  fixed_start_point(): Point | undefined;
+  /** Returns the configured maximum difficulty score, if any. */
+  max_difficulty_score(): number | undefined;
+  /** Returns the configured maximum guess count (`u32::MAX` when unbounded). */
+  max_guesses(): number;
+  /** Returns the configured maximum inference count at `level`. */
+  max_inferences(level: DifficultyLevel): number;
+  /** Returns the configured maximum wave count at `level`. */
+  max_waves(level: DifficultyLevel): number;
+  /** Returns the configured minimum difficulty score, if any. */
+  min_difficulty_score(): number | undefined;
+  /** Returns the configured minimum guess count. */
+  min_guesses(): number;
+  /** Returns the configured minimum inference count at `level`. */
+  min_inferences(level: DifficultyLevel): number;
+  /** Returns the configured minimum wave count at `level`. */
+  min_waves(level: DifficultyLevel): number;
+  /**
+   * Creates unbounded criteria allowing any number of guesses
+   * (`0..=u32::MAX`).
+   */
+  constructor();
+  /**
+   * Requires boards completely solvable without guessing (`max_guesses ==
+   * 0`).
+   */
+  static no_guess(): HuntCriteria;
+  /** Returns the configured [`HuntStrategy`]. */
+  strategy(): HuntStrategy;
+  /**
+   * A `no_guess` config rejecting any deductions beyond
+   * [`DifficultyLevel::Basic`].
+   */
+  static trivial(): HuntCriteria;
+  /**
+   * Sets inclusive `[min, max]` difficulty score bounds (`undefined` =
+   * unbounded).
+   */
+  with_difficulty_score(min?: number | null, max?: number | null): void;
+  /** Uses a fixed starting `point` guaranteed to be mine-free. */
+  with_fixed_safe_cell(point: Point): void;
+  /** Uses a fixed starting `point` with a mine-free 3×3 neighborhood. */
+  with_fixed_zero_region(point: Point): void;
+  /** Sets inclusive `[min, max]` guess-count bounds (`undefined` = unbounded). */
+  with_guesses(min?: number | null, max?: number | null): void;
+  /**
+   * Sets inclusive `[min, max]` cell inference count bounds at `level`
+   * (`undefined` = unbounded).
+   */
+  with_inferences(
+    level: DifficultyLevel,
+    min?: number | null,
+    max?: number | null,
+  ): void;
+  /** Picks a random starting cell per candidate guaranteed to be mine-free. */
+  with_random_safe_cell(): void;
+  /**
+   * Picks a random starting cell per candidate with a mine-free 3×3 region
+   * (default).
+   */
+  with_random_zero_region(): void;
+  /** Configures the [`HuntStrategy`] used when a candidate stalls on a guess. */
+  with_strategy(strategy: HuntStrategy): void;
+  /**
+   * Leaves starting mine placement unconstrained (`start()` on
+   * [`HuntedBoard`] will be `undefined`).
+   */
+  with_unconstrained_start(): void;
+  /**
+   * Sets inclusive `[min, max]` escalation wave count bounds at `level`
+   * (`undefined` = unbounded).
+   */
+  with_waves(
+    level: DifficultyLevel,
+    min?: number | null,
+    max?: number | null,
+  ): void;
+}
+
+/** Rough heuristic estimate of candidate attempts and duration for a hunt. */
+export class HuntEstimate {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Estimated mean number of candidate boards required. */
+  expected_attempts(): number;
+  /**
+   * Rough wall-clock duration estimate in milliseconds, or `undefined` if
+   * unsatisfiable.
+   */
+  expected_duration_ms(): number | undefined;
+  /**
+   * Estimated probability in `[0.0, 1.0]` that a random board satisfies the
+   * criteria.
+   */
+  pass_probability(): number;
+  /** Formats the estimate as a human-readable summary. */
+  to_string(): string;
+}
+
+/** Result of a bounded or progress-monitored [`BoardHunter`] search. */
+export class HuntOutcome {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Total candidate boards evaluated during this hunt call. */
+  attempts(): number;
+  /** Returns a clone of the qualifying [`HuntedBoard`], if one was found. */
+  board(): HuntedBoard | undefined;
+  /**
+   * Consumes this [`HuntOutcome`] and returns the qualifying [`HuntedBoard`]
+   * without cloning.
+   */
+  into_board(): HuntedBoard | undefined;
+  /**
+   * Returns remaining wall-clock duration in milliseconds if
+   * `max_duration_ms` was configured.
+   */
+  remaining_duration_ms(): number | undefined;
+  /** Returns [`SolveLimits`] carrying the remaining work and duration budgets. */
+  remaining_limits(): SolveLimits;
+  /**
+   * Returns remaining work units if `max_work` was configured, or
+   * `undefined`.
+   */
+  remaining_work(): number | undefined;
+  /**
+   * Returns `true` if the hunt stopped due to `max_work`, `max_duration_ms`,
+   * or cancellation.
+   */
+  was_interrupted(): boolean;
+}
+
+/** Progress snapshot passed to `on_progress` callbacks during a hunt. */
+export class HuntProgress {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Candidate boards evaluated so far. */
+  attempts: number;
+  /**
+   * Best difficulty score found so far (during `hunt_hardest*` calls), or
+   * `undefined`.
+   */
+  get best_score(): number | undefined;
+  /**
+   * Best difficulty score found so far (during `hunt_hardest*` calls), or
+   * `undefined`.
+   */
+  set best_score(value: number | null | undefined);
+  /** Deterministic solver work units consumed so far. */
+  work_used: number;
+}
+
+/** Strategy used by [`BoardHunter`] when a candidate board stalls on a guess. */
+export enum HuntStrategy {
+  /** Discard any stalled candidate and sample a fresh random board. */
+  UniformRejection = 0,
+  /**
+   * Relocate a frontier mine to an unrevealed exterior safe cell when stalled
+   * >= 70% solved.
+   */
+  GuidedRepair = 1,
+}
+
+/** Qualifying board returned by [`BoardHunter`]. */
+export class HuntedBoard {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Number of candidate boards evaluated to find this board. */
+  attempts(): number;
+  /**
+   * Computes the standard 3BV (Bechtel's Board Benchmark Value) for the
+   * underlying board.
+   */
+  bbbv(): number;
+  /** Returns a clone of the underlying ground-truth [`Board`]. */
+  board(): Board;
+  /**
+   * Returns the ground-truth [`CellValue`] (`Mine`, `Wall`, or
+   * `Opened(0..=8)`) at `point` on the underlying [`Board`].
+   *
+   * Unlike `MineField.cell(point)` / `Game.cell(point)` which return the
+   * player-visible and solver-inferred `BoardCell`, `board_cell(point)`
+   * always reads the hidden ground-truth layout.
+   */
+  board_cell(point: Point): CellValue;
+  /** Composite difficulty score of the board. */
+  difficulty_score(): number;
+  /** Dimensions of the generated board. */
+  dimensions(): Dimensions;
+  /** Number of guesses required when solving from `start()`. */
+  guesses(): number;
+  /** Height of the board in cells. */
+  height(): number;
+  /**
+   * Per-[`DifficultyLevel`] inference statistics recorded while solving from
+   * `start()`.
+   */
+  inference_stats(): InferenceStats;
+  /**
+   * Consumes `self` and returns the underlying ground-truth [`Board`] without
+   * cloning.
+   */
+  into_board(): Board;
+  /** Consumes this [`HuntedBoard`] into a playable [`Game`] without cloning. */
+  into_game(): Game;
+  /** Returns `true` if `point` contains a mine on the underlying [`Board`]. */
+  is_mine(point: Point): boolean;
+  /**
+   * Returns `true` if `point` is an interior wall on the underlying
+   * [`Board`].
+   */
+  is_wall(point: Point): boolean;
+  /** Number of mines placed on the generated board. */
+  mine_count(): number;
+  /** Returns all mine [`Point`] coordinates in row-major order. */
+  mines(): Point[];
+  /** Starting cell coordinate to open first, or `undefined` if unconstrained. */
+  start(): Point | undefined;
+  /** Creates a playable [`Game`] from a clone of this board. */
+  to_game(): Game;
+  /** Formats the underlying ground-truth board as an ASCII spec string. */
+  to_spec(): string;
+  /** Returns all interior wall [`Point`] coordinates in row-major order. */
+  walls(): Point[];
+  /** Width of the board in cells. */
+  width(): number;
+}
+
+/**
+ * Per-[`DifficultyLevel`] accounting of deductions made over a
+ * [`MineField`](crate::MineField)'s lifetime.
+ */
+export class InferenceStats {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Total inferences (safe + mine) made at `level`. */
+  count(level: DifficultyLevel): number;
+  /**
+   * Composite human-effort difficulty score normalized per 100 playable
+   * cells.
+   */
+  difficulty_score(playable_cells: number): number;
+  /** Number of mine inferences made at `level`. */
+  mine_count(level: DifficultyLevel): number;
+  /**
+   * Highest [`DifficultyLevel`] that produced at least one inference, or
+   * `undefined`.
+   */
+  peak_level(): DifficultyLevel | undefined;
+  /** Number of safe cell inferences made at `level`. */
+  safe_count(level: DifficultyLevel): number;
+  /** Total inferences across all difficulty levels. */
+  total(): number;
+  /** Total mine inferences across all difficulty levels. */
+  total_mines(): number;
+  /** Total safe cell inferences across all difficulty levels. */
+  total_safe(): number;
+  /** Total solver escalation waves across all difficulty levels. */
+  total_waves(): number;
+  /**
+   * Number of solver escalation waves that produced at least one deduction at
+   * `level`.
+   */
+  wave_count(level: DifficultyLevel): number;
+}
+
+/** Discriminant for [`InferredValue`]. */
+export enum InferredKind {
+  /** Nothing has been deduced. */
+  None = 0,
+  /** The cell is certainly not a mine. */
+  Safe = 1,
+  /** The cell is certainly a mine. */
+  Mine = 2,
+}
+
+/**
+ * What the solver has deduced about an `Unknown` cell, paired with its
+ * [`DifficultyLevel`].
+ */
+export class InferredValue {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * Returns `true` if the cell is deduced to be a mine at any
+   * [`DifficultyLevel`].
+   */
+  is_mine(): boolean;
+  /** Returns `true` if nothing has been deduced. */
+  is_none(): boolean;
+  /** Returns `true` if the cell is deduced safe at any [`DifficultyLevel`]. */
+  is_safe(): boolean;
+  /** Returns the deduction kind (`None`, `Safe`, or `Mine`). */
+  kind(): InferredKind;
+  /**
+   * Returns the [`DifficultyLevel`] that produced this inference, or
+   * `undefined` if `None`.
+   */
+  level(): DifficultyLevel | undefined;
+}
+
+/**
+ * Controls how finely complex deductions are attributed into
+ * [`DifficultyLevel`] tiers.
+ */
+export enum LevelGranularity {
+  /**
+   * Zero-cost difficulty attribution grouping higher deductions under
+   * `Complex`.
+   */
+  Fast = 0,
+  /**
+   * Post-hoc classifies `TripleLinear`, `TripleCoupled`, and `Bifurcation`
+   * out of `Complex`.
+   */
+  Detailed = 1,
+}
+
+/** Standalone Minesweeper probability/logic solver backed by [`CoreMineField`]. */
+export class MineField {
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * Calculates probabilities if needed and returns the safest unknown cell
+   * coordinate.
+   */
+  best_guess(): Point | undefined;
+  /**
+   * Returns the safest unknown cell using only already-available
+   * probabilities/inferences.
+   */
+  best_guess_fast(): Point | undefined;
+  /**
+   * Computes marginal mine probabilities across all unresolved frontier and
+   * exterior cells.
+   */
+  calculate_probabilities(): boolean;
+  /**
+   * Like `calculate_probabilities()`, governed by `options` and returning
+   * [`SolveOutcome`].
+   */
+  calculate_probabilities_with_options(options: SolveOptions): SolveOutcome;
+  /** Like `calculate_probabilities()`, bounded to `timeout_ms` milliseconds. */
+  calculate_probabilities_with_timeout(timeout_ms: number): boolean;
+  /**
+   * Returns the visible + solver-inferred [`BoardCell`] at `point` on the
+   * [`MineField`].
+   */
+  cell(point: Point): BoardCell;
+  /** Returns the calculated or trivial [`CellProbability`] for `point`. */
+  cell_probability(point: Point): CellProbability;
+  /** Returns every [`BoardCell`] in row-major order. */
+  cells(): BoardCell[];
+  /** Returns the grid dimensions. */
+  dimensions(): Dimensions;
+  /** Returns all currently `Unknown` exterior cell coordinates. */
+  exterior_cells(): Point[];
+  /**
+   * Returns the common [`CellProbability`] for un-inferred `Unknown` exterior
+   * cells.
+   */
+  exterior_probability(): CellProbability;
+  /**
+   * Creates a [`MineField`] of `dimensions` with optional `mine_count` and
+   * initial `cells` mapping coordinates to [`CellValue`](crate::CellValue)s.
+   */
+  static from_cells(
+    dimensions: Dimensions,
+    mine_count: number | null | undefined,
+    cells: Cell[],
+  ): MineField;
+  /**
+   * Returns all currently `Unknown` frontier cells paired with their
+   * [`CellProbability`] (sorted safest-first when probabilities have been
+   * calculated).
+   */
+  frontier_cells(): FrontierCell[];
+  /** Returns `true` if any unknown cell is deduced as either safe or a mine. */
+  has_inferred_cells(): boolean;
+  /** Returns `true` if any unknown cell is currently deduced as a mine. */
+  has_inferred_mine_cells(): boolean;
+  /** Returns `true` if any unknown cell is currently deduced as safe. */
+  has_inferred_safe_cells(): boolean;
+  /**
+   * Returns cumulative per-[`DifficultyLevel`](crate::DifficultyLevel)
+   * inference accounting for the [`MineField`].
+   */
+  inference_stats(): InferenceStats;
+  /** Returns all unknown [`Point`] coordinates currently deduced as mines. */
+  inferred_mine_cells(): Point[];
+  /** Returns all unknown [`Point`] coordinates currently deduced as safe. */
+  inferred_safe_cells(): Point[];
+  /** Returns all contradictory opened cell [`Point`] coordinates. */
+  invalid_cells(): Point[];
+  /**
+   * Returns `true` when all non-mine cells have been revealed without
+   * contradictions.
+   */
+  is_won(): boolean;
+  /** Returns the total mine count, if configured. */
+  mine_count(): number | undefined;
+  /**
+   * Creates an empty [`MineField`] of `dimensions` with optional
+   * `mine_count`.
+   */
+  constructor(dimensions: Dimensions, mine_count?: number | null);
+  /** Returns the number of currently opened cells. */
+  opened_count(): number;
+  /**
+   * Resets the field to all `Unknown` cells, optionally updating
+   * `mine_count`.
+   */
+  reset(mine_count?: number | null): void;
+  /** Applies a single [`Cell`] update without running solver deductions. */
+  set_cell(cell: Cell): void;
+  /** Applies a batch of [`Cell`] updates without running solver deductions. */
+  set_cells(cells: Cell[]): void;
+  /**
+   * Runs exhaustive logical solver deductions without calculating marginal
+   * probabilities.
+   */
+  solve(): boolean;
+  /**
+   * Progressively runs solver deductions until at least one safe cell is
+   * deduced.
+   */
+  solve_until_safe(): boolean;
+  /** Like `solve_until_safe()`, bounded to `timeout_ms` milliseconds. */
+  solve_until_safe_with_timeout(timeout_ms: number): boolean;
+  /**
+   * Runs logical deductions governed by `options`, returning a
+   * [`SolveOutcome`].
+   */
+  solve_with_options(options: SolveOptions): SolveOutcome;
+  /** Like `solve()`, bounded to `timeout_ms` milliseconds. */
+  solve_with_timeout(timeout_ms: number): boolean;
+  /** Formats the field state as an ASCII spec string. */
+  to_spec(): string;
+  /**
+   * Returns the number of remaining unresolved `Unknown` cells (excluding
+   * inferred cells).
+   */
+  unknown_count(): number;
+  /** Returns the number of interior wall cells (`@`). */
+  wall_count(): number;
+}
+
+/** 2D integer grid coordinate `(x, y)` with `(0, 0)` at the top-left corner. */
+export class Point {
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Creates a new [`Point`] at `(x, y)`. */
+  constructor(x: number, y: number);
+  /** Formats the point as `(x, y)`. */
+  to_string(): string;
+  /** Zero-based column index from the left edge. */
+  x: number;
+  /** Zero-based row index from the top edge. */
+  y: number;
+}
+
+/**
+ * Maximum algorithmic pass depth for
+ * [`MineField::solve_with_options`](crate::MineField::solve_with_options).
+ */
+export enum SolveDepth {
+  /** Single-clue neighbor reductions (`Basic`) only. */
+  Basic = 1,
+  /** Single-clue (`Basic`) and overlapping two-clue (`Pair`) reductions. */
+  Pair = 2,
+  /**
+   * Exhaustive frontier partition solving and global `mine_count` deductions
+   * (default).
+   */
+  Complete = 3,
+}
+
+/**
+ * Deterministic work and wall-clock duration limits for bounded
+ * [`BoardHunter`](crate::BoardHunter) or [`MineField`](crate::MineField)
+ * operations.
+ */
+export class SolveLimits {
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Returns the configured wall-clock duration cap in milliseconds, if any. */
+  max_duration_ms(): number | undefined;
+  /** Returns the configured work-unit cap, if any. */
+  max_work(): number | undefined;
+  /** Creates an unbounded [`SolveLimits`] with no work or duration limit. */
+  constructor();
+  /** Caps wall-clock duration in milliseconds for the operation. */
+  with_max_duration_ms(max_duration_ms: number): void;
+  /** Caps deterministic work units consumed by the operation. */
+  with_max_work(max_work: number): void;
+}
+
+/**
+ * Execution options governing solver depth, early exit, difficulty attribution,
+ * and budgets.
+ */
+export class SolveOptions {
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Returns the fallback mine density prior. */
+  fallback_density(): number;
+  /** Returns the configured difficulty-attribution granularity. */
+  level_granularity(): LevelGranularity;
+  /** Extracts the work and duration limits into a [`SolveLimits`]. */
+  limits(): SolveLimits;
+  /** Returns the configured wall-clock duration cap in milliseconds, if any. */
+  max_duration_ms(): number | undefined;
+  /** Returns the configured work-unit cap, if any. */
+  max_work(): number | undefined;
+  /**
+   * Creates default options (`Complete`, no budget limits, `return_early =
+   * false`, `Fast`).
+   */
+  constructor();
+  /** Returns whether early exit on the first safe cell is enabled. */
+  return_early(): boolean;
+  /** Returns the configured maximum [`SolveDepth`]. */
+  solve_depth(): SolveDepth;
+  /** Sets the prior mine density (clamped to `0.0..=1.0`, default `0.20`). */
+  with_fallback_density(density: number): void;
+  /**
+   * Sets the [`DifficultyLevel`](crate::DifficultyLevel) attribution
+   * granularity.
+   */
+  with_level_granularity(granularity: LevelGranularity): void;
+  /**
+   * Limits solver execution to approximately `duration_ms` milliseconds of
+   * wall-clock time.
+   */
+  with_max_duration_ms(duration_ms: number): void;
+  /** Limits solver execution to at most `work` deterministic work units. */
+  with_max_work(work: number): void;
+  /**
+   * When `true`, skips higher passes once a safe cell is available after
+   * `Basic`.
+   */
+  with_return_early(return_early: boolean): void;
+  /**
+   * Limits
+   * [`MineField::solve_with_options`](crate::MineField::solve_with_options)
+   * to at most `depth`.
+   */
+  with_solve_depth(depth: SolveDepth): void;
+}
+
+/**
+ * Completion summary and remaining budget returned by
+ * [`MineField::solve_with_options`](crate::MineField::solve_with_options) and
+ * [`MineField::calculate_probabilities_with_options`](crate::MineField::calculate_probabilities_with_options).
+ */
+export class SolveOutcome {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /** Returns `true` if at least one safe cell is currently known. */
+  has_safe_cell(): boolean;
+  /**
+   * Returns `true` if at least one active frontier region exceeded size
+   * limits and was skipped.
+   */
+  has_skipped_too_large(): boolean;
+  /**
+   * Returns `true` if all requested work completed without interruption or
+   * oversized skips.
+   */
+  is_complete(): boolean;
+  /**
+   * Returns remaining wall-clock duration in milliseconds if
+   * `max_duration_ms` was set.
+   */
+  remaining_duration_ms(): number | undefined;
+  /**
+   * Returns [`SolveOptions`] carrying the remaining budgets for reuse on a
+   * subsequent call.
+   */
+  remaining_options(): SolveOptions;
+  /** Returns remaining work units if `max_work` was set, or `undefined`. */
+  remaining_work(): number | undefined;
+  /**
+   * Returns `true` if solving stopped early because `max_work` or
+   * `max_duration_ms` expired.
+   */
+  was_interrupted(): boolean;
+}
+
+export type InitInput =
+  RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
+
+export interface InitOutput {
+  readonly memory: WebAssembly.Memory;
+  readonly __wbg_board_free: (a: number, b: number) => void;
+  readonly __wbg_boardcell_free: (a: number, b: number) => void;
+  readonly __wbg_boardconfig_free: (a: number, b: number) => void;
+  readonly __wbg_boardhunter_free: (a: number, b: number) => void;
+  readonly __wbg_cell_free: (a: number, b: number) => void;
+  readonly __wbg_cellprobability_free: (a: number, b: number) => void;
+  readonly __wbg_cellvalue_free: (a: number, b: number) => void;
+  readonly __wbg_dimensions_free: (a: number, b: number) => void;
+  readonly __wbg_frontiercell_free: (a: number, b: number) => void;
+  readonly __wbg_game_free: (a: number, b: number) => void;
+  readonly __wbg_get_dimensions_height: (a: number) => number;
+  readonly __wbg_get_dimensions_width: (a: number) => number;
+  readonly __wbg_get_huntprogress_attempts: (a: number) => number;
+  readonly __wbg_get_huntprogress_best_score: (a: number) => [number, number];
+  readonly __wbg_get_huntprogress_work_used: (a: number) => number;
+  readonly __wbg_get_point_x: (a: number) => number;
+  readonly __wbg_get_point_y: (a: number) => number;
+  readonly __wbg_huntcriteria_free: (a: number, b: number) => void;
+  readonly __wbg_huntedboard_free: (a: number, b: number) => void;
+  readonly __wbg_huntestimate_free: (a: number, b: number) => void;
+  readonly __wbg_huntoutcome_free: (a: number, b: number) => void;
+  readonly __wbg_huntprogress_free: (a: number, b: number) => void;
+  readonly __wbg_inferencestats_free: (a: number, b: number) => void;
+  readonly __wbg_inferredvalue_free: (a: number, b: number) => void;
+  readonly __wbg_minefield_free: (a: number, b: number) => void;
+  readonly __wbg_point_free: (a: number, b: number) => void;
+  readonly __wbg_set_dimensions_height: (a: number, b: number) => void;
+  readonly __wbg_set_dimensions_width: (a: number, b: number) => void;
+  readonly __wbg_set_huntprogress_attempts: (a: number, b: number) => void;
+  readonly __wbg_set_huntprogress_best_score: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_huntprogress_work_used: (a: number, b: number) => void;
+  readonly __wbg_set_point_x: (a: number, b: number) => void;
+  readonly __wbg_set_point_y: (a: number, b: number) => void;
+  readonly __wbg_solvelimits_free: (a: number, b: number) => void;
+  readonly __wbg_solveoptions_free: (a: number, b: number) => void;
+  readonly __wbg_solveoutcome_free: (a: number, b: number) => void;
+  readonly board_bbbv: (a: number) => number;
+  readonly board_board_cell: (a: number, b: number) => [number, number, number];
+  readonly board_dimensions: (a: number) => number;
+  readonly board_empty: (a: number) => [number, number, number];
+  readonly board_from_points: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number, number];
+  readonly board_from_points_with_walls: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+  ) => [number, number, number];
+  readonly board_height: (a: number) => number;
+  readonly board_into_game: (a: number) => number;
+  readonly board_is_mine: (a: number, b: number) => [number, number, number];
+  readonly board_is_wall: (a: number, b: number) => [number, number, number];
+  readonly board_mine_count: (a: number) => number;
+  readonly board_mines: (a: number) => [number, number];
+  readonly board_random_safe_cell: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number, number];
+  readonly board_random_unconstrained: (
+    a: number,
+    b: any,
+  ) => [number, number, number];
+  readonly board_random_zero_region: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number, number];
+  readonly board_random_zero_region_seeded: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number, number];
+  readonly board_to_game: (a: number) => number;
+  readonly board_to_spec: (a: number) => [number, number];
+  readonly board_wall_count: (a: number) => number;
+  readonly board_walls: (a: number) => [number, number];
+  readonly board_width: (a: number) => number;
+  readonly boardcell_inferred: (a: number) => number;
+  readonly boardcell_point: (a: number) => number;
+  readonly boardcell_to_cell: (a: number) => number;
+  readonly boardcell_value: (a: number) => number;
+  readonly boardconfig_area: (a: number) => number;
+  readonly boardconfig_beginner: () => number;
+  readonly boardconfig_dimensions: (a: number) => number;
+  readonly boardconfig_expert: () => number;
+  readonly boardconfig_from_dimensions: (a: number, b: number) => number;
+  readonly boardconfig_height: (a: number) => number;
+  readonly boardconfig_intermediate: () => number;
+  readonly boardconfig_large: () => number;
+  readonly boardconfig_mine_count: (a: number) => number;
+  readonly boardconfig_new: (a: number, b: number, c: number) => number;
+  readonly boardconfig_to_string: (a: number) => [number, number];
+  readonly boardconfig_width: (a: number) => number;
+  readonly boardhunter_board_config: (a: number) => number;
+  readonly boardhunter_calibrate: (a: number) => number;
+  readonly boardhunter_criteria: (a: number) => number;
+  readonly boardhunter_dimensions: (a: number) => number;
+  readonly boardhunter_estimate: (a: number) => number;
+  readonly boardhunter_estimate_with_us_per_cell: (
+    a: number,
+    b: number,
+  ) => number;
+  readonly boardhunter_height: (a: number) => number;
+  readonly boardhunter_hunt: (a: number, b: any) => [number, number, number];
+  readonly boardhunter_hunt_hardest: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_hardest_seeded: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_hardest_with_limits: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_hardest_with_limits_seeded: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_hardest_with_progress: (
+    a: number,
+    b: number,
+    c: any,
+    d: any,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_hardest_with_progress_seeded: (
+    a: number,
+    b: number,
+    c: number,
+    d: any,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_seeded: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_with_limits: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_with_limits_seeded: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_with_progress: (
+    a: number,
+    b: number,
+    c: any,
+    d: any,
+  ) => [number, number, number];
+  readonly boardhunter_hunt_with_progress_seeded: (
+    a: number,
+    b: number,
+    c: number,
+    d: any,
+  ) => [number, number, number];
+  readonly boardhunter_mine_count: (a: number) => number;
+  readonly boardhunter_new: (a: number, b: number) => [number, number, number];
+  readonly boardhunter_no_guess: (a: number) => [number, number, number];
+  readonly boardhunter_set_criteria: (a: number, b: number) => void;
+  readonly boardhunter_set_mine_count: (
+    a: number,
+    b: number,
+  ) => [number, number];
+  readonly boardhunter_width: (a: number) => number;
+  readonly cell_mine: (a: number) => number;
+  readonly cell_new: (a: number, b: number) => number;
+  readonly cell_opened: (a: number, b: number) => [number, number, number];
+  readonly cell_point: (a: number) => number;
+  readonly cell_to_string: (a: number) => [number, number];
+  readonly cell_unknown: (a: number) => number;
+  readonly cell_value: (a: number) => number;
+  readonly cell_wall: (a: number) => number;
+  readonly cellprobability_is_calculated: (a: number) => number;
+  readonly cellprobability_is_exact: (a: number) => number;
+  readonly cellprobability_value: (a: number) => [number, number];
+  readonly cellvalue_is_mine: (a: number) => number;
+  readonly cellvalue_is_opened: (a: number) => number;
+  readonly cellvalue_is_unknown: (a: number) => number;
+  readonly cellvalue_is_wall: (a: number) => number;
+  readonly cellvalue_kind: (a: number) => number;
+  readonly cellvalue_mine: () => number;
+  readonly cellvalue_opened: (a: number) => [number, number, number];
+  readonly cellvalue_opened_count: (a: number) => number;
+  readonly cellvalue_to_string: (a: number) => [number, number];
+  readonly cellvalue_unknown: () => number;
+  readonly cellvalue_wall: () => number;
+  readonly dimensions_area: (a: number) => number;
+  readonly dimensions_beginner: () => number;
+  readonly dimensions_contains: (a: number, b: number) => number;
+  readonly dimensions_expert: () => number;
+  readonly dimensions_intermediate: () => number;
+  readonly dimensions_large: () => number;
+  readonly dimensions_new: (a: number, b: number) => number;
+  readonly dimensions_perimeter: (a: number) => number;
+  readonly dimensions_points: (a: number) => [number, number];
+  readonly dimensions_to_string: (a: number) => [number, number];
+  readonly frontiercell_point: (a: number) => number;
+  readonly frontiercell_probability: (a: number) => number;
+  readonly game_bbbv: (a: number) => number;
+  readonly game_best_guess: (a: number) => number;
+  readonly game_best_guess_fast: (a: number) => number;
+  readonly game_board_cell: (a: number, b: number) => [number, number, number];
+  readonly game_board_to_spec: (a: number) => [number, number];
+  readonly game_calculate_probabilities: (a: number) => number;
+  readonly game_calculate_probabilities_with_options: (
+    a: number,
+    b: number,
+  ) => number;
+  readonly game_calculate_probabilities_with_timeout: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly game_cell: (a: number, b: number) => [number, number, number];
+  readonly game_cell_probability: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly game_cells: (a: number) => [number, number];
+  readonly game_dimensions: (a: number) => number;
+  readonly game_expand_inferred_safe: (a: number) => number;
+  readonly game_expand_points: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number];
+  readonly game_expose_points: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number];
+  readonly game_exterior_cells: (a: number) => [number, number];
+  readonly game_exterior_probability: (a: number) => number;
+  readonly game_from_board: (a: number) => number;
+  readonly game_from_board_with_exposed: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number, number];
+  readonly game_from_points: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number, number];
+  readonly game_from_points_with_walls: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+  ) => [number, number, number];
+  readonly game_frontier_cells: (a: number) => [number, number];
+  readonly game_has_inferred_cells: (a: number) => number;
+  readonly game_has_inferred_mine_cells: (a: number) => number;
+  readonly game_has_inferred_safe_cells: (a: number) => number;
+  readonly game_height: (a: number) => number;
+  readonly game_hide_points: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number];
+  readonly game_hint: (a: number) => number;
+  readonly game_inference_stats: (a: number) => number;
+  readonly game_inferred_mine_cells: (a: number) => [number, number];
+  readonly game_inferred_safe_cells: (a: number) => [number, number];
+  readonly game_into_board: (a: number) => number;
+  readonly game_into_mine_field: (a: number) => number;
+  readonly game_invalid_cells: (a: number) => [number, number];
+  readonly game_is_mine: (a: number, b: number) => [number, number, number];
+  readonly game_is_wall: (a: number, b: number) => [number, number, number];
+  readonly game_is_won: (a: number) => number;
+  readonly game_mine_count: (a: number) => number;
+  readonly game_mines: (a: number) => [number, number];
+  readonly game_new: (a: number) => [number, number, number];
+  readonly game_opened_count: (a: number) => number;
+  readonly game_random_safe_cell: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number, number];
+  readonly game_random_unconstrained: (
+    a: number,
+    b: any,
+  ) => [number, number, number];
+  readonly game_random_zero_region: (
+    a: number,
+    b: number,
+    c: any,
+  ) => [number, number, number];
+  readonly game_random_zero_region_seeded: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number, number];
+  readonly game_set_cell: (a: number, b: number) => [number, number];
+  readonly game_set_cells: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number];
+  readonly game_solve: (a: number) => number;
+  readonly game_solve_until_safe: (a: number) => number;
+  readonly game_solve_until_safe_with_timeout: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly game_solve_with_options: (a: number, b: number) => number;
+  readonly game_solve_with_timeout: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly game_to_spec: (a: number) => [number, number];
+  readonly game_unknown_count: (a: number) => number;
+  readonly game_wall_count: (a: number) => number;
+  readonly game_walls: (a: number) => [number, number];
+  readonly game_width: (a: number) => number;
+  readonly huntcriteria_easy: () => number;
+  readonly huntcriteria_estimate_for: (a: number, b: number) => number;
+  readonly huntcriteria_estimate_for_with_us_per_cell: (
+    a: number,
+    b: number,
+    c: number,
+  ) => number;
+  readonly huntcriteria_fixed_start_point: (a: number) => number;
+  readonly huntcriteria_max_difficulty_score: (a: number) => [number, number];
+  readonly huntcriteria_max_guesses: (a: number) => number;
+  readonly huntcriteria_max_inferences: (a: number, b: number) => number;
+  readonly huntcriteria_max_waves: (a: number, b: number) => number;
+  readonly huntcriteria_min_difficulty_score: (a: number) => [number, number];
+  readonly huntcriteria_min_guesses: (a: number) => number;
+  readonly huntcriteria_min_inferences: (a: number, b: number) => number;
+  readonly huntcriteria_min_waves: (a: number, b: number) => number;
+  readonly huntcriteria_new: () => number;
+  readonly huntcriteria_no_guess: () => number;
+  readonly huntcriteria_strategy: (a: number) => number;
+  readonly huntcriteria_trivial: () => number;
+  readonly huntcriteria_with_difficulty_score: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+  ) => void;
+  readonly huntcriteria_with_fixed_safe_cell: (a: number, b: number) => void;
+  readonly huntcriteria_with_fixed_zero_region: (a: number, b: number) => void;
+  readonly huntcriteria_with_guesses: (a: number, b: number, c: number) => void;
+  readonly huntcriteria_with_inferences: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => void;
+  readonly huntcriteria_with_random_safe_cell: (a: number) => void;
+  readonly huntcriteria_with_random_zero_region: (a: number) => void;
+  readonly huntcriteria_with_strategy: (a: number, b: number) => void;
+  readonly huntcriteria_with_unconstrained_start: (a: number) => void;
+  readonly huntcriteria_with_waves: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => void;
+  readonly huntedboard_attempts: (a: number) => number;
+  readonly huntedboard_bbbv: (a: number) => number;
+  readonly huntedboard_board: (a: number) => number;
+  readonly huntedboard_board_cell: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly huntedboard_difficulty_score: (a: number) => number;
+  readonly huntedboard_dimensions: (a: number) => number;
+  readonly huntedboard_guesses: (a: number) => number;
+  readonly huntedboard_height: (a: number) => number;
+  readonly huntedboard_inference_stats: (a: number) => number;
+  readonly huntedboard_into_board: (a: number) => number;
+  readonly huntedboard_into_game: (a: number) => number;
+  readonly huntedboard_is_mine: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly huntedboard_is_wall: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly huntedboard_mine_count: (a: number) => number;
+  readonly huntedboard_mines: (a: number) => [number, number];
+  readonly huntedboard_start: (a: number) => number;
+  readonly huntedboard_to_game: (a: number) => number;
+  readonly huntedboard_to_spec: (a: number) => [number, number];
+  readonly huntedboard_walls: (a: number) => [number, number];
+  readonly huntedboard_width: (a: number) => number;
+  readonly huntestimate_expected_attempts: (a: number) => number;
+  readonly huntestimate_expected_duration_ms: (a: number) => [number, number];
+  readonly huntestimate_pass_probability: (a: number) => number;
+  readonly huntestimate_to_string: (a: number) => [number, number];
+  readonly huntoutcome_attempts: (a: number) => number;
+  readonly huntoutcome_board: (a: number) => number;
+  readonly huntoutcome_into_board: (a: number) => number;
+  readonly huntoutcome_remaining_duration_ms: (a: number) => [number, number];
+  readonly huntoutcome_remaining_limits: (a: number) => number;
+  readonly huntoutcome_remaining_work: (a: number) => [number, number];
+  readonly huntoutcome_was_interrupted: (a: number) => number;
+  readonly inferencestats_count: (a: number, b: number) => number;
+  readonly inferencestats_difficulty_score: (a: number, b: number) => number;
+  readonly inferencestats_mine_count: (a: number, b: number) => number;
+  readonly inferencestats_peak_level: (a: number) => number;
+  readonly inferencestats_safe_count: (a: number, b: number) => number;
+  readonly inferencestats_total: (a: number) => number;
+  readonly inferencestats_total_mines: (a: number) => number;
+  readonly inferencestats_total_safe: (a: number) => number;
+  readonly inferencestats_total_waves: (a: number) => number;
+  readonly inferencestats_wave_count: (a: number, b: number) => number;
+  readonly inferredvalue_is_mine: (a: number) => number;
+  readonly inferredvalue_is_none: (a: number) => number;
+  readonly inferredvalue_is_safe: (a: number) => number;
+  readonly inferredvalue_kind: (a: number) => number;
+  readonly inferredvalue_level: (a: number) => number;
+  readonly minefield_best_guess: (a: number) => number;
+  readonly minefield_best_guess_fast: (a: number) => number;
+  readonly minefield_calculate_probabilities: (a: number) => number;
+  readonly minefield_calculate_probabilities_with_options: (
+    a: number,
+    b: number,
+  ) => number;
+  readonly minefield_calculate_probabilities_with_timeout: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly minefield_cell: (a: number, b: number) => [number, number, number];
+  readonly minefield_cell_probability: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly minefield_cells: (a: number) => [number, number];
+  readonly minefield_dimensions: (a: number) => number;
+  readonly minefield_exterior_cells: (a: number) => [number, number];
+  readonly minefield_exterior_probability: (a: number) => number;
+  readonly minefield_from_cells: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => [number, number, number];
+  readonly minefield_frontier_cells: (a: number) => [number, number];
+  readonly minefield_has_inferred_cells: (a: number) => number;
+  readonly minefield_has_inferred_mine_cells: (a: number) => number;
+  readonly minefield_has_inferred_safe_cells: (a: number) => number;
+  readonly minefield_inference_stats: (a: number) => number;
+  readonly minefield_inferred_mine_cells: (a: number) => [number, number];
+  readonly minefield_inferred_safe_cells: (a: number) => [number, number];
+  readonly minefield_invalid_cells: (a: number) => [number, number];
+  readonly minefield_is_won: (a: number) => number;
+  readonly minefield_mine_count: (a: number) => number;
+  readonly minefield_new: (a: number, b: number) => [number, number, number];
+  readonly minefield_opened_count: (a: number) => number;
+  readonly minefield_reset: (a: number, b: number) => [number, number];
+  readonly minefield_set_cell: (a: number, b: number) => [number, number];
+  readonly minefield_set_cells: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number];
+  readonly minefield_solve: (a: number) => number;
+  readonly minefield_solve_until_safe: (a: number) => number;
+  readonly minefield_solve_until_safe_with_timeout: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly minefield_solve_with_options: (a: number, b: number) => number;
+  readonly minefield_solve_with_timeout: (
+    a: number,
+    b: number,
+  ) => [number, number, number];
+  readonly minefield_to_spec: (a: number) => [number, number];
+  readonly minefield_unknown_count: (a: number) => number;
+  readonly minefield_wall_count: (a: number) => number;
+  readonly point_new: (a: number, b: number) => number;
+  readonly point_to_string: (a: number) => [number, number];
+  readonly solvelimits_max_duration_ms: (a: number) => [number, number];
+  readonly solvelimits_max_work: (a: number) => [number, number];
+  readonly solvelimits_new: () => number;
+  readonly solvelimits_with_max_duration_ms: (
+    a: number,
+    b: number,
+  ) => [number, number];
+  readonly solvelimits_with_max_work: (
+    a: number,
+    b: number,
+  ) => [number, number];
+  readonly solveoptions_fallback_density: (a: number) => number;
+  readonly solveoptions_level_granularity: (a: number) => number;
+  readonly solveoptions_limits: (a: number) => number;
+  readonly solveoptions_max_duration_ms: (a: number) => [number, number];
+  readonly solveoptions_max_work: (a: number) => [number, number];
+  readonly solveoptions_new: () => number;
+  readonly solveoptions_return_early: (a: number) => number;
+  readonly solveoptions_solve_depth: (a: number) => number;
+  readonly solveoptions_with_fallback_density: (a: number, b: number) => void;
+  readonly solveoptions_with_level_granularity: (a: number, b: number) => void;
+  readonly solveoptions_with_max_duration_ms: (
+    a: number,
+    b: number,
+  ) => [number, number];
+  readonly solveoptions_with_max_work: (
+    a: number,
+    b: number,
+  ) => [number, number];
+  readonly solveoptions_with_return_early: (a: number, b: number) => void;
+  readonly solveoptions_with_solve_depth: (a: number, b: number) => void;
+  readonly solveoutcome_has_safe_cell: (a: number) => number;
+  readonly solveoutcome_has_skipped_too_large: (a: number) => number;
+  readonly solveoutcome_is_complete: (a: number) => number;
+  readonly solveoutcome_remaining_duration_ms: (a: number) => [number, number];
+  readonly solveoutcome_remaining_options: (a: number) => number;
+  readonly solveoutcome_remaining_work: (a: number) => [number, number];
+  readonly solveoutcome_was_interrupted: (a: number) => number;
+  readonly __wbindgen_exn_store: (a: number) => void;
+  readonly __externref_table_alloc: () => number;
+  readonly __wbindgen_externrefs: WebAssembly.Table;
+  readonly __externref_table_dealloc: (a: number) => void;
+  readonly __wbindgen_malloc: (a: number, b: number) => number;
+  readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+  readonly __externref_drop_slice: (a: number, b: number) => void;
+  readonly __wbindgen_start: () => void;
+}
+
+export type SyncInitInput = BufferSource | WebAssembly.Module;
+
+/**
+ * Instantiates the given `module`, which can either be bytes or a precompiled
+ * `WebAssembly.Module`.
+ *
+ * @param {{module: SyncInitInput}} module - Passing `SyncInitInput` directly is
+ *   deprecated.
+ * @returns {InitOutput}
+ */
+export function initSync(
+  module: {module: SyncInitInput} | SyncInitInput,
+): InitOutput;
+
+/**
+ * If `module_or_path` is {RequestInfo} or {URL}, makes a request and for
+ * everything else, calls `WebAssembly.instantiate` directly.
+ *
+ * @param {{module_or_path: InitInput | Promise<InitInput>}} module_or_path -
+ *   Passing `InitInput` directly is deprecated.
+ * @returns {Promise<InitOutput>}
+ */
+export default function __wbg_init(
+  module_or_path?:
+    | {module_or_path: InitInput | Promise<InitInput>}
+    | InitInput
+    | Promise<InitInput>,
+): Promise<InitOutput>;

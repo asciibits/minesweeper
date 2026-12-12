@@ -1,13 +1,14 @@
+import initWasm from 'minesweeper_solver_wasm';
 import {
   BoardEvent,
   BoardEventType,
   CellEventType,
   GameCellEvent,
   GameEngine,
-  MineBoardGameEngine,
   OpeningRestrictions,
   Position,
 } from '../minesweeper/game_engine.js';
+import {WasmGameEngine} from '../minesweeper/wasm_game_engine.js';
 import {
   BoardIdWorker,
   EncodeBoardIdListener,
@@ -20,7 +21,8 @@ import {
 } from '../minesweeper/minesweeper_storage.js';
 
 /** Initialize the UI */
-export function initUi(win: Window) {
+export async function initUi(win: Window) {
+  await initWasm();
   let ui: MinesweeperUi;
 
   const url = new URL(win.location.href);
@@ -89,7 +91,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     elapsedTime?: string,
   ) {
     // Initialize the game engine
-    this.game = new MineBoardGameEngine();
+    this.game = new WasmGameEngine();
     this.game.addBoardListener(e => this.handleBoardEvent(e));
     this.game.addCellListener(e => this.handleCellEvent(e));
 

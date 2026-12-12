@@ -1,0 +1,15 @@
+{
+  "name": "minesweeper_solver_wasm",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "minesweeper_solver_wasm_bg.wasm",
+    "minesweeper_solver_wasm.js",
+    "minesweeper_solver_wasm.d.ts"
+  ],
+  "main": "minesweeper_solver_wasm.js",
+  "types": "minesweeper_solver_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
