@@ -133,7 +133,10 @@
         </fieldset>
         <fieldset class="board_criteria">
           <legend>Board Criteria</legend>
-          <div class="no_guess_row">
+          <div
+            class="no_guess_row"
+            title="Generate a board that is completely solvable without guessing"
+          >
             <label for="no_guess" class="switch_label">No Guess</label>
             <input
               type="checkbox"
@@ -143,7 +146,10 @@
             />
             <label for="no_guess" class="switch"></label>
           </div>
-          <div class="difficulty_score_control">
+          <div
+            class="difficulty_score_control"
+            title="0 <= Easy <= 1.5 <= Average <= 3.0 <= Hard <= 7.0 <= Insane <= 15"
+          >
             <div class="difficulty_score_header">
               <span>Difficulty Score</span>
               <span id="difficulty_score_value">0.0 – 15.0</span>
@@ -176,29 +182,33 @@
           </div>
           <div class="difficulty_levels">
             <div class="difficulty_level_row">
-              <label for="difficulty_level_basic">Basic</label>
-              <select id="difficulty_level_basic" data-level="1" tabindex="-1">
+              <label
+                for="difficulty_level_pair"
+                title="Pairwise deductions across two overlapping opened clues."
+                >Pair</label
+              >
+              <select
+                id="difficulty_level_pair"
+                data-level="2"
+                tabindex="-1"
+                title="Pairwise deductions across two overlapping opened clues."
+              >
                 <option value="ALLOWED" selected>Allowed</option>
                 <option value="PROHIBITED">Prohibited</option>
                 <option value="REQUIRED">Required</option>
               </select>
             </div>
             <div class="difficulty_level_row">
-              <label for="difficulty_level_pair">Pair</label>
-              <select id="difficulty_level_pair" data-level="2" tabindex="-1">
-                <option value="ALLOWED" selected>Allowed</option>
-                <option value="PROHIBITED">Prohibited</option>
-                <option value="REQUIRED">Required</option>
-              </select>
-            </div>
-            <div class="difficulty_level_row">
-              <label for="difficulty_level_endgame_mine_count"
+              <label
+                for="difficulty_level_endgame_mine_count"
+                title="Trivial endgame mine_count deductions."
                 >Endgame Mine Count</label
               >
               <select
                 id="difficulty_level_endgame_mine_count"
                 data-level="3"
                 tabindex="-1"
+                title="Trivial endgame mine_count deductions."
               >
                 <option value="ALLOWED" selected>Allowed</option>
                 <option value="PROHIBITED">Prohibited</option>
@@ -206,11 +216,16 @@
               </select>
             </div>
             <div class="difficulty_level_row">
-              <label for="difficulty_level_triple_linear">Triple Linear</label>
+              <label
+                for="difficulty_level_triple_linear"
+                title="Three-clue additive subset deductions."
+                >Triple Linear</label
+              >
               <select
                 id="difficulty_level_triple_linear"
                 data-level="4"
                 tabindex="-1"
+                title="Three-clue additive subset deductions."
               >
                 <option value="ALLOWED" selected>Allowed</option>
                 <option value="PROHIBITED">Prohibited</option>
@@ -218,13 +233,16 @@
               </select>
             </div>
             <div class="difficulty_level_row">
-              <label for="difficulty_level_triple_coupled"
+              <label
+                for="difficulty_level_triple_coupled"
+                title="Three-clue coupled deductions (3-cycles, parity)."
                 >Triple Coupled</label
               >
               <select
                 id="difficulty_level_triple_coupled"
                 data-level="5"
                 tabindex="-1"
+                title="Three-clue coupled deductions (3-cycles, parity)."
               >
                 <option value="ALLOWED" selected>Allowed</option>
                 <option value="PROHIBITED">Prohibited</option>
@@ -232,11 +250,16 @@
               </select>
             </div>
             <div class="difficulty_level_row">
-              <label for="difficulty_level_bifurcation">Bifurcation</label>
+              <label
+                for="difficulty_level_bifurcation"
+                title="Deductions proved by 1-step human bifurcation."
+                >Bifurcation</label
+              >
               <select
                 id="difficulty_level_bifurcation"
                 data-level="6"
                 tabindex="-1"
+                title="Deductions proved by 1-step human bifurcation."
               >
                 <option value="ALLOWED" selected>Allowed</option>
                 <option value="PROHIBITED">Prohibited</option>
@@ -244,11 +267,16 @@
               </select>
             </div>
             <div class="difficulty_level_row">
-              <label for="difficulty_level_mine_count">Mine Count</label>
+              <label
+                for="difficulty_level_mine_count"
+                title="Partition-coupled global mine_count deductions."
+                >Mine Count</label
+              >
               <select
                 id="difficulty_level_mine_count"
                 data-level="7"
                 tabindex="-1"
+                title="Partition-coupled global mine_count deductions."
               >
                 <option value="ALLOWED" selected>Allowed</option>
                 <option value="PROHIBITED">Prohibited</option>
@@ -256,11 +284,16 @@
               </select>
             </div>
             <div class="difficulty_level_row">
-              <label for="difficulty_level_complex">Complex</label>
+              <label
+                for="difficulty_level_complex"
+                title="Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under Fast."
+                >Complex</label
+              >
               <select
                 id="difficulty_level_complex"
                 data-level="8"
                 tabindex="-1"
+                title="Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under Fast."
               >
                 <option value="ALLOWED" selected>Allowed</option>
                 <option value="PROHIBITED">Prohibited</option>
