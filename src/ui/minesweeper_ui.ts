@@ -72,6 +72,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly allowUndoElement: HTMLInputElement;
   private readonly singleClickChordElement: HTMLInputElement;
   private readonly allowFlagChordElement: HTMLInputElement;
+  private readonly openOnPressElement: HTMLInputElement;
   private readonly mineFieldBoard: HTMLElement;
   private readonly minefieldBoardWrapper: HTMLElement;
   private readonly resetButton: HTMLElement;
@@ -119,6 +120,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.allowUndoElement = elements.allowUndoElement;
     this.singleClickChordElement = elements.singleClickChordElement;
     this.allowFlagChordElement = elements.allowFlagChordElement;
+    this.openOnPressElement = elements.openOnPressElement;
     this.mineFieldBoard = elements.mineFieldBoard;
     this.minefieldBoardWrapper = elements.minefieldBoardWrapper;
     this.resetButton = elements.resetButton;
@@ -162,6 +164,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       'change',
       playStyleChangeHandler,
     );
+    this.openOnPressElement.addEventListener('change', playStyleChangeHandler);
 
     // reset related listeners
     this.resetButton.addEventListener('click', () => this.rebuildMineField());
@@ -355,12 +358,23 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.cellMouseDownButtons |= event.buttons;
         this.cellMouseReleasedButtons = 0;
         if (event.buttons & 1 || event.buttons & 4) {
-          // left/middle-click - show cells as 'pressed'
-          cell.pressCellOrChord(
-            true,
-            this.singleClickChordElement.checked || !!(event.buttons & 6),
-            !!(event.buttons & 1),
-          );
+          if (this.openOnPressElement.checked) {
+            if (event.buttons & 1) {
+              this.processClick(
+                cell,
+                this.singleClickChordElement.checked || !!(event.buttons & 6),
+              );
+            } else {
+              this.processClick(cell, true, false);
+            }
+          } else {
+            // left/middle-click - show cells as 'pressed'
+            cell.pressCellOrChord(
+              true,
+              this.singleClickChordElement.checked || !!(event.buttons & 6),
+              !!(event.buttons & 1),
+            );
+          }
         } else if (event.buttons & 2) {
           // right-click - Either flag if unopened, or chord
           this.processFlag(cell);
@@ -373,15 +387,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.cellMouseDownButtons &= event.buttons;
         this.cellMouseReleasedButtons |= releasedButtons;
         cell.pressCellOrChord(false);
-        if (this.cellMouseReleasedButtons & 1) {
-          this.processClick(
-            cell,
-            this.singleClickChordElement.checked ||
-              !!(this.cellMouseReleasedButtons & 6),
-          );
-        } else if (this.cellMouseReleasedButtons & 4) {
-          // middle click. Chord-only
-          this.processClick(cell, true, false);
+        if (!this.openOnPressElement.checked) {
+          if (this.cellMouseReleasedButtons & 1) {
+            this.processClick(
+              cell,
+              this.singleClickChordElement.checked ||
+                !!(this.cellMouseReleasedButtons & 6),
+            );
+          } else if (this.cellMouseReleasedButtons & 4) {
+            // middle click. Chord-only
+            this.processClick(cell, true, false);
+          }
         }
         break;
       case 'mouseenter':
@@ -885,6 +901,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const allowUndo = this.allowUndoElement.checked;
     const singleClickChord = this.singleClickChordElement.checked;
     const allowFlagChord = this.allowFlagChordElement.checked;
+    const openOnPress = this.openOnPressElement.checked;
     return {
       colorPalette,
       width,
@@ -894,6 +911,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       allowUndo,
       singleClickChord,
       allowFlagChord,
+      openOnPress,
     };
   }
 
@@ -919,6 +937,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.singleClickChordElement.checked =
       configState?.singleClickChord ?? false;
     this.allowFlagChordElement.checked = configState?.allowFlagChord ?? false;
+    this.openOnPressElement.checked = configState?.openOnPress ?? false;
   }
 
   private saveState() {
@@ -1065,6 +1084,7 @@ interface ConfigState {
   allowUndo?: boolean;
   singleClickChord?: boolean;
   allowFlagChord?: boolean;
+  openOnPress?: boolean;
 }
 
 class DigitalDisplay {
@@ -1347,6 +1367,9 @@ function getDocumentElements(win: Window) {
   const allowFlagChordElement = window.document.getElementById(
     'allow_flag_chord',
   ) as HTMLInputElement;
+  const openOnPressElement = window.document.getElementById(
+    'open_on_press',
+  ) as HTMLInputElement;
   const boardBuilderLink = window.document.getElementById(
     'board_builder_link',
   ) as HTMLAnchorElement;
@@ -1384,6 +1407,7 @@ function getDocumentElements(win: Window) {
     [allowUndoElement],
     [singleClickChordElement],
     [allowFlagChordElement],
+    [openOnPressElement],
     [boardBuilderLink],
   ]);
 
@@ -1406,6 +1430,7 @@ function getDocumentElements(win: Window) {
     allowUndoElement,
     singleClickChordElement,
     allowFlagChordElement,
+    openOnPressElement,
     boardBuilderLink,
     mineFieldBoard,
     minefieldBoardWrapper,
