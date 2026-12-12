@@ -548,9 +548,10 @@ export class EasiestHint {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell.
+     * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell, or `undefined` when
+     * `Game.easiest_hint()` fell back to a probability-based guess.
      */
-    level(): DifficultyLevel;
+    level(): DifficultyLevel | undefined;
     /**
      * Coordinate of the deduced safe cell to open.
      */
@@ -638,9 +639,9 @@ export class Game {
      */
     dimensions(): Dimensions;
     /**
-     * Returns the easiest logical safe deduction (lowest [`DifficultyLevel`] bottleneck)
-     * to emulate real human deduction solving, or `undefined` if a guess is required.
-     * Prefer `Game.hint()` / `best_guess_fast()` when performance is important.
+     * Returns the easiest logical safe deduction (`level` set), or calculates probabilities and
+     * falls back to the safest non-mine guess (`level` is `undefined`).
+     * Prefer `hint()` when performance is important.
      */
     easiest_hint(): EasiestHint | undefined;
     /**
@@ -715,11 +716,6 @@ export class Game {
      * Prefer this over `hint_easiest()` / `easiest_hint()` when performance is important.
      */
     hint(): Point | undefined;
-    /**
-     * Returns the easiest logical safe cell if one exists (to emulate real human deduction
-     * solving), or falls back to `hint()`. Prefer `hint()` when performance is important.
-     */
-    hint_easiest(): Point | undefined;
     /**
      * Returns cumulative per-[`DifficultyLevel`](crate::DifficultyLevel) inference
      * accounting for the [`MineField`].
@@ -1810,7 +1806,6 @@ export interface InitOutput {
     readonly game_height: (a: number) => number;
     readonly game_hide_points: (a: number, b: number, c: number) => [number, number];
     readonly game_hint: (a: number) => number;
-    readonly game_hint_easiest: (a: number) => number;
     readonly game_inference_stats: (a: number) => number;
     readonly game_inferred_mine_cells: (a: number) => [number, number];
     readonly game_inferred_safe_cells: (a: number) => [number, number];

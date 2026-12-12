@@ -168,7 +168,6 @@ export const game_has_inferred_safe_cells: (a: number) => number;
 export const game_height: (a: number) => number;
 export const game_hide_points: (a: number, b: number, c: number) => [number, number];
 export const game_hint: (a: number) => number;
-export const game_hint_easiest: (a: number) => number;
 export const game_inference_stats: (a: number) => number;
 export const game_inferred_mine_cells: (a: number) => [number, number];
 export const game_inferred_safe_cells: (a: number) => [number, number];

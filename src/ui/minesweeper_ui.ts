@@ -1555,23 +1555,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private initTooltips() {
-    const show = (target: HTMLElement) => {
+    const show = (target: HTMLElement, clientX: number, clientY: number) => {
       const text = target.dataset['tooltip'];
       if (!text) return;
       clearTimeout(this.tooltipTimer);
       this.tooltipTimer = setTimeout(() => {
         this.tooltipElement.textContent = text;
         this.tooltipElement.hidden = false;
-        const targetRect = target.getBoundingClientRect();
         const tipRect = this.tooltipElement.getBoundingClientRect();
         const left = Math.min(
-          Math.max(8, targetRect.left),
+          Math.max(8, clientX),
           this.win.innerWidth - tipRect.width - 8,
         );
         const top =
-          targetRect.bottom + 6 + tipRect.height <= this.win.innerHeight - 8
-            ? targetRect.bottom + 6
-            : Math.max(8, targetRect.top - tipRect.height - 6);
+          clientY + 14 + tipRect.height <= this.win.innerHeight - 8
+            ? clientY + 14
+            : Math.max(8, clientY - tipRect.height - 10);
         this.tooltipElement.style.left = `${left}px`;
         this.tooltipElement.style.top = `${top}px`;
       }, 350);
@@ -1594,7 +1593,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         target.dataset['tooltip'] = target.getAttribute('title') ?? '';
         target.removeAttribute('title');
       }
-      show(target);
+      show(target, e.clientX, e.clientY);
     });
     this.win.document.addEventListener('mouseout', e => {
       const related = (e.relatedTarget as HTMLElement | null)?.closest?.(

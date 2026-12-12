@@ -1339,12 +1339,13 @@ export class EasiestHint {
         wasm.__wbg_easiesthint_free(ptr, 0);
     }
     /**
-     * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell.
-     * @returns {DifficultyLevel}
+     * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell, or `undefined` when
+     * `Game.easiest_hint()` fell back to a probability-based guess.
+     * @returns {DifficultyLevel | undefined}
      */
     level() {
         const ret = wasm.easiesthint_level(this.__wbg_ptr);
-        return ret;
+        return ret === 0 ? undefined : ret;
     }
     /**
      * Coordinate of the deduced safe cell to open.
@@ -1553,9 +1554,9 @@ export class Game {
         return Dimensions.__wrap(ret);
     }
     /**
-     * Returns the easiest logical safe deduction (lowest [`DifficultyLevel`] bottleneck)
-     * to emulate real human deduction solving, or `undefined` if a guess is required.
-     * Prefer `Game.hint()` / `best_guess_fast()` when performance is important.
+     * Returns the easiest logical safe deduction (`level` set), or calculates probabilities and
+     * falls back to the safest non-mine guess (`level` is `undefined`).
+     * Prefer `hint()` when performance is important.
      * @returns {EasiestHint | undefined}
      */
     easiest_hint() {
@@ -1764,15 +1765,6 @@ export class Game {
      */
     hint() {
         const ret = wasm.game_hint(this.__wbg_ptr);
-        return ret === 0 ? undefined : Point.__wrap(ret);
-    }
-    /**
-     * Returns the easiest logical safe cell if one exists (to emulate real human deduction
-     * solving), or falls back to `hint()`. Prefer `hint()` when performance is important.
-     * @returns {Point | undefined}
-     */
-    hint_easiest() {
-        const ret = wasm.game_hint_easiest(this.__wbg_ptr);
         return ret === 0 ? undefined : Point.__wrap(ret);
     }
     /**
