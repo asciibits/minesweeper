@@ -1,4 +1,4 @@
-import{f as Q,h as se,j as re,k as le,l as ae}from"./chunk-TSXDPSEX.js";import{a as M,b as g,c as L,d as w,g as ee,h as te,i as ne,j as ie}from"./chunk-NWJ675OA.js";import"./chunk-YVSA2ZOB.js";var C=class{worker;encodeListeners=new Set;decodeListeners=new Set;terminated=!1;constructor(){L("[BoardIdWorker] Starting Board ID worker"),this.worker=new Worker("./board_id_worker_entry.js",{type:"module",name:"BoardIdWorker"}),this.worker.onerror=e=>{w(`[BoardIdWorker.worker.onerror] Got error. Message: %o
+import{f as Q,h as se,j as re,k as le,l as ae}from"./chunk-SL45UIJE.js";import{a as M,b as g,c as L,d as w,g as ee,h as te,i as ne,j as ie}from"./chunk-NWJ675OA.js";import"./chunk-YVSA2ZOB.js";var C=class{worker;encodeListeners=new Set;decodeListeners=new Set;terminated=!1;constructor(){L("[BoardIdWorker] Starting Board ID worker"),this.worker=new Worker("./board_id_worker_entry.js",{type:"module",name:"BoardIdWorker"}),this.worker.onerror=e=>{w(`[BoardIdWorker.worker.onerror] Got error. Message: %o
 Error: %o
 filename: % o
 lineno: % o

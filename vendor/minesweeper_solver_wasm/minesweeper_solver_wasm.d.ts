@@ -606,6 +606,14 @@ export class Game {
      */
     best_guess_fast(): Point | undefined;
     /**
+     * Like `best_guess`, governed by `options`.
+     */
+    best_guess_with_options(options: SolveOptions): Point | undefined;
+    /**
+     * Like `best_guess`, bounding probability calculation to `timeout_ms` milliseconds.
+     */
+    best_guess_with_timeout(timeout_ms: number): Point | undefined;
+    /**
      * Returns the ground-truth [`CellValue`] (`Mine`, `Wall`, or `Opened(0..=8)`) at
      * `point` on the underlying [`Board`].
      *
@@ -654,6 +662,15 @@ export class Game {
      * Prefer `hint()` when performance is important.
      */
     easiest_hint(): EasiestHint | undefined;
+    /**
+     * Like `easiest_hint`, governed by `options`.
+     */
+    easiest_hint_with_options(options: SolveOptions): EasiestHint | undefined;
+    /**
+     * Like `easiest_hint`, bounding both logical search and probabilistic fallback to
+     * `timeout_ms` milliseconds.
+     */
+    easiest_hint_with_timeout(timeout_ms: number): EasiestHint | undefined;
     /**
      * Expands all currently inferred safe cells (flood-filling zeros) and returns `true` if any
      * were opened.
@@ -1319,6 +1336,14 @@ export class MineField {
      */
     best_guess_fast(): Point | undefined;
     /**
+     * Like `best_guess`, governed by `options`.
+     */
+    best_guess_with_options(options: SolveOptions): Point | undefined;
+    /**
+     * Like `best_guess`, bounding probability calculation to `timeout_ms` milliseconds.
+     */
+    best_guess_with_timeout(timeout_ms: number): Point | undefined;
+    /**
      * Computes marginal mine probabilities across all unresolved frontier and exterior
      * cells.
      */
@@ -1354,6 +1379,14 @@ export class MineField {
      * Prefer `Game.hint()` / `best_guess_fast()` when performance is important.
      */
     easiest_hint(): EasiestHint | undefined;
+    /**
+     * Like `easiest_hint`, governed by `options`.
+     */
+    easiest_hint_with_options(options: SolveOptions): EasiestHint | undefined;
+    /**
+     * Like `easiest_hint`, bounding search to `timeout_ms` milliseconds.
+     */
+    easiest_hint_with_timeout(timeout_ms: number): EasiestHint | undefined;
     /**
      * Returns all currently `Unknown` exterior cell coordinates.
      */
@@ -1791,6 +1824,8 @@ export interface InitOutput {
     readonly game_bbbv: (a: number) => number;
     readonly game_best_guess: (a: number) => number;
     readonly game_best_guess_fast: (a: number) => number;
+    readonly game_best_guess_with_options: (a: number, b: number) => number;
+    readonly game_best_guess_with_timeout: (a: number, b: number) => [number, number, number];
     readonly game_board_cell: (a: number, b: number) => [number, number, number];
     readonly game_board_to_spec: (a: number) => [number, number];
     readonly game_calculate_probabilities: (a: number) => number;
@@ -1801,6 +1836,8 @@ export interface InitOutput {
     readonly game_cells: (a: number) => [number, number];
     readonly game_dimensions: (a: number) => number;
     readonly game_easiest_hint: (a: number) => number;
+    readonly game_easiest_hint_with_options: (a: number, b: number) => number;
+    readonly game_easiest_hint_with_timeout: (a: number, b: number) => [number, number, number];
     readonly game_expand_inferred_safe: (a: number) => number;
     readonly game_expand_point: (a: number, b: number, c: number) => [number, number];
     readonly game_expand_points: (a: number, b: number, c: number) => [number, number];
@@ -1929,6 +1966,8 @@ export interface InitOutput {
     readonly inferredvalue_level: (a: number) => number;
     readonly minefield_best_guess: (a: number) => number;
     readonly minefield_best_guess_fast: (a: number) => number;
+    readonly minefield_best_guess_with_options: (a: number, b: number) => number;
+    readonly minefield_best_guess_with_timeout: (a: number, b: number) => [number, number, number];
     readonly minefield_calculate_probabilities: (a: number) => number;
     readonly minefield_calculate_probabilities_with_options: (a: number, b: number) => number;
     readonly minefield_calculate_probabilities_with_timeout: (a: number, b: number) => [number, number, number];
@@ -1937,6 +1976,8 @@ export interface InitOutput {
     readonly minefield_cells: (a: number) => [number, number];
     readonly minefield_dimensions: (a: number) => number;
     readonly minefield_easiest_hint: (a: number) => number;
+    readonly minefield_easiest_hint_with_options: (a: number, b: number) => number;
+    readonly minefield_easiest_hint_with_timeout: (a: number, b: number) => [number, number, number];
     readonly minefield_exterior_cells: (a: number) => [number, number];
     readonly minefield_exterior_probability: (a: number) => number;
     readonly minefield_from_cells: (a: number, b: number, c: number, d: number) => [number, number, number];

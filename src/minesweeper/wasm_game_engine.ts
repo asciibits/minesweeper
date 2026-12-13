@@ -220,7 +220,7 @@ export class WasmGameEngine implements GameEngine {
     if (!this.wasmGame || this.exploded || this.complete) {
       return undefined;
     }
-    const hint = this.wasmGame.easiest_hint();
+    const hint = this.wasmGame.easiest_hint_with_timeout(150);
     if (!hint) {
       return undefined;
     }
@@ -237,7 +237,7 @@ export class WasmGameEngine implements GameEngine {
     if (!this.wasmGame || this.exploded || this.complete) {
       return undefined;
     }
-    const hint = this.wasmGame.easiest_hint();
+    const hint = this.wasmGame.easiest_hint_with_timeout(150);
     if (!hint) {
       return undefined;
     }
@@ -256,7 +256,7 @@ export class WasmGameEngine implements GameEngine {
     if (!this.wasmGame || this.exploded || this.complete) {
       return {safe: [], mines: []};
     }
-    this.wasmGame.solve();
+    this.wasmGame.solve_with_timeout(150);
     const safePts = this.wasmGame.inferred_safe_cells();
     const minePts = this.wasmGame.inferred_mine_cells();
     const safe = safePts.map(pt => {
@@ -282,7 +282,7 @@ export class WasmGameEngine implements GameEngine {
     if (!this.wasmGame || this.exploded || this.complete) {
       return probs;
     }
-    this.wasmGame.calculate_probabilities_with_timeout(250);
+    this.wasmGame.calculate_probabilities_with_timeout(150);
     for (let y = 0, idx = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++, idx++) {
         if (this.opened[idx]) {

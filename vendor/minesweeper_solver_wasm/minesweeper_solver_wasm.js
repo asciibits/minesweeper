@@ -1462,6 +1462,28 @@ export class Game {
         return ret === 0 ? undefined : Point.__wrap(ret);
     }
     /**
+     * Like `best_guess`, governed by `options`.
+     * @param {SolveOptions} options
+     * @returns {Point | undefined}
+     */
+    best_guess_with_options(options) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.game_best_guess_with_options(this.__wbg_ptr, options.__wbg_ptr);
+        return ret === 0 ? undefined : Point.__wrap(ret);
+    }
+    /**
+     * Like `best_guess`, bounding probability calculation to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @returns {Point | undefined}
+     */
+    best_guess_with_timeout(timeout_ms) {
+        const ret = wasm.game_best_guess_with_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : Point.__wrap(ret[0]);
+    }
+    /**
      * Returns the ground-truth [`CellValue`] (`Mine`, `Wall`, or `Opened(0..=8)`) at
      * `point` on the underlying [`Board`].
      *
@@ -1580,6 +1602,29 @@ export class Game {
     easiest_hint() {
         const ret = wasm.game_easiest_hint(this.__wbg_ptr);
         return ret === 0 ? undefined : EasiestHint.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint`, governed by `options`.
+     * @param {SolveOptions} options
+     * @returns {EasiestHint | undefined}
+     */
+    easiest_hint_with_options(options) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.game_easiest_hint_with_options(this.__wbg_ptr, options.__wbg_ptr);
+        return ret === 0 ? undefined : EasiestHint.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint`, bounding both logical search and probabilistic fallback to
+     * `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @returns {EasiestHint | undefined}
+     */
+    easiest_hint_with_timeout(timeout_ms) {
+        const ret = wasm.game_easiest_hint_with_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : EasiestHint.__wrap(ret[0]);
     }
     /**
      * Expands all currently inferred safe cells (flood-filling zeros) and returns `true` if any
@@ -3115,6 +3160,28 @@ export class MineField {
         return ret === 0 ? undefined : Point.__wrap(ret);
     }
     /**
+     * Like `best_guess`, governed by `options`.
+     * @param {SolveOptions} options
+     * @returns {Point | undefined}
+     */
+    best_guess_with_options(options) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.minefield_best_guess_with_options(this.__wbg_ptr, options.__wbg_ptr);
+        return ret === 0 ? undefined : Point.__wrap(ret);
+    }
+    /**
+     * Like `best_guess`, bounding probability calculation to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @returns {Point | undefined}
+     */
+    best_guess_with_timeout(timeout_ms) {
+        const ret = wasm.minefield_best_guess_with_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : Point.__wrap(ret[0]);
+    }
+    /**
      * Computes marginal mine probabilities across all unresolved frontier and exterior
      * cells.
      * @returns {boolean}
@@ -3199,6 +3266,28 @@ export class MineField {
     easiest_hint() {
         const ret = wasm.minefield_easiest_hint(this.__wbg_ptr);
         return ret === 0 ? undefined : EasiestHint.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint`, governed by `options`.
+     * @param {SolveOptions} options
+     * @returns {EasiestHint | undefined}
+     */
+    easiest_hint_with_options(options) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.minefield_easiest_hint_with_options(this.__wbg_ptr, options.__wbg_ptr);
+        return ret === 0 ? undefined : EasiestHint.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint`, bounding search to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @returns {EasiestHint | undefined}
+     */
+    easiest_hint_with_timeout(timeout_ms) {
+        const ret = wasm.minefield_easiest_hint_with_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : EasiestHint.__wrap(ret[0]);
     }
     /**
      * Returns all currently `Unknown` exterior cell coordinates.
