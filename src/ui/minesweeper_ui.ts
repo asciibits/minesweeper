@@ -27,6 +27,9 @@ import {
   KnownBoardState,
   encodeElapsedTime,
   decodeBoardState,
+  decodeView,
+  encodeView,
+  ViewCell,
 } from '../minesweeper/minesweeper_storage.js';
 
 /** Initialize the UI */
@@ -36,10 +39,13 @@ export async function initUi(win: Window) {
 
   const url = new URL(win.location.href);
   const boardId = url.searchParams.get('board_id');
+  const view = url.searchParams.get('view');
   if (boardId) {
     const viewState = url.searchParams.get('view_state') ?? undefined;
     const elapsedTime = url.searchParams.get('elapsed_time') ?? undefined;
     ui = new MinesweeperUi(win, boardId, viewState, elapsedTime);
+  } else if (view) {
+    ui = new MinesweeperUi(win, undefined, undefined, undefined, view);
   } else {
     ui = new MinesweeperUi(win);
   }
@@ -132,6 +138,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     boardId?: string,
     viewState?: string,
     elapsedTime?: string,
+    view?: string,
   ) {
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
@@ -423,17 +430,47 @@ class MinesweeperUi implements EncodeBoardIdListener {
     elements.shareButton.addEventListener('click', toggleShare);
     const wireCopyButton = (
       button: HTMLButtonElement,
-      includeViewState: boolean,
+      mode: 'board' | 'state' | 'view',
     ) => {
       const defaultLabel = button.textContent ?? '';
       let resetTimer: ReturnType<typeof setTimeout> | undefined;
       button.addEventListener('click', () => {
         const url = new URL(this.win.location.href);
-        if (!includeViewState) {
+        if (mode === 'board') {
           url.searchParams.delete('view_state');
           url.searchParams.delete('elapsed_time');
-        } else if (!this.game.isComplete() && !this.game.isExploded()) {
+        } else if (mode === 'state') {
+          if (!this.game.isComplete() && !this.game.isExploded()) {
+            url.searchParams.delete('elapsed_time');
+          }
+        } else {
+          url.searchParams.delete('board_id');
+          url.searchParams.delete('view_state');
           url.searchParams.delete('elapsed_time');
+          const boardState = this.game.getBoardState();
+          const mineCount = boardState.cellData.filter(c => c.isMine).length;
+          const cells: ViewCell[] = [];
+          for (let y = 0; y < boardState.height; y++) {
+            for (let x = 0; x < boardState.width; x++) {
+              const cell = this.game.getCellState({x, y});
+              if (cell.isOpened) {
+                cells.push({kind: 'opened', adjacentMines: cell.value});
+              } else if (cell.isFlagged) {
+                cells.push({kind: 'flag'});
+              } else {
+                cells.push({kind: 'unknown'});
+              }
+            }
+          }
+          url.searchParams.set(
+            'view',
+            encodeView({
+              width: boardState.width,
+              height: boardState.height,
+              mineCount,
+              cells,
+            }),
+          );
         }
         void this.win.navigator.clipboard?.writeText(url.href);
         button.textContent = 'Copied!';
@@ -443,8 +480,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }, 1500);
       });
     };
-    wireCopyButton(elements.shareBoardCopy, false);
-    wireCopyButton(elements.shareStateCopy, true);
+    wireCopyButton(elements.shareBoardCopy, 'board');
+    wireCopyButton(elements.shareStateCopy, 'state');
+    wireCopyButton(elements.shareViewCopy, 'view');
     elements.pauseButton.addEventListener('click', () => this.togglePause());
     const handleOverlayPointerEvent = (e: Event) => {
       const isPaused = this.isPaused();
@@ -593,7 +631,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
     elements.settingsMenu.ensureState();
 
     // perform the initial game build
-    this.rebuildMineField(boardId, viewState, elapsedTime);
+    if (boardId) {
+      this.rebuildMineField(boardId, viewState, elapsedTime);
+    } else if (view) {
+      try {
+        this.game.applyViewBoardState(decodeView(view));
+        this.requestBoardEncode();
+      } catch (e) {
+        console.error('Failed to load view from URL:', e);
+        this.rebuildMineField();
+      }
+    } else {
+      this.rebuildMineField();
+    }
   }
 
   private handleBoardEvent(e: BoardEvent) {
@@ -2439,6 +2489,9 @@ function getDocumentElements(win: Window) {
   const shareStateCopy = window.document.getElementById(
     'share_state_copy',
   ) as HTMLButtonElement;
+  const shareViewCopy = window.document.getElementById(
+    'share_view_copy',
+  ) as HTMLButtonElement;
 
   const mineFieldBoard = win.document.getElementById(
     'minefield',
@@ -2597,6 +2650,7 @@ function getDocumentElements(win: Window) {
     shareMenu,
     shareBoardCopy,
     shareStateCopy,
+    shareViewCopy,
     mineFieldBoard,
     minefieldBoardWrapper,
     resetButton,

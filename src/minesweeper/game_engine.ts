@@ -1,4 +1,4 @@
-import {KnownBoardState} from './minesweeper_storage.js';
+import {KnownBoardState, ViewBoardState} from './minesweeper_storage.js';
 
 /** The value displayed in a cell. */
 export enum CellVisibleState {
@@ -175,6 +175,10 @@ export interface GameEngine {
   getBoardState(): KnownBoardState;
   applyBoardState(
     state: KnownBoardState,
+    attributes?: Record<string, unknown>,
+  ): void;
+  applyViewBoardState(
+    viewState: ViewBoardState,
     attributes?: Record<string, unknown>,
   ): void;
 

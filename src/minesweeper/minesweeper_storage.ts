@@ -94,6 +94,24 @@ export function encodeViewState(
   return encodeBase64(encodeValueToBitSet(openState, coder).toReader());
 }
 
+export type ViewCell =
+  {kind: 'unknown'} | {kind: 'flag'} | {kind: 'opened'; adjacentMines: number};
+
+export interface ViewBoardState {
+  width: number;
+  height: number;
+  mineCount: number;
+  cells: ViewCell[];
+}
+
+export function encodeView(viewState: ViewBoardState): string {
+  return encodeBase64(encodeValueToBitSet(viewState, VIEW_CODER).toReader());
+}
+
+export function decodeView(view: string): ViewBoardState {
+  return decodeValue(decodeBase64(view).bitset.toReader(), VIEW_CODER);
+}
+
 export function encodeElapsedTime(elapsedTime?: number): string | undefined {
   if (!elapsedTime) return undefined;
   return encodeBase64(
@@ -564,6 +582,68 @@ class MineBoardCoder implements ArithmeticValueCoder<KnownBoardState> {
 }
 
 const MINE_BOARD_CODER = new MineBoardCoder();
+
+class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
+  private static readonly cellCoder = new BitExtendedCoder(4);
+
+  constructor(private readonly cellCount: number) {}
+
+  encodeValue(cells: ViewCell[], encoder: ArithmeticEncoder): void {
+    for (let i = 0; i < this.cellCount; i++) {
+      const cell = cells[i] ?? {kind: 'unknown'};
+      let code: number;
+      if (cell.kind === 'opened') {
+        code = cell.adjacentMines;
+      } else if (cell.kind === 'unknown') {
+        code = 9;
+      } else {
+        code = 10;
+      }
+      VisibleCellsCoder.cellCoder.encodeValue(code, encoder);
+    }
+  }
+
+  decodeValue(decoder: ArithmeticDecoder): ViewCell[] {
+    const cells: ViewCell[] = [];
+    for (let i = 0; i < this.cellCount; i++) {
+      const code = VisibleCellsCoder.cellCoder.decodeValue(decoder);
+      if (code <= 8) {
+        cells.push({kind: 'opened', adjacentMines: code});
+      } else if (code === 9) {
+        cells.push({kind: 'unknown'});
+      } else {
+        cells.push({kind: 'flag'});
+      }
+    }
+    return cells;
+  }
+}
+
+class ViewCoder implements ArithmeticValueCoder<ViewBoardState> {
+  private readonly dimensionCoder = new DimensionCoder();
+
+  encodeValue(value: ViewBoardState, encoder: ArithmeticEncoder): void {
+    this.dimensionCoder.encodeValue(
+      {width: value.width, height: value.height},
+      encoder,
+    );
+    const mineCountCoder = new MineCountCoder(value.width, value.height);
+    mineCountCoder.encodeValue(value.mineCount, encoder);
+    const cellsCoder = new VisibleCellsCoder(value.width * value.height);
+    cellsCoder.encodeValue(value.cells, encoder);
+  }
+
+  decodeValue(decoder: ArithmeticDecoder): ViewBoardState {
+    const {width, height} = this.dimensionCoder.decodeValue(decoder);
+    const mineCountCoder = new MineCountCoder(width, height);
+    const mineCount = mineCountCoder.decodeValue(decoder);
+    const cellsCoder = new VisibleCellsCoder(width * height);
+    const cells = cellsCoder.decodeValue(decoder);
+    return {width, height, mineCount, cells};
+  }
+}
+
+const VIEW_CODER = new ViewCoder();
 
 interface Dimension {
   width: number;

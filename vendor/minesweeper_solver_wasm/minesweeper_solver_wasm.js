@@ -1805,6 +1805,52 @@ export class Game {
         return Game.__wrap(ret[0]);
     }
     /**
+     * Creates a [`Game`] from an existing [`MineField`] by sampling a consistent backing [`Board`]
+     * and preserving all currently opened/known cells.
+     * @param {MineField} field
+     * @param {Function} fill_random
+     * @returns {Game}
+     */
+    static from_mine_field(field, fill_random) {
+        _assertClass(field, MineField);
+        const ret = wasm.game_from_mine_field(field.__wbg_ptr, fill_random);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Game.__wrap(ret[0]);
+    }
+    /**
+     * Like `from_mine_field`, governed by `options`.
+     * @param {MineField} field
+     * @param {SolveOptions} options
+     * @param {Function} fill_random
+     * @returns {Game}
+     */
+    static from_mine_field_with_options(field, options, fill_random) {
+        _assertClass(field, MineField);
+        _assertClass(options, SolveOptions);
+        const ret = wasm.game_from_mine_field_with_options(field.__wbg_ptr, options.__wbg_ptr, fill_random);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Game.__wrap(ret[0]);
+    }
+    /**
+     * Like `from_mine_field`, bounding board sampling to `timeout_ms` milliseconds.
+     * @param {MineField} field
+     * @param {number} timeout_ms
+     * @param {Function} fill_random
+     * @returns {Game}
+     */
+    static from_mine_field_with_timeout(field, timeout_ms, fill_random) {
+        _assertClass(field, MineField);
+        const ret = wasm.game_from_mine_field_with_timeout(field.__wbg_ptr, timeout_ms, fill_random);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Game.__wrap(ret[0]);
+    }
+    /**
      * Creates a [`Game`] of `dimensions` with mines placed at `mines`.
      * @param {Dimensions} dimensions
      * @param {Point[]} mines

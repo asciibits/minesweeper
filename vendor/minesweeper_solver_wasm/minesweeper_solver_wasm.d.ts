@@ -732,6 +732,19 @@ export class Game {
      */
     static from_board_with_exposed(board: Board, exposed: Point[]): Game;
     /**
+     * Creates a [`Game`] from an existing [`MineField`] by sampling a consistent backing [`Board`]
+     * and preserving all currently opened/known cells.
+     */
+    static from_mine_field(field: MineField, fill_random: Function): Game;
+    /**
+     * Like `from_mine_field`, governed by `options`.
+     */
+    static from_mine_field_with_options(field: MineField, options: SolveOptions, fill_random: Function): Game;
+    /**
+     * Like `from_mine_field`, bounding board sampling to `timeout_ms` milliseconds.
+     */
+    static from_mine_field_with_timeout(field: MineField, timeout_ms: number, fill_random: Function): Game;
+    /**
      * Creates a [`Game`] of `dimensions` with mines placed at `mines`.
      */
     static from_points(dimensions: Dimensions, mines: Point[]): Game;
@@ -1891,6 +1904,9 @@ export interface InitOutput {
     readonly game_exterior_probability: (a: number) => number;
     readonly game_from_board: (a: number) => number;
     readonly game_from_board_with_exposed: (a: number, b: number, c: number) => [number, number, number];
+    readonly game_from_mine_field: (a: number, b: any) => [number, number, number];
+    readonly game_from_mine_field_with_options: (a: number, b: number, c: any) => [number, number, number];
+    readonly game_from_mine_field_with_timeout: (a: number, b: number, c: any) => [number, number, number];
     readonly game_from_points: (a: number, b: number, c: number) => [number, number, number];
     readonly game_from_points_with_walls: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly game_frontier_cells: (a: number) => [number, number];

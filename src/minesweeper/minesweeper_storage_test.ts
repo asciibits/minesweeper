@@ -5,8 +5,11 @@ import {testRandom} from '../util/random.js';
 import {
   KnownBoardState,
   KnownCell,
+  ViewBoardState,
   encodeBoardState,
+  encodeView,
   decodeBoardState,
+  decodeView,
   OpenState,
   EncodedBoardState,
 } from './minesweeper_storage.js';
@@ -215,5 +218,31 @@ describe('Minesweeper Storage', () => {
     //     throw e;
     //   }
     // });
+  });
+
+  it('round-trips ViewBoardState via encodeView and decodeView', () => {
+    const viewState: ViewBoardState = {
+      width: 9,
+      height: 9,
+      mineCount: 10,
+      cells: Array.from({length: 81}, (_, i) => {
+        if (i === 0) return {kind: 'opened', adjacentMines: 1};
+        if (i === 1) return {kind: 'flag'};
+        if (i === 10) return {kind: 'opened', adjacentMines: 0};
+        return {kind: 'unknown'};
+      }),
+    };
+    const encoded = encodeView(viewState);
+    expect(decodeView(encoded)).toEqual(viewState);
+
+    const customView: ViewBoardState = {
+      width: 5,
+      height: 4,
+      mineCount: 4,
+      cells: Array.from({length: 20}, (_, i) =>
+        i % 3 === 0 ? {kind: 'opened', adjacentMines: 2} : {kind: 'unknown'},
+      ),
+    };
+    expect(decodeView(encodeView(customView))).toEqual(customView);
   });
 });

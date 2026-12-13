@@ -33,7 +33,7 @@ Play online: <https://asciibits.github.io/minesweeper/>
   - Configurable **Back-button undo**, **Single-click chord**, **Right-click chord**, and **Open on press**.
   - Full keyboard navigation (arrow keys + `Space`/`Enter` to open/chord, `F` to flag, `P` to pause, `?`/`F1` for Help).
   - **Color Palette:** System, Light, and Dark themes.
-  - **Board Builder:** Shareable URL state and a companion Board Builder page.
+  - **Shareable URLs:** Share games from the start, current state, or visible state via URL.
 
 ## Development
 

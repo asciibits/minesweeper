@@ -1,9 +1,11 @@
 import {
   BoardConfig,
   BoardHunter,
+  Cell,
   DifficultyLevel,
   Dimensions,
   HuntCriteria,
+  MineField,
   Point,
   Game as WasmGame,
 } from 'minesweeper_solver_wasm';
@@ -28,7 +30,11 @@ import {
   SolverInferences,
 } from './game_engine.js';
 import {HuntRequest, HuntResult} from './hunt_worker.js';
-import {KnownBoardState, OpenState} from './minesweeper_storage.js';
+import {
+  KnownBoardState,
+  OpenState,
+  ViewBoardState,
+} from './minesweeper_storage.js';
 import {fillRandomBytes} from '../util/random.js';
 
 const CLOCK_INTERVAL_MS = 200;
@@ -653,6 +659,62 @@ export class WasmGameEngine implements GameEngine {
     if (needsReset && state.elapsedTime) {
       this.accumulatedElapsedMs = state.elapsedTime;
     }
+    if (this.complete || this.exploded) {
+      this.stopClock();
+      this.emitBoardEvent(BoardEventType.TIME_ELAPSED, attributes);
+    }
+  }
+
+  applyViewBoardState(
+    viewState: ViewBoardState,
+    attributes?: Record<string, unknown>,
+  ): void {
+    this.freeWasmGame();
+    const field = new MineField(
+      new Dimensions(viewState.width, viewState.height),
+      viewState.mineCount,
+    );
+    const cells: Cell[] = [];
+    for (let y = 0; y < viewState.height; y++) {
+      for (let x = 0; x < viewState.width; x++) {
+        const cell = viewState.cells[y * viewState.width + x];
+        if (cell?.kind === 'opened') {
+          cells.push(Cell.opened(new Point(x, y), cell.adjacentMines));
+        }
+      }
+    }
+    try {
+      if (cells.length > 0) {
+        field.set_cells(cells);
+      }
+      this.wasmGame = WasmGame.from_mine_field_with_timeout(
+        field,
+        3000,
+        fillRandomBytes,
+      );
+    } finally {
+      field.free();
+    }
+
+    this.initEmptyState(
+      viewState.width,
+      viewState.height,
+      viewState.mineCount,
+      this.initialClick,
+    );
+    this.emitBoardEvent(BoardEventType.RESET, attributes);
+
+    for (let y = 0; y < viewState.height; y++) {
+      for (let x = 0; x < viewState.width; x++) {
+        const idx = y * viewState.width + x;
+        const cell = viewState.cells[idx];
+        if (cell?.kind === 'flag') {
+          this.setCellFlagged({x, y}, true, attributes);
+        }
+      }
+    }
+
+    this.syncFromWasm(attributes);
     if (this.complete || this.exploded) {
       this.stopClock();
       this.emitBoardEvent(BoardEventType.TIME_ELAPSED, attributes);

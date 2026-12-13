@@ -192,4 +192,25 @@ describe('WasmGameEngine', () => {
     hellMine.openCell({x: 0, y: 0});
     expect(hellMine.isExploded()).toBeTrue();
   });
+
+  it('initializes from ViewBoardState via Game.from_mine_field', () => {
+    const engine = new WasmGameEngine();
+    engine.applyViewBoardState({
+      width: 4,
+      height: 1,
+      mineCount: 1,
+      cells: [
+        {kind: 'unknown'},
+        {kind: 'opened', adjacentMines: 1},
+        {kind: 'flag'},
+        {kind: 'opened', adjacentMines: 0},
+      ],
+    });
+    expect(engine.getMinesRemaining()).toBe(0);
+    expect(engine.getCellState({x: 1, y: 0}).isOpened).toBeTrue();
+    expect(engine.getCellState({x: 1, y: 0}).value).toBe(1);
+    expect(engine.getCellState({x: 2, y: 0}).isFlagged).toBeTrue();
+    expect(engine.getCellState({x: 3, y: 0}).isOpened).toBeTrue();
+    expect(engine.getCellState({x: 3, y: 0}).value).toBe(0);
+  });
 });
