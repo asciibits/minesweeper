@@ -46,6 +46,32 @@
           </ul>
         </section>
 
+        <section id="strategy">
+          <h2>Strategy</h2>
+          <p>
+            For in-depth guides to Minesweeper patterns and solving techniques,
+            see:
+          </p>
+          <ul>
+            <li>
+              <a
+                href="https://minesweeper.online/help/patterns"
+                target="_blank"
+                rel="noopener noreferrer"
+                >Minesweeper.online &mdash; Patterns</a
+              >
+            </li>
+            <li>
+              <a
+                href="https://minesweepergame.com/strategy.php"
+                target="_blank"
+                rel="noopener noreferrer"
+                >MinesweeperGame.com &mdash; Strategy</a
+              >
+            </li>
+          </ul>
+        </section>
+
         <section id="solving-strategies">
           <h2>Solve Levels</h2>
           <p>
@@ -60,15 +86,28 @@
               number's remaining unflagged mines equal its unopened neighbors,
               all of those neighbors are mines; if its remaining mines equal
               <code>0</code>, all unopened neighbors are safe.
-              <div class="board border_out mini_board_frame">
-                <div
-                  class="minefield border_in mini_board"
-                  style="--board-width: 4"
-                >
-                  <span class="cell open n1">1</span>
-                  <span class="cell closed hint_mine"></span>
-                  <span class="cell open n1">1</span>
-                  <span class="cell closed hint_safe"></span>
+              <div class="mini_boards_row">
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 2"
+                  >
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                  </div>
+                </div>
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 4"
+                  >
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed hint_safe"></span>
+                  </div>
                 </div>
               </div>
             </li>
@@ -104,6 +143,21 @@
                     <span class="cell open n1">1</span>
                   </div>
                 </div>
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 4"
+                  >
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell open n1">1</span>
+                  </div>
+                </div>
               </div>
             </li>
             <li>
@@ -128,19 +182,76 @@
               <strong>Triple Linear:</strong> Three-clue additive subset
               deductions, where combining three clues linearly isolates mines or
               safe cells that no pair alone can prove.
-              <div class="board border_out mini_board_frame">
-                <div
-                  class="minefield border_in mini_board"
-                  style="--board-width: 4"
-                >
-                  <span class="cell closed hint_safe"></span>
-                  <span class="cell closed"></span>
-                  <span class="cell open n2">2</span>
-                  <span class="cell closed"></span>
-                  <span class="cell open n1">1</span>
-                  <span class="cell closed"></span>
-                  <span class="cell closed"></span>
-                  <span class="cell open n1">1</span>
+              <div class="mini_boards_row">
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 5"
+                  >
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n3">3</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                  </div>
+                </div>
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 4"
+                  >
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                  </div>
+                </div>
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 4"
+                  >
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n1">1</span>
+                  </div>
                 </div>
               </div>
             </li>
@@ -211,23 +322,57 @@
             <li>
               <strong>Complex:</strong> Deep multi-clue (4+ clues) deductions
               that go beyond 3-clue patterns and 1-step bifurcation.
-              <div class="board border_out mini_board_frame">
-                <div
-                  class="minefield border_in mini_board"
-                  style="--board-width: 3"
-                >
-                  <span class="cell closed"></span>
-                  <span class="cell open n2">2</span>
-                  <span class="cell closed"></span>
-                  <span class="cell closed"></span>
-                  <span class="cell open n3">3</span>
-                  <span class="cell closed"></span>
-                  <span class="cell closed hint_safe"></span>
-                  <span class="cell closed hint_mine"></span>
-                  <span class="cell closed hint_safe"></span>
-                  <span class="cell open n1">1</span>
-                  <span class="cell closed hint_safe"></span>
-                  <span class="cell open n1">1</span>
+              <div class="mini_boards_row">
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 3"
+                  >
+                    <span class="cell closed"></span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n3">3</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell open n1">1</span>
+                  </div>
+                </div>
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 5"
+                  >
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                  </div>
                 </div>
               </div>
             </li>
@@ -294,7 +439,8 @@
               (<em>Pair</em>, <em>Endgame Mine Count</em>,
               <em>Triple Linear</em>, <em>Triple Coupled</em>,
               <em>Bifurcation</em>, <em>Mine Count</em>, <em>Complex</em>) to
-              <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em>.
+              <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em> (see
+              <a href="#solving-strategies">Solve Levels</a> above).
             </li>
             <li>
               <strong>Est. search &amp; Reset:</strong> Shows the estimated
@@ -361,9 +507,25 @@
             </li>
             <li>
               <strong>Hint emoji:</strong> Updates the reset face during play
-              based on the easiest available move: grinning (Basic/Pair logic),
-              thinking (harder logic), raised eyebrow (&le;30% mine guess), or
-              angry (&gt;30% mine guess).
+              based on the easiest available move:
+              <ul>
+                <li>
+                  🙂 <strong>Smiling:</strong> Basic or Pair logic available.
+                </li>
+                <li>
+                  🤔 <strong>Thinking:</strong> Higher-level logic required
+                  (Endgame Mine Count, Triple, Bifurcation, Mine Count, or
+                  Complex).
+                </li>
+                <li>
+                  🤨 <strong>Raised eyebrow:</strong> Guessing required (best
+                  guess &le;30% mine probability).
+                </li>
+                <li>
+                  😡 <strong>Angry:</strong> Guessing required (best guess
+                  &gt;30% mine probability).
+                </li>
+              </ul>
             </li>
           </ul>
 
