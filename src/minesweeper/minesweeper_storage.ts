@@ -584,35 +584,163 @@ class MineBoardCoder implements ArithmeticValueCoder<KnownBoardState> {
 const MINE_BOARD_CODER = new MineBoardCoder();
 
 class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
-  private static readonly cellCoder = new BitExtendedCoder(4);
+  constructor(
+    private readonly width: number,
+    private readonly height: number,
+  ) {}
 
-  constructor(private readonly cellCount: number) {}
+  private hasOpenedZeroNeighbor(
+    cells: ViewCell[],
+    x: number,
+    y: number,
+  ): boolean {
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= this.height) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= this.width) continue;
+        if (ny > y || (ny === y && nx >= x)) continue;
+        const neighbor = cells[ny * this.width + nx];
+        if (neighbor?.kind === 'opened' && neighbor.adjacentMines === 0) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private encodeOpenedValue(
+    adjacentMines: number,
+    encoder: ArithmeticEncoder,
+    pZero: number,
+  ): void {
+    if (adjacentMines === 0) {
+      encoder.encodeBit(pZero, 1);
+      return;
+    }
+    encoder.encodeBit(pZero, 0);
+    if (adjacentMines === 1) {
+      encoder.encodeBit(0.4, 1);
+      return;
+    }
+    encoder.encodeBit(0.4, 0);
+    if (adjacentMines === 2) {
+      encoder.encodeBit(0.4, 1);
+      return;
+    }
+    encoder.encodeBit(0.4, 0);
+    if (adjacentMines === 3) {
+      encoder.encodeBit(0.4, 1);
+      return;
+    }
+    encoder.encodeBit(0.4, 0);
+    const v = adjacentMines - 4; // 0..4
+    encoder.encodeBit(0.5, ((v >> 2) & 1) as Bit);
+    encoder.encodeBit(0.5, ((v >> 1) & 1) as Bit);
+    encoder.encodeBit(0.5, (v & 1) as Bit);
+  }
+
+  private decodeOpenedValue(decoder: ArithmeticDecoder, pZero: number): number {
+    if (decoder.decodeBit(pZero)) return 0;
+    if (decoder.decodeBit(0.4)) return 1;
+    if (decoder.decodeBit(0.4)) return 2;
+    if (decoder.decodeBit(0.4)) return 3;
+    const v =
+      (decoder.decodeBit(0.5) << 2) |
+      (decoder.decodeBit(0.5) << 1) |
+      decoder.decodeBit(0.5);
+    return v + 4;
+  }
 
   encodeValue(cells: ViewCell[], encoder: ArithmeticEncoder): void {
-    for (let i = 0; i < this.cellCount; i++) {
-      const cell = cells[i] ?? {kind: 'unknown'};
-      let code: number;
-      if (cell.kind === 'opened') {
-        code = cell.adjacentMines;
-      } else if (cell.kind === 'unknown') {
-        code = 9;
-      } else {
-        code = 10;
+    let unknownCount = 1;
+    let nonUnknownCount = 1;
+    let flagCount = 1;
+    let openedCount = 1;
+    let zeroCount = 1;
+    let nonZeroCount = 1;
+
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        const i = y * this.width + x;
+        const cell = cells[i] ?? {kind: 'unknown'};
+        const forcedOpened = this.hasOpenedZeroNeighbor(cells, x, y);
+
+        if (!forcedOpened) {
+          const pNotUnknown =
+            nonUnknownCount / (unknownCount + nonUnknownCount);
+          if (cell.kind === 'unknown') {
+            encoder.encodeBit(pNotUnknown, 1);
+            unknownCount++;
+            continue;
+          }
+          encoder.encodeBit(pNotUnknown, 0);
+          nonUnknownCount++;
+
+          const pNotFlag = openedCount / (flagCount + openedCount);
+          if (cell.kind === 'flag') {
+            encoder.encodeBit(pNotFlag, 1);
+            flagCount++;
+            continue;
+          }
+          encoder.encodeBit(pNotFlag, 0);
+          openedCount++;
+        }
+
+        const adjacentMines = cell.kind === 'opened' ? cell.adjacentMines : 0;
+        const pNotZero = nonZeroCount / (zeroCount + nonZeroCount);
+        this.encodeOpenedValue(adjacentMines, encoder, pNotZero);
+        if (adjacentMines === 0) {
+          zeroCount++;
+        } else {
+          nonZeroCount++;
+        }
       }
-      VisibleCellsCoder.cellCoder.encodeValue(code, encoder);
     }
   }
 
   decodeValue(decoder: ArithmeticDecoder): ViewCell[] {
+    let unknownCount = 1;
+    let nonUnknownCount = 1;
+    let flagCount = 1;
+    let openedCount = 1;
+    let zeroCount = 1;
+    let nonZeroCount = 1;
+
     const cells: ViewCell[] = [];
-    for (let i = 0; i < this.cellCount; i++) {
-      const code = VisibleCellsCoder.cellCoder.decodeValue(decoder);
-      if (code <= 8) {
-        cells.push({kind: 'opened', adjacentMines: code});
-      } else if (code === 9) {
-        cells.push({kind: 'unknown'});
-      } else {
-        cells.push({kind: 'flag'});
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        const forcedOpened = this.hasOpenedZeroNeighbor(cells, x, y);
+
+        if (!forcedOpened) {
+          const pNotUnknown =
+            nonUnknownCount / (unknownCount + nonUnknownCount);
+          if (decoder.decodeBit(pNotUnknown)) {
+            unknownCount++;
+            cells.push({kind: 'unknown'});
+            continue;
+          }
+          nonUnknownCount++;
+
+          const pNotFlag = openedCount / (flagCount + openedCount);
+          if (decoder.decodeBit(pNotFlag)) {
+            flagCount++;
+            cells.push({kind: 'flag'});
+            continue;
+          }
+          openedCount++;
+        }
+
+        const pNotZero = nonZeroCount / (zeroCount + nonZeroCount);
+        const adjacentMines = this.decodeOpenedValue(decoder, pNotZero);
+        if (adjacentMines === 0) {
+          zeroCount++;
+        } else {
+          nonZeroCount++;
+        }
+        cells.push({kind: 'opened', adjacentMines});
       }
     }
     return cells;
@@ -629,7 +757,7 @@ class ViewCoder implements ArithmeticValueCoder<ViewBoardState> {
     );
     const mineCountCoder = new MineCountCoder(value.width, value.height);
     mineCountCoder.encodeValue(value.mineCount, encoder);
-    const cellsCoder = new VisibleCellsCoder(value.width * value.height);
+    const cellsCoder = new VisibleCellsCoder(value.width, value.height);
     cellsCoder.encodeValue(value.cells, encoder);
   }
 
@@ -637,7 +765,7 @@ class ViewCoder implements ArithmeticValueCoder<ViewBoardState> {
     const {width, height} = this.dimensionCoder.decodeValue(decoder);
     const mineCountCoder = new MineCountCoder(width, height);
     const mineCount = mineCountCoder.decodeValue(decoder);
-    const cellsCoder = new VisibleCellsCoder(width * height);
+    const cellsCoder = new VisibleCellsCoder(width, height);
     const cells = cellsCoder.decodeValue(decoder);
     return {width, height, mineCount, cells};
   }

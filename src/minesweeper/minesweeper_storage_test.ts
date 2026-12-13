@@ -228,7 +228,7 @@ describe('Minesweeper Storage', () => {
       cells: Array.from({length: 81}, (_, i) => {
         if (i === 0) return {kind: 'opened', adjacentMines: 1};
         if (i === 1) return {kind: 'flag'};
-        if (i === 10) return {kind: 'opened', adjacentMines: 0};
+        if (i === 10) return {kind: 'opened', adjacentMines: 2};
         return {kind: 'unknown'};
       }),
     };
