@@ -80,6 +80,13 @@ export interface BoardStats {
   };
 }
 
+/** Classification of the easiest available hint for UI feedback. */
+export interface HintStatus {
+  isLogical: boolean;
+  level?: number;
+  probability?: number;
+}
+
 /** Inferred safe and mine positions from the solver. */
 export interface SolverInferences {
   safe: Position[];
@@ -128,6 +135,7 @@ export interface GameEngine {
   getTimeElapsed(): number;
   getBoardStats(): BoardStats | undefined;
   getHint(): Position | undefined;
+  getHintStatus(): HintStatus | undefined;
   getInferences(): SolverInferences;
   getProbabilities(): (number | undefined)[];
   isStarted(): boolean;

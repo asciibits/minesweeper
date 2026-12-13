@@ -106,6 +106,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly inferencesKeyElement: HTMLSelectElement;
   private readonly enableProbabilitiesElement: HTMLInputElement;
   private readonly probabilitiesKeyElement: HTMLSelectElement;
+  private readonly enableHintFaceElement: HTMLInputElement;
   private readonly mineFieldBoard: HTMLElement;
   private readonly minefieldBoardWrapper: HTMLElement;
   private readonly resetButton: HTMLElement;
@@ -234,6 +235,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.inferencesKeyElement = elements.inferencesKeyElement;
     this.enableProbabilitiesElement = elements.enableProbabilitiesElement;
     this.probabilitiesKeyElement = elements.probabilitiesKeyElement;
+    this.enableHintFaceElement = elements.enableHintFaceElement;
     this.mineFieldBoard = elements.mineFieldBoard;
     this.minefieldBoardWrapper = elements.minefieldBoardWrapper;
     this.resetButton = elements.resetButton;
@@ -359,8 +361,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.inferencesKeyElement,
       this.enableProbabilitiesElement,
       this.probabilitiesKeyElement,
+      this.enableHintFaceElement,
     ]) {
-      el.addEventListener('change', () => this.saveState());
+      el.addEventListener('change', () => {
+        this.updateResetFace();
+        this.saveState();
+      });
     }
 
     this.win.addEventListener('keydown', e => this.handleHintKeyEvent(e, true));
@@ -404,6 +410,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.requestBoardEncode(e.attributes);
         break;
       case BoardEventType.COMPLETE:
+        this.updateResetFace();
         // use settimeout to allow the event queu to flush before rendering
         // the "complete" state. This allows the board_id to be properly set
         // *without* all the exposed flags.
@@ -418,6 +425,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // this.resetButton.innerText = '🤔';
         break;
       case BoardEventType.EXPLODE:
+        this.updateResetFace();
         // use settimeout to allow the event queu to flush before rendering
         // the "explode" state. This allows the board_id to be properly set
         // *without* all the exposed mines.
@@ -440,6 +448,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.updateMinesRemaining();
         this.updateTimer();
         this.updateBoardStats();
+        this.updateResetFace();
         this.resetBoard();
         this.widthElement.value = String(this.game.getWidth());
         this.heightElement.value = String(this.game.getHeight());
@@ -459,6 +468,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         break;
       case BoardEventType.CELLS_OPENED:
         this.requestBoardEncode(e.attributes);
+        this.updateResetFace();
         break;
     }
   }
@@ -1121,6 +1131,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         inferencesKey: this.inferencesKeyElement.value as HintModifierKey,
         probabilitiesEnabled: this.enableProbabilitiesElement.checked,
         probabilitiesKey: this.probabilitiesKeyElement.value as HintModifierKey,
+        hintFaceEnabled: this.enableHintFaceElement.checked,
       },
       boardCriteria: {
         noGuess: this.noGuessElement.checked,
@@ -1169,6 +1180,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.hints?.probabilitiesEnabled ?? true;
     this.probabilitiesKeyElement.value =
       configState?.hints?.probabilitiesKey ?? 'Alt';
+    this.enableHintFaceElement.checked =
+      configState?.hints?.hintFaceEnabled ?? false;
     this.multiWorkerHuntElement.checked = configState?.multiWorkerHunt ?? true;
     this.huntWorker.setWorkerCount(
       this.multiWorkerHuntElement.checked ? undefined : 1,
@@ -1453,6 +1466,38 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
 
     return getPosition(event.target) ?? {x: 0, y: 0};
+  }
+
+  private updateResetFace() {
+    this.bodyElement.classList.remove(
+      'easy',
+      'hard',
+      'guess-likely',
+      'guess-unlikely',
+    );
+    if (
+      !this.enableHintFaceElement.checked ||
+      !this.game.isStarted() ||
+      this.game.isComplete() ||
+      this.game.isExploded()
+    ) {
+      return;
+    }
+    const status = this.game.getHintStatus();
+    if (!status) {
+      return;
+    }
+    if (status.isLogical) {
+      if (status.level !== undefined && status.level <= 2) {
+        this.bodyElement.classList.add('easy');
+      } else {
+        this.bodyElement.classList.add('hard');
+      }
+    } else if (status.probability !== undefined && status.probability <= 0.3) {
+      this.bodyElement.classList.add('guess-likely');
+    } else {
+      this.bodyElement.classList.add('guess-unlikely');
+    }
   }
 
   private isActiveHintModifier(key: HintModifierKey): boolean {
@@ -1753,6 +1798,7 @@ interface HintsConfig {
   inferencesKey: HintModifierKey;
   probabilitiesEnabled: boolean;
   probabilitiesKey: HintModifierKey;
+  hintFaceEnabled?: boolean;
 }
 
 interface ConfigState {
@@ -2071,6 +2117,9 @@ function getDocumentElements(win: Window) {
   const probabilitiesKeyElement = window.document.getElementById(
     'probabilities_key',
   ) as HTMLSelectElement;
+  const enableHintFaceElement = window.document.getElementById(
+    'enable_hint_face',
+  ) as HTMLInputElement;
   const boardBuilderLink = window.document.getElementById(
     'board_builder_link',
   ) as HTMLAnchorElement;
@@ -2171,6 +2220,7 @@ function getDocumentElements(win: Window) {
     [singleHintKeyElement, enableSingleHintElement],
     [inferencesKeyElement, enableInferencesElement],
     [probabilitiesKeyElement, enableProbabilitiesElement],
+    [enableHintFaceElement],
     [boardBuilderLink],
   ]);
 
@@ -2218,6 +2268,7 @@ function getDocumentElements(win: Window) {
     inferencesKeyElement,
     enableProbabilitiesElement,
     probabilitiesKeyElement,
+    enableHintFaceElement,
     boardBuilderLink,
     mineFieldBoard,
     minefieldBoardWrapper,

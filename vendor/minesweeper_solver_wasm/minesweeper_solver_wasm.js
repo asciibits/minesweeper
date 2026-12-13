@@ -1339,6 +1339,15 @@ export class EasiestHint {
         wasm.__wbg_easiesthint_free(ptr, 0);
     }
     /**
+     * Returns `true` if this hint is backed by a logical deduction, or `false` if it is a
+     * probabilistic fallback guess.
+     * @returns {boolean}
+     */
+    is_logical() {
+        const ret = wasm.easiesthint_is_logical(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell, or `undefined` when
      * `Game.easiest_hint()` fell back to a probability-based guess.
      * @returns {DifficultyLevel | undefined}
@@ -1354,6 +1363,15 @@ export class EasiestHint {
     point() {
         const ret = wasm.easiesthint_point(this.__wbg_ptr);
         return Point.__wrap(ret);
+    }
+    /**
+     * Mine probability of the cell when `Game.easiest_hint()` fell back to a probabilistic guess,
+     * or `undefined` for logical deductions.
+     * @returns {number | undefined}
+     */
+    probability() {
+        const ret = wasm.easiesthint_probability(this.__wbg_ptr);
+        return ret[0] === 0 ? undefined : ret[1];
     }
 }
 if (Symbol.dispose) EasiestHint.prototype[Symbol.dispose] = EasiestHint.prototype.free;

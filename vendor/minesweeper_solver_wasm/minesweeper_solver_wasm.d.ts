@@ -548,6 +548,11 @@ export class EasiestHint {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Returns `true` if this hint is backed by a logical deduction, or `false` if it is a
+     * probabilistic fallback guess.
+     */
+    is_logical(): boolean;
+    /**
      * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell, or `undefined` when
      * `Game.easiest_hint()` fell back to a probability-based guess.
      */
@@ -556,6 +561,11 @@ export class EasiestHint {
      * Coordinate of the deduced safe cell to open.
      */
     point(): Point;
+    /**
+     * Mine probability of the cell when `Game.easiest_hint()` fell back to a probabilistic guess,
+     * or `undefined` for logical deductions.
+     */
+    probability(): number | undefined;
 }
 
 /**
@@ -1772,8 +1782,10 @@ export interface InitOutput {
     readonly dimensions_perimeter: (a: number) => number;
     readonly dimensions_points: (a: number) => [number, number];
     readonly dimensions_to_string: (a: number) => [number, number];
+    readonly easiesthint_is_logical: (a: number) => number;
     readonly easiesthint_level: (a: number) => number;
     readonly easiesthint_point: (a: number) => number;
+    readonly easiesthint_probability: (a: number) => [number, number];
     readonly frontiercell_point: (a: number) => number;
     readonly frontiercell_probability: (a: number) => number;
     readonly game_bbbv: (a: number) => number;

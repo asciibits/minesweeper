@@ -20,6 +20,7 @@ import {
   GameCellState,
   GameConfig,
   GameEngine,
+  HintStatus,
   OpeningRestrictions,
   Position,
   SolverInferences,
@@ -228,6 +229,25 @@ export class WasmGameEngine implements GameEngine {
       return {x: pt.x, y: pt.y};
     } finally {
       pt.free();
+      hint.free();
+    }
+  }
+
+  getHintStatus(): HintStatus | undefined {
+    if (!this.wasmGame || this.exploded || this.complete) {
+      return undefined;
+    }
+    const hint = this.wasmGame.easiest_hint();
+    if (!hint) {
+      return undefined;
+    }
+    try {
+      return {
+        isLogical: hint.is_logical(),
+        level: hint.level(),
+        probability: hint.probability(),
+      };
+    } finally {
       hint.free();
     }
   }
