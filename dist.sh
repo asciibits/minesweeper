@@ -8,5 +8,6 @@ cp ./ui/favicon.ico docs/
 npx css-minify -f ./ui/minestyle.css -o docs/
 cp css-dist/minestyle.min.css docs/minestyle.css
 npx html-minifier-terser --collapse-whitespace --remove-comments --minify-js true ./ui/minesweeper.html -o ./docs/index.html
+npx html-minifier-terser --collapse-whitespace --remove-comments --minify-js true ./ui/help.html -o ./docs/help.html
 sed -i -e 's|\.\./lib/ui/|./|g' ./docs/index.html
 sed -i -e 's|\.\./lib/ui/|./|g' ./docs/index.js

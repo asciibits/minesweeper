@@ -645,14 +645,19 @@
     <dialog id="help_dialog" class="help_dialog" aria-labelledby="help_title">
       <div class="help_dialog_header">
         <h2 id="help_title">Minesweeper Help</h2>
-        <button
-          type="button"
-          id="help_close_button"
-          class="help_close_button"
-          aria-label="Close help"
-        >
-          &times;
-        </button>
+        <div class="help_dialog_actions">
+          <a href="./help.html" class="help_full_link"
+            >Full Help &amp; Strategies &rarr;</a
+          >
+          <button
+            type="button"
+            id="help_close_button"
+            class="help_close_button"
+            aria-label="Close help"
+          >
+            &times;
+          </button>
+        </div>
       </div>
       <div class="help_dialog_body">
         <section>
