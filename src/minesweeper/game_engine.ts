@@ -133,6 +133,8 @@ export interface GameEngine {
   getMineCount(): number;
   getMinesRemaining(): number;
   getTimeElapsed(): number;
+  pause(): void;
+  resume(): void;
   getBoardStats(): BoardStats | undefined;
   getHint(): Position | undefined;
   getHintStatus(): HintStatus | undefined;

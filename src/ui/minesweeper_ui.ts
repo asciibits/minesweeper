@@ -121,6 +121,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private cellMouseReleasedButtons = 0;
   private cellTouchStart?: Partial<Touch>;
   private previousActiveCell?: HTMLButtonElement;
+  private pausedByOverlay = false;
+  private suppressOverlayClick = false;
 
   constructor(
     private readonly win: Window,
@@ -373,6 +375,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.win.addEventListener('blur', () => this.clearHintOverlays());
 
     this.helpDialog = elements.helpDialog;
+    const hasOpenOverlay = () =>
+      this.helpDialog.open ||
+      isVisible(elements.boardMenu) ||
+      isVisible(elements.settingsMenuElement);
+    const syncOverlayPause = () => {
+      if (hasOpenOverlay()) {
+        if (!this.isPaused()) {
+          this.pauseGame();
+          if (this.isPaused()) {
+            this.pausedByOverlay = true;
+          }
+        }
+      } else if (this.pausedByOverlay) {
+        this.resumeGame();
+      }
+    };
     const openHelp = () => {
       this.clearHintOverlays();
       hide(elements.boardMenu);
@@ -380,7 +398,61 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (!this.helpDialog.open) {
         this.helpDialog.showModal();
       }
+      syncOverlayPause();
     };
+    elements.pauseButton.addEventListener('click', () => this.togglePause());
+    const handleOverlayPointerEvent = (e: Event) => {
+      const isPaused = this.isPaused();
+      const isBlocked = isPaused || hasOpenOverlay();
+      if (!isBlocked && !this.suppressOverlayClick) return;
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (
+        isBlocked &&
+        (elements.boardMenu.contains(target) ||
+          elements.settingsMenuElement.contains(target) ||
+          this.helpDialog.contains(target) ||
+          elements.helpButton.contains(target) ||
+          elements.pauseButton.contains(target))
+      ) {
+        return;
+      }
+      if (e.type === 'pointerdown') {
+        this.suppressOverlayClick = true;
+        // Allow pointerdown to reach Menu.handleCloseEvent when a menu is open,
+        // while suppressing the subsequent mousedown/mouseup/click on the board.
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type === 'mouseup' || e.type === 'touchend' || e.type === 'click') {
+        if (isPaused) {
+          this.resumeGame();
+        }
+        if (e.type === 'click' || e.type === 'touchend') {
+          this.suppressOverlayClick = false;
+        }
+      }
+    };
+    for (const eventType of [
+      'pointerdown',
+      'mousedown',
+      'mouseup',
+      'touchstart',
+      'touchend',
+      'click',
+    ]) {
+      this.win.document.addEventListener(
+        eventType,
+        handleOverlayPointerEvent,
+        true,
+      );
+    }
+    elements.boardConfigMenu.setOnOpen(syncOverlayPause);
+    elements.boardConfigMenu.setOnClose(syncOverlayPause);
+    elements.settingsMenu.setOnOpen(syncOverlayPause);
+    elements.settingsMenu.setOnClose(syncOverlayPause);
+    this.helpDialog.addEventListener('close', syncOverlayPause);
     const toggleHelp = () => {
       if (this.helpDialog.open) {
         this.helpDialog.close();
@@ -408,6 +480,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (e.key === 'F1' || (e.key === '?' && !inTextInput)) {
         e.preventDefault();
         toggleHelp();
+        return;
+      }
+      if (
+        (e.key === 'p' || e.key === 'P') &&
+        !inTextInput &&
+        !this.helpDialog.open
+      ) {
+        e.preventDefault();
+        this.togglePause();
         return;
       }
       if (
@@ -766,12 +847,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
         break;
       case 'Enter':
       case ' ':
+        if (this.bodyElement.classList.contains('paused')) {
+          this.resumeGame();
+          break;
+        }
         // capture space so we handle the click on 'keydown' rather than
         // 'keypressed' - it seems more agile in a game environment
         this.processClick(pos, this.singleClickChordElement.checked);
         fallbackCell?.focus();
         break;
       case 'f':
+        if (this.bodyElement.classList.contains('paused')) {
+          this.resumeGame();
+          break;
+        }
         this.processFlag(pos);
         fallbackCell?.focus();
         break;
@@ -885,6 +974,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private handleResetMouseEvent(e: MouseEvent) {
     if (e.defaultPrevented) return;
+    if (this.bodyElement.classList.contains('paused')) {
+      return;
+    }
     if (e.target !== this.resetButton) {
       return;
     }
@@ -928,6 +1020,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private handleResetTouchEvent(e: TouchEvent) {
     if (e.defaultPrevented) return;
+    if (this.bodyElement.classList.contains('paused')) {
+      return;
+    }
     if (e.target !== this.resetButton) {
       return;
     }
@@ -1048,6 +1143,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     viewState?: string,
     elapsedTime?: string,
   ): void {
+    this.bodyElement.classList.remove('paused');
     if (boardIdOrState) {
       let state: KnownBoardState;
       if (typeof boardIdOrState === 'string') {
@@ -1563,7 +1659,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private handleHintKeyEvent(event: KeyboardEvent, isDown: boolean) {
-    if (this.helpDialog.open) {
+    if (this.helpDialog.open || this.bodyElement.classList.contains('paused')) {
       return;
     }
     if (
@@ -1734,6 +1830,39 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     this.boardStatsElement.textContent = text;
   }
+  private isPaused() {
+    return this.bodyElement.classList.contains('paused');
+  }
+
+  private togglePause() {
+    if (this.isPaused()) {
+      this.resumeGame();
+    } else {
+      this.pauseGame();
+    }
+  }
+
+  private pauseGame() {
+    if (
+      this.game.isStarted() &&
+      !this.game.isComplete() &&
+      !this.game.isExploded()
+    ) {
+      this.pausedByOverlay = false;
+      this.bodyElement.classList.add('paused');
+      this.game.pause();
+      this.clearHintOverlays();
+    }
+  }
+
+  private resumeGame() {
+    this.pausedByOverlay = false;
+    if (this.bodyElement.classList.contains('paused')) {
+      this.bodyElement.classList.remove('paused');
+      this.game.resume();
+    }
+  }
+
   private updateTimer() {
     if (this.timerDisplay.setValue(this.game.getTimeElapsed() / 1000)) {
       this.updateElapsedTime();
@@ -1919,6 +2048,9 @@ function getActiveIndex(group: HTMLElement[]): number {
 }
 
 class Menu {
+  private onOpen?: () => void;
+  private onClose?: () => void;
+
   constructor(
     private readonly menu: HTMLElement,
     private readonly menuButton: HTMLButtonElement,
@@ -1934,6 +2066,14 @@ class Menu {
     win.addEventListener('pointerdown', e => this.handleCloseEvent(e));
     win.addEventListener('keydown', e => this.handleCloseEvent(e));
     win.addEventListener('focusin', e => this.handleCloseEvent(e));
+  }
+
+  setOnOpen(callback: () => void) {
+    this.onOpen = callback;
+  }
+
+  setOnClose(callback: () => void) {
+    this.onClose = callback;
   }
 
   private getGroupIndex(el: HTMLElement) {
@@ -1967,6 +2107,7 @@ class Menu {
     switch (e.code) {
       case 'Escape':
         hide(this.menu);
+        this.onClose?.();
         break;
       case 'ArrowDown':
         moveFocus(0, 1);
@@ -2000,6 +2141,7 @@ class Menu {
     switch (e.type) {
       case 'focusin':
         show(this.menu);
+        this.onOpen?.();
         this.ensureState();
         break;
       case 'focusout':
@@ -2074,6 +2216,7 @@ class Menu {
       isVisible(this.menu)
     ) {
       hide(this.menu);
+      this.onClose?.();
     }
   }
 
@@ -2083,8 +2226,10 @@ class Menu {
 
     if (isVisible(this.menu)) {
       hide(this.menu);
+      this.onClose?.();
     } else {
       show(this.menu);
+      this.onOpen?.();
     }
     if (e.cancelable) {
       e.preventDefault();
@@ -2179,6 +2324,9 @@ function getDocumentElements(win: Window) {
   ) as HTMLAnchorElement;
   const menuHelpButton = window.document.getElementById(
     'menu_help_button',
+  ) as HTMLButtonElement;
+  const pauseButton = window.document.getElementById(
+    'pause_button',
   ) as HTMLButtonElement;
   const helpButton = window.document.getElementById(
     'help_button',
@@ -2338,6 +2486,7 @@ function getDocumentElements(win: Window) {
     enableHintFaceElement,
     boardBuilderLink,
     menuHelpButton,
+    pauseButton,
     helpButton,
     helpDialog,
     helpCloseButton,

@@ -199,6 +199,16 @@ export class WasmGameEngine implements GameEngine {
     return this.accumulatedElapsedMs;
   }
 
+  pause(): void {
+    this.stopClock();
+  }
+
+  resume(): void {
+    if (this.isStarted() && !this.isComplete() && !this.isExploded()) {
+      this.startClock();
+    }
+  }
+
   getBoardStats(): BoardStats | undefined {
     if (!this.wasmGame) {
       return undefined;
