@@ -515,17 +515,7 @@
             <label for="enable_single_hint" class="switch_label"
               >Single hint</label
             >
-            <select
-              id="single_hint_key"
-              class="hint_key_select"
-              tabindex="-1"
-              aria-label="Single hint hotkey"
-            >
-              <option value="Shift" selected>Shift</option>
-              <option value="Control">Ctrl</option>
-              <option value="Alt">Alt</option>
-              <option value="Meta">Meta</option>
-            </select>
+            <span class="hint_key_label">Shift</span>
             <input
               type="checkbox"
               id="enable_single_hint"
@@ -542,17 +532,7 @@
             <label for="enable_inferences" class="switch_label"
               >All inferences</label
             >
-            <select
-              id="inferences_key"
-              class="hint_key_select"
-              tabindex="-1"
-              aria-label="All inferences hotkey"
-            >
-              <option value="Shift">Shift</option>
-              <option value="Control" selected>Ctrl</option>
-              <option value="Alt">Alt</option>
-              <option value="Meta">Meta</option>
-            </select>
+            <span class="hint_key_label">Ctrl</span>
             <input
               type="checkbox"
               id="enable_inferences"
@@ -569,17 +549,7 @@
             <label for="enable_probabilities" class="switch_label"
               >Probabilities</label
             >
-            <select
-              id="probabilities_key"
-              class="hint_key_select"
-              tabindex="-1"
-              aria-label="Probabilities hotkey"
-            >
-              <option value="Shift">Shift</option>
-              <option value="Control">Ctrl</option>
-              <option value="Alt" selected>Alt</option>
-              <option value="Meta">Meta</option>
-            </select>
+            <span class="hint_key_label">Alt</span>
             <input
               type="checkbox"
               id="enable_probabilities"
@@ -807,32 +777,32 @@
 
           <h4>Hints</h4>
           <p>
-            Enable any hint and hold its modifier hotkey (configurable to
-            <code>Shift</code>, <code>Ctrl</code>, <code>Alt</code>, or
-            <code>Meta</code>) to preview deductions without interrupting your
-            game:
+            Enable any hint and hold its modifier hotkey to preview deductions
+            without interrupting your game:
           </p>
           <ul>
             <li>
-              <strong>Single hint</strong> (default <code>Shift</code>):
-              Highlights the easiest logical move (or best guess) in green.
+              <strong>Single hint</strong> (<code>Shift</code>): Highlights the
+              easiest logical move (or best guess) in green.
             </li>
             <li>
-              <strong>All inferences</strong> (default <code>Ctrl</code>):
-              Highlights all logically deduced safe cells (green), mines (red),
-              and incorrect flags.
+              <strong>All inferences</strong> (<code>Ctrl</code>): Highlights
+              all logically deduced safe cells (green), mines (red), and
+              incorrect flags.
             </li>
             <li>
-              <strong>Probabilities</strong> (default <code>Alt</code>): Shows
-              mine percentages (<code>&lt;1</code> to <code>&gt;99</code>) in
+              <strong>Probabilities</strong> (<code>Alt</code>): Shows mine
+              percentages (<code>&lt;1</code> to <code>&gt;99</code>) in
               unopened cells, with guaranteed safe/mine cells highlighted and
-              incorrect flags flagged.
+              incorrect flags flagged. A <code>?</code> suffix indicates an
+              estimated probability used when the board is too large or complex
+              to compute exact values in time (very rare in normal play).
             </li>
             <li>
               <strong>Hint emoji:</strong> Updates the reset face during play
               based on the easiest available move: smiling (Basic/Pair logic),
-              thinking (harder logic), raised eyebrow (&le;30% mine guess), or
-              angry (&gt;30% mine guess).
+              thinking (harder logic), raised eyebrow (&le;30% mine guess),
+              angry (&gt;30% mine guess), or dizzy (estimated probability).
             </li>
           </ul>
 
@@ -851,7 +821,20 @@
             <li>
               <code>?</code> or <code>F1</code>: Open or close this Help page.
             </li>
-            <li><code>Escape</code>: Close Help or active menu.</li>
+            <li>
+              <code>P</code>: Pause or resume an in-progress game (auto-pauses
+              when a menu or Help is open).
+            </li>
+            <li>
+              <code>Escape</code>: Close Help, active menu, or pause mode.
+            </li>
+            <li>
+              <code>P</code>: Pause or resume an in-progress game (auto-pauses
+              when a menu or Help is open).
+            </li>
+            <li>
+              <code>Escape</code>: Close Help, active menu, or pause mode.
+            </li>
             <li>
               Arrow keys + <code>Space</code> / <code>Enter</code> /
               <code>F</code>: Navigate cells, open/chord, and toggle flags.

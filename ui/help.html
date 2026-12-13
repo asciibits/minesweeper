@@ -484,26 +484,27 @@
 
           <h3>Hints</h3>
           <p>
-            Enable any hint and hold its modifier hotkey (configurable to
-            <code>Shift</code>, <code>Ctrl</code>, <code>Alt</code>, or
-            <code>Meta</code>) to preview deductions without interrupting your
-            game:
+            Enable any hint and hold its modifier hotkey to preview deductions
+            without interrupting your game:
           </p>
           <ul>
             <li>
-              <strong>Single hint</strong> (default <code>Shift</code>):
-              Highlights the easiest logical move (or best guess) in green.
+              <strong>Single hint</strong> (<code>Shift</code>): Highlights the
+              easiest logical move (or best guess) in green.
             </li>
             <li>
-              <strong>All inferences</strong> (default <code>Ctrl</code>):
-              Highlights all logically deduced safe cells (green), mines (red),
-              and incorrect flags.
+              <strong>All inferences</strong> (<code>Ctrl</code>): Highlights
+              all logically deduced safe cells (green), mines (red), and
+              incorrect flags.
             </li>
             <li>
-              <strong>Probabilities</strong> (default <code>Alt</code>): Shows
-              mine percentages (<code>&lt;1</code> to <code>&gt;99</code>) in
+              <strong>Probabilities</strong> (<code>Alt</code>): Shows mine
+              percentages (<code>&lt;1</code> to <code>&gt;99</code>) in
               unopened cells, with guaranteed safe/mine cells highlighted and
-              incorrect flags flagged.
+              incorrect flags flagged. A <code>?</code> suffix indicates an
+              estimated probability used when the board is too large or complex
+              to compute exact values in a reasonable time (very rare and
+              unlikely in normal play).
             </li>
             <li>
               <strong>Hint emoji:</strong> Updates the reset face during play
@@ -525,6 +526,11 @@
                   😡 <strong>Angry:</strong> Guessing required (best guess
                   &gt;30% mine probability).
                 </li>
+                <li>
+                  😵‍💫 <strong>Dizzy:</strong> Guessing required with an estimated
+                  probability (used only when the board is too large or complex
+                  for exact calculation; very rare in normal play).
+                </li>
               </ul>
             </li>
           </ul>
@@ -545,7 +551,20 @@
               <code>?</code> or <code>F1</code>: Open or close the quick Help
               popup.
             </li>
-            <li><code>Escape</code>: Close Help or active menu.</li>
+            <li>
+              <code>P</code>: Pause or resume an in-progress game (auto-pauses
+              when a menu or Help is open).
+            </li>
+            <li>
+              <code>Escape</code>: Close Help, active menu, or pause mode.
+            </li>
+            <li>
+              <code>P</code>: Pause or resume an in-progress game (auto-pauses
+              when a menu or Help is open).
+            </li>
+            <li>
+              <code>Escape</code>: Close Help, active menu, or pause mode.
+            </li>
             <li>
               Arrow keys + <code>Space</code> / <code>Enter</code> /
               <code>F</code>: Navigate cells, open/chord, and toggle flags.

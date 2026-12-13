@@ -14,6 +14,7 @@ import {
   BoardStats,
   CellEventType,
   CellVisibleState,
+  CellProbabilityInfo,
   GameBoardListener,
   GameCellEvent,
   GameCellListener,
@@ -252,10 +253,26 @@ export class WasmGameEngine implements GameEngine {
       return undefined;
     }
     try {
+      const isLogical = hint.is_logical();
+      let isEstimated: boolean | undefined = undefined;
+      if (!isLogical) {
+        const pt = hint.point();
+        try {
+          const prob = this.wasmGame.cell_probability(pt);
+          try {
+            isEstimated = !prob.is_exact();
+          } finally {
+            prob.free();
+          }
+        } finally {
+          pt.free();
+        }
+      }
       return {
-        isLogical: hint.is_logical(),
+        isLogical,
         level: hint.level(),
         probability: hint.probability(),
+        isEstimated,
       };
     } finally {
       hint.free();
@@ -286,9 +303,11 @@ export class WasmGameEngine implements GameEngine {
     return {safe, mines};
   }
 
-  getProbabilities(): (number | undefined)[] {
+  getProbabilities(): (CellProbabilityInfo | undefined)[] {
     const size = this.width * this.height;
-    const probs = new Array<number | undefined>(size).fill(undefined);
+    const probs = new Array<CellProbabilityInfo | undefined>(size).fill(
+      undefined,
+    );
     if (!this.wasmGame || this.exploded || this.complete) {
       return probs;
     }
@@ -300,7 +319,13 @@ export class WasmGameEngine implements GameEngine {
         }
         const prob = this.wasmGame.cell_probability(new Point(x, y));
         try {
-          probs[idx] = prob.value();
+          const value = prob.value();
+          if (value !== undefined) {
+            probs[idx] = {
+              probability: value,
+              isEstimated: !prob.is_exact(),
+            };
+          }
         } finally {
           prob.free();
         }

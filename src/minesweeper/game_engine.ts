@@ -85,6 +85,13 @@ export interface HintStatus {
   isLogical: boolean;
   level?: number;
   probability?: number;
+  isEstimated?: boolean;
+}
+
+/** Probability and exactness for an unopened cell. */
+export interface CellProbabilityInfo {
+  probability: number;
+  isEstimated: boolean;
 }
 
 /** Inferred safe and mine positions from the solver. */
@@ -139,7 +146,7 @@ export interface GameEngine {
   getHint(): Position | undefined;
   getHintStatus(): HintStatus | undefined;
   getInferences(): SolverInferences;
-  getProbabilities(): (number | undefined)[];
+  getProbabilities(): (CellProbabilityInfo | undefined)[];
   isStarted(): boolean;
   isComplete(): boolean;
   isExploded(): boolean;
