@@ -28,7 +28,7 @@ Play online: <https://asciibits.github.io/minesweeper/>
   - **Heaven / Normal / Hell:** Optionally coerce un-inferred (ambiguous) cells to be safe (`Heaven`) or mines (`Hell`) when opened, with a brief `😵‍💫` indicator if resampling times out.
 - **Pause & Help:**
   - **Pause mode:** Pause button and `P` hotkey (auto-pauses when a menu or Help is open; `Escape` or clicking the board resumes), hiding cell states and stopping the timer.
-  - **Help:** Quick Help popup (`?` / `F1`) and a full Help page (`help.html`) with visual Solve Level mini-boards.
+  - **Help & Sharing:** Quick Help popup (`?` / `F1`), full Help page (`help.html`) with visual Solve Level mini-boards, and a Share menu to copy links from the start or current state.
 - **Play Style & Controls:**
   - Configurable **Back-button undo**, **Single-click chord**, **Right-click chord**, and **Open on press**.
   - Full keyboard navigation (arrow keys + `Space`/`Enter` to open/chord, `F` to flag, `P` to pause, `?`/`F1` for Help).

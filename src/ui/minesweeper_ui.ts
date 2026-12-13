@@ -381,6 +381,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.helpDialog = elements.helpDialog;
     const hasOpenOverlay = () =>
       this.helpDialog.open ||
+      isVisible(elements.shareMenu) ||
       isVisible(elements.boardMenu) ||
       isVisible(elements.settingsMenuElement);
     const syncOverlayPause = () => {
@@ -399,11 +400,51 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.clearHintOverlays();
       hide(elements.boardMenu);
       hide(elements.settingsMenuElement);
+      hide(elements.shareMenu);
       if (!this.helpDialog.open) {
         this.helpDialog.showModal();
       }
       syncOverlayPause();
     };
+    const toggleShare = () => {
+      if (isVisible(elements.shareMenu)) {
+        hide(elements.shareMenu);
+      } else {
+        this.clearHintOverlays();
+        hide(elements.boardMenu);
+        hide(elements.settingsMenuElement);
+        if (this.helpDialog.open) {
+          this.helpDialog.close();
+        }
+        show(elements.shareMenu);
+      }
+      syncOverlayPause();
+    };
+    elements.shareButton.addEventListener('click', toggleShare);
+    const wireCopyButton = (
+      button: HTMLButtonElement,
+      includeViewState: boolean,
+    ) => {
+      const defaultLabel = button.textContent ?? '';
+      let resetTimer: ReturnType<typeof setTimeout> | undefined;
+      button.addEventListener('click', () => {
+        const url = new URL(this.win.location.href);
+        if (!includeViewState) {
+          url.searchParams.delete('view_state');
+          url.searchParams.delete('elapsed_time');
+        } else if (!this.game.isComplete() && !this.game.isExploded()) {
+          url.searchParams.delete('elapsed_time');
+        }
+        void this.win.navigator.clipboard?.writeText(url.href);
+        button.textContent = 'Copied!';
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          button.textContent = defaultLabel;
+        }, 1500);
+      });
+    };
+    wireCopyButton(elements.shareBoardCopy, false);
+    wireCopyButton(elements.shareStateCopy, true);
     elements.pauseButton.addEventListener('click', () => this.togglePause());
     const handleOverlayPointerEvent = (e: Event) => {
       const isPaused = this.isPaused();
@@ -415,14 +456,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
         isBlocked &&
         (elements.boardMenu.contains(target) ||
           elements.settingsMenuElement.contains(target) ||
+          elements.shareMenu.contains(target) ||
           this.helpDialog.contains(target) ||
           elements.helpButton.contains(target) ||
+          elements.shareButton.contains(target) ||
           elements.pauseButton.contains(target))
       ) {
         return;
       }
       if (e.type === 'pointerdown') {
         this.suppressOverlayClick = true;
+        if (isVisible(elements.shareMenu)) {
+          hide(elements.shareMenu);
+          syncOverlayPause();
+        }
         // Allow pointerdown to reach Menu.handleCloseEvent when a menu is open,
         // while suppressing the subsequent mousedown/mouseup/click on the board.
         return;
@@ -486,10 +533,18 @@ class MinesweeperUi implements EncodeBoardIdListener {
         toggleHelp();
         return;
       }
-      if (e.key === 'Escape' && this.isPaused() && !hasOpenOverlay()) {
-        e.preventDefault();
-        this.resumeGame();
-        return;
+      if (e.key === 'Escape') {
+        if (isVisible(elements.shareMenu)) {
+          e.preventDefault();
+          hide(elements.shareMenu);
+          syncOverlayPause();
+          return;
+        }
+        if (this.isPaused() && !hasOpenOverlay()) {
+          e.preventDefault();
+          this.resumeGame();
+          return;
+        }
       }
       if (
         (e.key === 'p' || e.key === 'P') &&
@@ -2374,6 +2429,16 @@ function getDocumentElements(win: Window) {
   const helpCloseButton = window.document.getElementById(
     'help_close_button',
   ) as HTMLButtonElement;
+  const shareButton = window.document.getElementById(
+    'share_button',
+  ) as HTMLButtonElement;
+  const shareMenu = window.document.getElementById('share_menu') as HTMLElement;
+  const shareBoardCopy = window.document.getElementById(
+    'share_board_copy',
+  ) as HTMLButtonElement;
+  const shareStateCopy = window.document.getElementById(
+    'share_state_copy',
+  ) as HTMLButtonElement;
 
   const mineFieldBoard = win.document.getElementById(
     'minefield',
@@ -2528,6 +2593,10 @@ function getDocumentElements(win: Window) {
     helpButton,
     helpDialog,
     helpCloseButton,
+    shareButton,
+    shareMenu,
+    shareBoardCopy,
+    shareStateCopy,
     mineFieldBoard,
     minefieldBoardWrapper,
     resetButton,

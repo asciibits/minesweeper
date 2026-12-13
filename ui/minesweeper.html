@@ -661,6 +661,16 @@
       ></button>
     </div>
 
+    <div class="share_button_wrapper">
+      <button
+        type="button"
+        id="share_button"
+        class="share_button"
+        title="Share"
+        aria-label="Share"
+      ></button>
+    </div>
+
     <div class="help_button_wrapper">
       <button
         type="button"
@@ -669,6 +679,37 @@
         title="Help (?)"
         aria-label="Help"
       ></button>
+    </div>
+
+    <div id="share_menu" class="share_menu">
+      <div class="share_menu_content">
+        <div
+          class="share_row"
+          title="Copy a link to play this same board from the beginning (without current progress or timer)"
+        >
+          <span>From start</span>
+          <button
+            type="button"
+            id="share_board_copy"
+            class="persistent_button share_copy_button"
+          >
+            Copy link
+          </button>
+        </div>
+        <div
+          class="share_row"
+          title="Copy a link to resume this board from its current revealed state (without timer)"
+        >
+          <span>Current state</span>
+          <button
+            type="button"
+            id="share_state_copy"
+            class="persistent_button share_copy_button"
+          >
+            Copy link
+          </button>
+        </div>
+      </div>
     </div>
 
     <dialog id="help_dialog" class="help_dialog" aria-labelledby="help_title">
@@ -718,6 +759,15 @@
               <strong>Board stats:</strong> After your first click, the board's
               <em>3BV</em> (minimum clicks needed to clear) and
               <em>Difficulty</em> are shown below the board.
+            </li>
+          </ul>
+          <h4>Share</h4>
+          <ul>
+            <li>
+              <strong>Share button (top-right):</strong> Available while a game
+              is in progress to copy a link to play the board
+              <em>From start</em> or from its <em>Current state</em> (without
+              the timer).
             </li>
           </ul>
         </section>
@@ -789,6 +839,15 @@
               generation time for the active criteria; <em>Reset</em> restores
               all criteria to defaults. During a long search, you can
               <em>Cancel</em> or <em>Use Hardest</em> found so far.
+            </li>
+          </ul>
+          <h4>Share</h4>
+          <ul>
+            <li>
+              <strong>Share button (top-right):</strong> Available while a game
+              is in progress to copy a link to play the board
+              <em>From start</em> or from its <em>Current state</em> (without
+              the timer).
             </li>
           </ul>
         </section>
@@ -874,6 +933,15 @@
               the Board Builder editor.
             </li>
           </ul>
+          <h4>Share</h4>
+          <ul>
+            <li>
+              <strong>Share button (top-right):</strong> Available while a game
+              is in progress to copy a link to play the board
+              <em>From start</em> or from its <em>Current state</em> (without
+              the timer).
+            </li>
+          </ul>
         </section>
 
         <section>
@@ -901,6 +969,15 @@
               <code>F</code>: Navigate cells, open/chord, and toggle flags.
             </li>
           </ul>
+          <h4>Share</h4>
+          <ul>
+            <li>
+              <strong>Share button (top-right):</strong> Available while a game
+              is in progress to copy a link to play the board
+              <em>From start</em> or from its <em>Current state</em> (without
+              the timer).
+            </li>
+          </ul>
         </section>
 
         <section>
@@ -914,6 +991,15 @@
               >github.com/asciibits/minesweeper</a
             >
           </p>
+          <h4>Share</h4>
+          <ul>
+            <li>
+              <strong>Share button (top-right):</strong> Available while a game
+              is in progress to copy a link to play the board
+              <em>From start</em> or from its <em>Current state</em> (without
+              the timer).
+            </li>
+          </ul>
         </section>
       </div>
     </dialog>
