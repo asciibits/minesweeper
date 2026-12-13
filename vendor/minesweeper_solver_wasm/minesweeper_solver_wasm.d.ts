@@ -672,6 +672,32 @@ export class Game {
      */
     easiest_hint_with_timeout(timeout_ms: number): EasiestHint | undefined;
     /**
+     * Ensures `point` contains a mine on the backing `Board`, resampling a consistent replacement
+     * `Board` if `point` is currently safe.
+     */
+    ensure_mine(point: Point, fill_random: Function): void;
+    /**
+     * Like `ensure_mine`, governed by `options`.
+     */
+    ensure_mine_with_options(point: Point, options: SolveOptions, fill_random: Function): void;
+    /**
+     * Like `ensure_mine`, bounding resampling to `timeout_ms` milliseconds.
+     */
+    ensure_mine_with_timeout(point: Point, timeout_ms: number, fill_random: Function): void;
+    /**
+     * Ensures `point` is safe on the backing `Board`, resampling a consistent replacement `Board`
+     * if `point` currently contains a mine.
+     */
+    ensure_safe(point: Point, fill_random: Function): void;
+    /**
+     * Like `ensure_safe`, governed by `options`.
+     */
+    ensure_safe_with_options(point: Point, options: SolveOptions, fill_random: Function): void;
+    /**
+     * Like `ensure_safe`, bounding resampling to `timeout_ms` milliseconds.
+     */
+    ensure_safe_with_timeout(point: Point, timeout_ms: number, fill_random: Function): void;
+    /**
      * Expands all currently inferred safe cells (flood-filling zeros) and returns `true` if any
      * were opened.
      */
@@ -1455,6 +1481,19 @@ export class MineField {
      */
     reset(mine_count?: number | null): void;
     /**
+     * Samples a random valid `Board` consistent with this `MineField`'s visible clues, walls,
+     * and optional `mine_count`.
+     */
+    sample_board(fill_random: Function): Board;
+    /**
+     * Like `sample_board`, governed by `options`.
+     */
+    sample_board_with_options(options: SolveOptions, fill_random: Function): Board;
+    /**
+     * Like `sample_board`, bounding solving and sampling to `timeout_ms` milliseconds.
+     */
+    sample_board_with_timeout(timeout_ms: number, fill_random: Function): Board;
+    /**
      * Applies a single [`Cell`] update without running solver deductions.
      */
     set_cell(cell: Cell): void;
@@ -1838,6 +1877,12 @@ export interface InitOutput {
     readonly game_easiest_hint: (a: number) => number;
     readonly game_easiest_hint_with_options: (a: number, b: number) => number;
     readonly game_easiest_hint_with_timeout: (a: number, b: number) => [number, number, number];
+    readonly game_ensure_mine: (a: number, b: number, c: any) => [number, number];
+    readonly game_ensure_mine_with_options: (a: number, b: number, c: number, d: any) => [number, number];
+    readonly game_ensure_mine_with_timeout: (a: number, b: number, c: number, d: any) => [number, number];
+    readonly game_ensure_safe: (a: number, b: number, c: any) => [number, number];
+    readonly game_ensure_safe_with_options: (a: number, b: number, c: number, d: any) => [number, number];
+    readonly game_ensure_safe_with_timeout: (a: number, b: number, c: number, d: any) => [number, number];
     readonly game_expand_inferred_safe: (a: number) => number;
     readonly game_expand_point: (a: number, b: number, c: number) => [number, number];
     readonly game_expand_points: (a: number, b: number, c: number) => [number, number];
@@ -1994,6 +2039,9 @@ export interface InitOutput {
     readonly minefield_new: (a: number, b: number) => [number, number, number];
     readonly minefield_opened_count: (a: number) => number;
     readonly minefield_reset: (a: number, b: number) => [number, number];
+    readonly minefield_sample_board: (a: number, b: any) => [number, number, number];
+    readonly minefield_sample_board_with_options: (a: number, b: number, c: any) => [number, number, number];
+    readonly minefield_sample_board_with_timeout: (a: number, b: number, c: any) => [number, number, number];
     readonly minefield_set_cell: (a: number, b: number) => [number, number];
     readonly minefield_set_cells: (a: number, b: number, c: number) => [number, number];
     readonly minefield_solve: (a: number) => number;

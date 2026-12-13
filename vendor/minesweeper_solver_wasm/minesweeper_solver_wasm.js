@@ -1627,6 +1627,86 @@ export class Game {
         return ret[0] === 0 ? undefined : EasiestHint.__wrap(ret[0]);
     }
     /**
+     * Ensures `point` contains a mine on the backing `Board`, resampling a consistent replacement
+     * `Board` if `point` is currently safe.
+     * @param {Point} point
+     * @param {Function} fill_random
+     */
+    ensure_mine(point, fill_random) {
+        _assertClass(point, Point);
+        const ret = wasm.game_ensure_mine(this.__wbg_ptr, point.__wbg_ptr, fill_random);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Like `ensure_mine`, governed by `options`.
+     * @param {Point} point
+     * @param {SolveOptions} options
+     * @param {Function} fill_random
+     */
+    ensure_mine_with_options(point, options, fill_random) {
+        _assertClass(point, Point);
+        _assertClass(options, SolveOptions);
+        const ret = wasm.game_ensure_mine_with_options(this.__wbg_ptr, point.__wbg_ptr, options.__wbg_ptr, fill_random);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Like `ensure_mine`, bounding resampling to `timeout_ms` milliseconds.
+     * @param {Point} point
+     * @param {number} timeout_ms
+     * @param {Function} fill_random
+     */
+    ensure_mine_with_timeout(point, timeout_ms, fill_random) {
+        _assertClass(point, Point);
+        const ret = wasm.game_ensure_mine_with_timeout(this.__wbg_ptr, point.__wbg_ptr, timeout_ms, fill_random);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Ensures `point` is safe on the backing `Board`, resampling a consistent replacement `Board`
+     * if `point` currently contains a mine.
+     * @param {Point} point
+     * @param {Function} fill_random
+     */
+    ensure_safe(point, fill_random) {
+        _assertClass(point, Point);
+        const ret = wasm.game_ensure_safe(this.__wbg_ptr, point.__wbg_ptr, fill_random);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Like `ensure_safe`, governed by `options`.
+     * @param {Point} point
+     * @param {SolveOptions} options
+     * @param {Function} fill_random
+     */
+    ensure_safe_with_options(point, options, fill_random) {
+        _assertClass(point, Point);
+        _assertClass(options, SolveOptions);
+        const ret = wasm.game_ensure_safe_with_options(this.__wbg_ptr, point.__wbg_ptr, options.__wbg_ptr, fill_random);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Like `ensure_safe`, bounding resampling to `timeout_ms` milliseconds.
+     * @param {Point} point
+     * @param {number} timeout_ms
+     * @param {Function} fill_random
+     */
+    ensure_safe_with_timeout(point, timeout_ms, fill_random) {
+        _assertClass(point, Point);
+        const ret = wasm.game_ensure_safe_with_timeout(this.__wbg_ptr, point.__wbg_ptr, timeout_ms, fill_random);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * Expands all currently inferred safe cells (flood-filling zeros) and returns `true` if any
      * were opened.
      * @returns {boolean}
@@ -3448,6 +3528,46 @@ export class MineField {
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
+    }
+    /**
+     * Samples a random valid `Board` consistent with this `MineField`'s visible clues, walls,
+     * and optional `mine_count`.
+     * @param {Function} fill_random
+     * @returns {Board}
+     */
+    sample_board(fill_random) {
+        const ret = wasm.minefield_sample_board(this.__wbg_ptr, fill_random);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Board.__wrap(ret[0]);
+    }
+    /**
+     * Like `sample_board`, governed by `options`.
+     * @param {SolveOptions} options
+     * @param {Function} fill_random
+     * @returns {Board}
+     */
+    sample_board_with_options(options, fill_random) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.minefield_sample_board_with_options(this.__wbg_ptr, options.__wbg_ptr, fill_random);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Board.__wrap(ret[0]);
+    }
+    /**
+     * Like `sample_board`, bounding solving and sampling to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @param {Function} fill_random
+     * @returns {Board}
+     */
+    sample_board_with_timeout(timeout_ms, fill_random) {
+        const ret = wasm.minefield_sample_board_with_timeout(this.__wbg_ptr, timeout_ms, fill_random);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Board.__wrap(ret[0]);
     }
     /**
      * Applies a single [`Cell`] update without running solver deductions.

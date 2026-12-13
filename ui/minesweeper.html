@@ -431,6 +431,55 @@
             >
           </div>
         </fieldset>
+        <fieldset class="fate_mode radio_group">
+          <legend>Fate</legend>
+          <input
+            id="heaven_fate"
+            type="radio"
+            name="fate_mode"
+            value="HEAVEN"
+            tabindex="-1"
+          />
+          <div class="radio_group_item">
+            <label
+              for="heaven_fate"
+              class="fate_item heaven_icon"
+              title="Welcome to Heaven. Every guess you make will be correct. You're welcome!"
+              >Heaven</label
+            >
+          </div>
+          <input
+            id="normal_fate"
+            type="radio"
+            name="fate_mode"
+            value="NORMAL"
+            checked
+            tabindex="-1"
+          />
+          <div class="radio_group_item">
+            <label
+              for="normal_fate"
+              class="fate_item normal_icon"
+              title="Standard Minesweeper behavior."
+              >Normal</label
+            >
+          </div>
+          <input
+            id="hell_fate"
+            type="radio"
+            name="fate_mode"
+            value="HELL"
+            tabindex="-1"
+          />
+          <div class="radio_group_item">
+            <label
+              for="hell_fate"
+              class="fate_item hell_icon"
+              title="Welcome to Hell. Every guess you make will be wrong. You're welcome."
+              >Hell</label
+            >
+          </div>
+        </fieldset>
         <fieldset class="play_style" role="presentation">
           <legend>Play style</legend>
           <label
@@ -751,6 +800,18 @@
             <li>
               <strong>System Color / Light / Dark:</strong> Switch between
               automatic OS theme matching, light mode, and dark mode.
+            </li>
+          </ul>
+
+          <h4>Fate</h4>
+          <ul>
+            <li>
+              <strong>Heaven / Normal / Hell:</strong> Controls whether
+              ambiguous (un-inferred) cells are coerced when opened:
+              <em>Heaven</em> tries to make un-inferred guesses safe,
+              <em>Normal</em> plays standard Minesweeper, and <em>Hell</em>
+              tries to make un-inferred guesses mines. (Flashes 😵‍💫 briefly if
+              resampling times out.)
             </li>
           </ul>
 

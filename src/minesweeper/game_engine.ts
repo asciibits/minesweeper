@@ -40,7 +40,10 @@ export enum BoardEventType {
   MINE_COUNT_CHANGED,
   RESET,
   TIME_ELAPSED,
+  FATE_FAILED,
 }
+
+export type FateMode = 'HEAVEN' | 'NORMAL' | 'HELL';
 
 export interface BoardEvent {
   type: BoardEventType;
@@ -142,6 +145,7 @@ export interface GameEngine {
   getTimeElapsed(): number;
   pause(): void;
   resume(): void;
+  setFateMode(fate: FateMode): void;
   getBoardStats(): BoardStats | undefined;
   getHint(): Position | undefined;
   getHintStatus(): HintStatus | undefined;

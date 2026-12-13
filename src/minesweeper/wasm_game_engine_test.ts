@@ -161,4 +161,35 @@ describe('WasmGameEngine', () => {
     expect(engine.getCellState({x: 4, y: 4}).value).toBe(0);
     expect(engine.isExploded()).toBeFalse();
   });
+
+  it('coerces un-inferred cells in HEAVEN and HELL fate modes', () => {
+    // 4x1 board with 1 mine at (2,0) and (1,0) opened (=1), leaving (0,0) and (2,0) un-inferred.
+    const makeBoard = () => [
+      {isMine: false, openState: OpenState.CLOSED},
+      {isMine: false, openState: OpenState.OPENED},
+      {isMine: true, openState: OpenState.CLOSED},
+      {isMine: false, openState: OpenState.CLOSED},
+    ];
+
+    const heaven = new WasmGameEngine();
+    heaven.setFateMode('HEAVEN');
+    heaven.applyBoardState({width: 4, height: 1, cellData: makeBoard()});
+    heaven.openCell({x: 2, y: 0});
+    expect(heaven.isExploded()).toBeFalse();
+    expect(heaven.getCellState({x: 2, y: 0}).isOpened).toBeTrue();
+
+    const hellSafe = new WasmGameEngine();
+    hellSafe.setFateMode('HELL');
+    hellSafe.applyBoardState({width: 4, height: 1, cellData: makeBoard()});
+    // (3,0) is inferred safe (1 mine must be in {(0,0), (2,0)}), so HELL still opens it safely.
+    hellSafe.openCell({x: 3, y: 0});
+    expect(hellSafe.isExploded()).toBeFalse();
+
+    const hellMine = new WasmGameEngine();
+    hellMine.setFateMode('HELL');
+    hellMine.applyBoardState({width: 4, height: 1, cellData: makeBoard()});
+    // (0,0) is un-inferred and currently safe, so HELL coerces it to a mine.
+    hellMine.openCell({x: 0, y: 0});
+    expect(hellMine.isExploded()).toBeTrue();
+  });
 });

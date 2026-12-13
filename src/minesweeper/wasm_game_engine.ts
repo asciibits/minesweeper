@@ -15,6 +15,7 @@ import {
   CellEventType,
   CellVisibleState,
   CellProbabilityInfo,
+  FateMode,
   GameBoardListener,
   GameCellEvent,
   GameCellListener,
@@ -169,6 +170,7 @@ export class WasmGameEngine implements GameEngine {
   private accumulatedElapsedMs = 0;
   private clockStartedAt?: number;
   private timerId?: ReturnType<typeof setInterval>;
+  private fateMode: FateMode = 'NORMAL';
 
   private readonly boardListeners: GameBoardListener[] = [];
   private readonly cellListeners: GameCellListener[] = [];
@@ -208,6 +210,10 @@ export class WasmGameEngine implements GameEngine {
     if (this.isStarted() && !this.isComplete() && !this.isExploded()) {
       this.startClock();
     }
+  }
+
+  setFateMode(fate: FateMode): void {
+    this.fateMode = fate;
   }
 
   getBoardStats(): BoardStats | undefined {
@@ -750,8 +756,55 @@ export class WasmGameEngine implements GameEngine {
     if (!this.wasmGame || points.length === 0) {
       return;
     }
+    this.applyFate(points);
     this.wasmGame.expand_points(points.map(p => new Point(p.x, p.y)));
     this.syncFromWasm();
+  }
+
+  private applyFate(points: Position[]): void {
+    if (
+      this.fateMode === 'NORMAL' ||
+      !this.wasmGame ||
+      (!this.started && this.initialClick !== OpeningRestrictions.ANY)
+    ) {
+      return;
+    }
+    this.wasmGame.solve_with_timeout(150);
+    for (const pos of points) {
+      const idx = this.indexOf(pos);
+      if (this.opened[idx] || this.flagged[idx]) {
+        continue;
+      }
+      const pt = new Point(pos.x, pos.y);
+      try {
+        let isUninferred = false;
+        const boardCell = this.wasmGame.cell(pt);
+        try {
+          const inferred = boardCell.inferred();
+          try {
+            isUninferred = inferred.is_none();
+          } finally {
+            inferred.free();
+          }
+        } finally {
+          boardCell.free();
+        }
+        if (!isUninferred) {
+          continue;
+        }
+        try {
+          if (this.fateMode === 'HEAVEN') {
+            this.wasmGame.ensure_safe_with_timeout(pt, 150, fillRandomBytes);
+          } else {
+            this.wasmGame.ensure_mine_with_timeout(pt, 150, fillRandomBytes);
+          }
+        } catch {
+          this.emitBoardEvent(BoardEventType.FATE_FAILED);
+        }
+      } finally {
+        pt.free();
+      }
+    }
   }
 
   private syncFromWasm(attributes?: Record<string, unknown>): void {

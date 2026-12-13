@@ -21,12 +21,17 @@ Play online: <https://asciibits.github.io/minesweeper/>
   - **3BV & WR min:** Filter by 3BV range, with optional world-record minimum 3BV enforcement on standard presets (Expert: 100, Intermediate: 30, Beginner: 2).
   - **Difficulty Score & Deduction Levels:** Filter by solver difficulty score (0–15) and require or prohibit specific deduction types (*Pair*, *Endgame Mine Count*, *Triple Linear*, *Triple Coupled*, *Bifurcation*, *Mine Count*, *Complex*).
 - **Hints & Analysis:**
-  - **Single hint**, **All inferences**, and **Probabilities** overlays triggered by configurable modifier hotkeys (`Shift`, `Ctrl`, `Alt`, `Meta`).
-  - **Hint emoji:** Optional live reset-button face reflecting the easiest available move (Basic/Pair logic, harder logic, ≤30% guess, or >30% guess).
+  - **Single hint**, **All inferences**, and **Probabilities** overlays triggered by `Shift`, `Ctrl`, and `Alt` (with `?` indicating estimated probabilities on overly complex frontiers).
+  - **Hint emoji:** Optional live reset-button face reflecting the easiest available move (Basic/Pair logic, harder logic, ≤30% guess, >30% guess, or estimated probability).
   - Displays **3BV** and **Difficulty** stats below the board after the first click.
+- **Fate Mode:**
+  - **Heaven / Normal / Hell:** Optionally coerce un-inferred (ambiguous) cells to be safe (`Heaven`) or mines (`Hell`) when opened, with a brief `😵‍💫` indicator if resampling times out.
+- **Pause & Help:**
+  - **Pause mode:** Pause button and `P` hotkey (auto-pauses when a menu or Help is open; `Escape` or clicking the board resumes), hiding cell states and stopping the timer.
+  - **Help:** Quick Help popup (`?` / `F1`) and a full Help page (`help.html`) with visual Solve Level mini-boards.
 - **Play Style & Controls:**
   - Configurable **Back-button undo**, **Single-click chord**, **Right-click chord**, and **Open on press**.
-  - Full keyboard navigation (arrow keys + `Space`/`Enter` to open/chord, `F` to flag, `?`/`F1` for Help).
+  - Full keyboard navigation (arrow keys + `Space`/`Enter` to open/chord, `F` to flag, `P` to pause, `?`/`F1` for Help).
   - **Color Palette:** System, Light, and Dark themes.
   - **Board Builder:** Shareable URL state and a companion Board Builder page.
 

@@ -5,6 +5,7 @@ import {
   BoardEventType,
   CellEventType,
   DifficultyLevelRule,
+  FateMode,
   GameCellEvent,
   GameEngine,
   OpeningRestrictions,
@@ -93,6 +94,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly systemColor: HTMLInputElement;
   private readonly lightColor: HTMLInputElement;
   private readonly darkColor: HTMLInputElement;
+  private readonly heavenFate: HTMLInputElement;
+  private readonly normalFate: HTMLInputElement;
+  private readonly hellFate: HTMLInputElement;
   private readonly noMineElement: HTMLInputElement;
   private readonly openAreaElement: HTMLInputElement;
   private readonly minePossibleElement: HTMLInputElement;
@@ -120,6 +124,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
   private suppressOverlayClick = false;
+  private fateMode: FateMode = 'NORMAL';
+  private fateFailedTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private readonly win: Window,
@@ -221,6 +227,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.systemColor = elements.systemColor;
     this.lightColor = elements.lightColor;
     this.darkColor = elements.darkColor;
+    this.heavenFate = elements.heavenFate;
+    this.normalFate = elements.normalFate;
+    this.hellFate = elements.hellFate;
     this.noMineElement = elements.noMineElement;
     this.openAreaElement = elements.openAreaElement;
     this.minePossibleElement = elements.minePossibleElement;
@@ -338,6 +347,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.systemColor.addEventListener('change', colorPaletteChangeHandler);
     this.lightColor.addEventListener('change', colorPaletteChangeHandler);
     this.darkColor.addEventListener('change', colorPaletteChangeHandler);
+    const fateChangeHandler = (e: Event) => this.handleFateEvent(e);
+    this.heavenFate.addEventListener('change', fateChangeHandler);
+    this.normalFate.addEventListener('change', fateChangeHandler);
+    this.hellFate.addEventListener('change', fateChangeHandler);
     const playStyleChangeHandler = (e: Event) => this.handlePlayStyleChange(e);
     this.allowUndoElement.addEventListener('change', playStyleChangeHandler);
     this.singleClickChordElement.addEventListener(
@@ -582,6 +595,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.bodyElement.classList.remove('in_progress');
           this.bodyElement.classList.remove('explode');
           this.bodyElement.classList.remove('complete');
+          this.bodyElement.classList.remove('fate-failed');
+          clearTimeout(this.fateFailedTimer);
           this.updateBoardId();
         }
         this.minefieldBoardWrapper.classList.remove('blank');
@@ -594,6 +609,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case BoardEventType.CELLS_OPENED:
         this.requestBoardEncode(e.attributes);
         this.updateResetFace();
+        break;
+      case BoardEventType.FATE_FAILED:
+        clearTimeout(this.fateFailedTimer);
+        this.bodyElement.classList.add('fate-failed');
+        this.fateFailedTimer = setTimeout(() => {
+          this.bodyElement.classList.remove('fate-failed');
+        }, 1000);
         break;
     }
   }
@@ -962,6 +984,38 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
   }
 
+  private handleFateEvent(e: Event) {
+    if (e.defaultPrevented) return;
+    this.setFateMode((e.target as HTMLInputElement).value as FateMode);
+    this.saveState();
+    e.preventDefault();
+  }
+
+  private setFateMode(fate: FateMode) {
+    switch (fate) {
+      case 'HEAVEN':
+        this.bodyElement.classList.add('heaven-mode');
+        this.bodyElement.classList.remove('hell-mode');
+        this.heavenFate.checked = true;
+        break;
+      case 'NORMAL':
+        this.bodyElement.classList.remove('heaven-mode');
+        this.bodyElement.classList.remove('hell-mode');
+        this.normalFate.checked = true;
+        break;
+      case 'HELL':
+        this.bodyElement.classList.remove('heaven-mode');
+        this.bodyElement.classList.add('hell-mode');
+        this.hellFate.checked = true;
+        break;
+      default:
+        return;
+    }
+    this.fateMode = fate;
+    this.game.setFateMode(fate);
+    this.updateResetFace();
+  }
+
   private handlePlayStyleChange(e: Event) {
     if (e.defaultPrevented) return;
     this.saveState();
@@ -1257,6 +1311,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     return {
       colorPalette,
+      fateMode: this.fateMode,
       width,
       height,
       mineCount,
@@ -1286,6 +1341,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private setSettings(configState?: ConfigState | null) {
     this.setColorPalette(configState?.colorPalette ?? 'SYSTEM');
+    this.setFateMode(configState?.fateMode ?? 'NORMAL');
     switch (configState?.initialClick) {
       case OpeningRestrictions.NO_MINE:
         this.noMineElement.checked = true;
@@ -1611,6 +1667,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       'guess-estimated',
     );
     if (
+      this.fateMode !== 'NORMAL' ||
       !this.enableHintFaceElement.checked ||
       !this.game.isStarted() ||
       this.game.isComplete() ||
@@ -1965,6 +2022,7 @@ interface HintsConfig {
 
 interface ConfigState {
   colorPalette?: 'SYSTEM' | 'LIGHT' | 'DARK';
+  fateMode?: FateMode;
   width?: number;
   height?: number;
   mineCount?: number;
@@ -2256,6 +2314,15 @@ function getDocumentElements(win: Window) {
   const darkColor = window.document.getElementById(
     'dark_color',
   ) as HTMLInputElement;
+  const heavenFate = window.document.getElementById(
+    'heaven_fate',
+  ) as HTMLInputElement;
+  const normalFate = window.document.getElementById(
+    'normal_fate',
+  ) as HTMLInputElement;
+  const hellFate = window.document.getElementById(
+    'hell_fate',
+  ) as HTMLInputElement;
   const noMineElement = window.document.getElementById(
     'no_mine',
   ) as HTMLInputElement;
@@ -2396,6 +2463,7 @@ function getDocumentElements(win: Window) {
 
   const settingsMenu = new Menu(settingsMenuElement, settingsMenuPulldown, [
     [systemColor, lightColor, darkColor],
+    [heavenFate, normalFate, hellFate],
     [allowUndoElement],
     [singleClickChordElement],
     [allowFlagChordElement],
@@ -2440,6 +2508,9 @@ function getDocumentElements(win: Window) {
     systemColor,
     lightColor,
     darkColor,
+    heavenFate,
+    normalFate,
+    hellFate,
     noMineElement,
     openAreaElement,
     minePossibleElement,
