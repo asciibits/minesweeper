@@ -605,11 +605,21 @@
             <label for="enable_hint_face" class="switch"></label>
           </div>
         </fieldset>
-        <div class="menu_link">
-          Open in
-          <a id="board_builder_link" href="./board_builder?" tabindex="-1">
-            Board Builder
-          </a>
+        <div class="menu_link menu_links_row">
+          <span>
+            Open in
+            <a id="board_builder_link" href="./board_builder?" tabindex="-1">
+              Board Builder
+            </a>
+          </span>
+          <button
+            type="button"
+            id="menu_help_button"
+            class="menu_help_link"
+            tabindex="-1"
+          >
+            Help
+          </button>
         </div>
       </div>
 
@@ -621,6 +631,233 @@
         ></button>
       </div>
     </div>
+
+    <div class="help_button_wrapper">
+      <button
+        type="button"
+        id="help_button"
+        class="help_button"
+        title="Help (?)"
+        aria-label="Help"
+      ></button>
+    </div>
+
+    <dialog id="help_dialog" class="help_dialog" aria-labelledby="help_title">
+      <div class="help_dialog_header">
+        <h2 id="help_title">Minesweeper Help</h2>
+        <button
+          type="button"
+          id="help_close_button"
+          class="help_close_button"
+          aria-label="Close help"
+        >
+          &times;
+        </button>
+      </div>
+      <div class="help_dialog_body">
+        <section>
+          <h3>How to Play</h3>
+          <p>
+            Uncover every safe cell on the grid without clicking a mine. Each
+            revealed number tells you how many mines are hidden in the 8
+            surrounding cells.
+          </p>
+          <ul>
+            <li>
+              <strong>Open a cell:</strong> Left-click (or press
+              <code>Space</code> / <code>Enter</code>).
+            </li>
+            <li>
+              <strong>Flag a mine:</strong> Right-click an unopened cell (or
+              press <code>F</code>) to mark it.
+            </li>
+            <li>
+              <strong>Chord:</strong> When an open number already has the
+              matching number of adjacent flags, chording opens all remaining
+              unflagged neighbors at once.
+            </li>
+            <li>
+              <strong>New / Reset game:</strong> Click the emoji button in the
+              top center of the board at any time to start a fresh game.
+            </li>
+            <li>
+              <strong>Board stats:</strong> After your first click, the board's
+              <em>3BV</em> (minimum clicks needed to clear) and
+              <em>Difficulty</em> are shown below the board.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>Board Menu (Top-Left)</h3>
+          <h4>Board Configuration</h4>
+          <ul>
+            <li>
+              <strong>Presets:</strong> Quickly switch between
+              <em>Expert</em> (30&times;16, 99 mines),
+              <em>Intermediate</em> (16&times;16, 40 mines), and
+              <em>Beginner</em> (9&times;9, 10 mines).
+            </li>
+            <li>
+              <strong>Width / Height / Mines:</strong> Customize any board
+              dimensions and mine count.
+            </li>
+          </ul>
+
+          <h4>Opening Style</h4>
+          <ul>
+            <li>
+              <strong>No Mine:</strong> Your first click is guaranteed never to
+              be a mine.
+            </li>
+            <li>
+              <strong>Open Area:</strong> Your first click is always a zero
+              (opens a blank region).
+            </li>
+            <li>
+              <strong>Possible Mine:</strong> Purely random board; even the
+              first click can be a mine.
+            </li>
+          </ul>
+
+          <h4>Board Criteria</h4>
+          <ul>
+            <li>
+              <strong>No Guess:</strong> Generates boards that can be solved
+              entirely by logic without guessing (forces <em>Open Area</em>).
+              Selecting any Difficulty Score or Difficulty Level filter also
+              enables No Guess.
+            </li>
+            <li>
+              <strong>Multi-worker search:</strong> Uses parallel Web Workers to
+              speed up board generation when searching for strict criteria.
+            </li>
+            <li>
+              <strong>3BV &amp; WR min:</strong> Restricts boards to a target
+              3BV range (up to 75% of cells). When playing a standard preset,
+              <em>WR min</em> enforces world-record minimum 3BV (Expert: 100,
+              Intermediate: 30, Beginner: 2).
+            </li>
+            <li>
+              <strong>Difficulty Score:</strong> Filters boards by solver
+              difficulty score (0&ndash;15: Easy &le; 1.5, Average &le; 3.0,
+              Hard &le; 7.0, Insane &le; 15).
+            </li>
+            <li>
+              <strong>Difficulty Levels:</strong> Set each deduction type
+              (<em>Pair</em>, <em>Endgame Mine Count</em>,
+              <em>Triple Linear</em>, <em>Triple Coupled</em>,
+              <em>Bifurcation</em>, <em>Mine Count</em>, <em>Complex</em>) to
+              <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em>.
+            </li>
+            <li>
+              <strong>Est. search &amp; Reset:</strong> Shows the estimated
+              generation time for the active criteria; <em>Reset</em> restores
+              all criteria to defaults. During a long search, you can
+              <em>Cancel</em> or <em>Use Hardest</em> found so far.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>Settings Menu (Top-Right)</h3>
+          <h4>Color Palette</h4>
+          <ul>
+            <li>
+              <strong>System Color / Light / Dark:</strong> Switch between
+              automatic OS theme matching, light mode, and dark mode.
+            </li>
+          </ul>
+
+          <h4>Play Style</h4>
+          <ul>
+            <li>
+              <strong>Back-button undo:</strong> Use the browser's back and
+              forward buttons to undo or redo moves, including game-ending
+              moves.
+            </li>
+            <li>
+              <strong>Single-click chord:</strong> Chord an open number with a
+              single primary click instead of pressing both mouse buttons.
+            </li>
+            <li>
+              <strong>Right-click chord:</strong> Allow the secondary (flag)
+              button to chord when clicked on an open cell.
+            </li>
+            <li>
+              <strong>Open on press:</strong> Open cells immediately on mouse
+              press rather than waiting for button release.
+            </li>
+          </ul>
+
+          <h4>Hints</h4>
+          <p>
+            Enable any hint and hold its modifier hotkey (configurable to
+            <code>Shift</code>, <code>Ctrl</code>, <code>Alt</code>, or
+            <code>Meta</code>) to preview deductions without interrupting your
+            game:
+          </p>
+          <ul>
+            <li>
+              <strong>Single hint</strong> (default <code>Shift</code>):
+              Highlights the easiest logical move (or best guess) in green.
+            </li>
+            <li>
+              <strong>All inferences</strong> (default <code>Ctrl</code>):
+              Highlights all logically deduced safe cells (green), mines (red),
+              and incorrect flags.
+            </li>
+            <li>
+              <strong>Probabilities</strong> (default <code>Alt</code>): Shows
+              mine percentages (<code>&lt;1</code> to <code>&gt;99</code>) in
+              unopened cells, with guaranteed safe/mine cells highlighted and
+              incorrect flags flagged.
+            </li>
+            <li>
+              <strong>Hint emoji:</strong> Updates the reset face during play
+              based on the easiest available move: grinning (Basic/Pair logic),
+              thinking (harder logic), raised eyebrow (&le;30% mine guess), or
+              angry (&gt;30% mine guess).
+            </li>
+          </ul>
+
+          <h4>Board Builder</h4>
+          <ul>
+            <li>
+              <strong>Open in Board Builder:</strong> Opens the current board in
+              the Board Builder editor.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>Shortcuts</h3>
+          <ul>
+            <li>
+              <code>?</code> or <code>F1</code>: Open or close this Help page.
+            </li>
+            <li><code>Escape</code>: Close Help or active menu.</li>
+            <li>
+              Arrow keys + <code>Space</code> / <code>Enter</code> /
+              <code>F</code>: Navigate cells, open/chord, and toggle flags.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>Project</h3>
+          <p>
+            Source code and issue tracker on GitHub:
+            <a
+              href="https://github.com/asciibits/minesweeper"
+              target="_blank"
+              rel="noopener noreferrer"
+              >github.com/asciibits/minesweeper</a
+            >
+          </p>
+        </section>
+      </div>
+    </dialog>
 
     <div class="board_container">
       <div

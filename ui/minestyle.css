@@ -257,7 +257,7 @@ body {
   width: 100%;
   height: 1.5rem;
   background-color: var(--text-subdued);
-  mask-size: contain;
+  mask-size: 78%;
   mask-repeat: no-repeat;
   mask-position: 50%;
 }
@@ -557,7 +557,7 @@ input:invalid {
   width: 100%;
   height: 100%;
   background-color: var(--text-subdued);
-  mask-size: contain;
+  mask-size: 78%;
   mask-repeat: no-repeat;
   mask-position: 50%;
 }
@@ -665,6 +665,31 @@ input:invalid {
   outline: dashed 0.05rem var(--text-highlight);
 }
 
+.menu_links_row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.menu_help_link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--link-color);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.menu_help_link:hover {
+  color: var(--text-highlight);
+}
+
+.menu_help_link:focus-visible {
+  outline: dashed 0.05rem var(--text-highlight);
+}
+
 .board.blank {
   visibility: hidden;
 }
@@ -727,6 +752,7 @@ input:invalid {
   height: 3rem;
   border-width: 0.4rem;
   padding: 0;
+  pointer-events: auto;
   background-color: var(--board-background-color);
 
   /* This is a "chevron up square" from boxicons.com */
@@ -1180,6 +1206,199 @@ body.hunting * {
 
 .tooltip[hidden] {
   display: none;
+}
+
+.help_button_wrapper {
+  position: fixed;
+  top: 0;
+  right: 1.65rem;
+  z-index: 2;
+  width: 1.5rem;
+  height: 1.5rem;
+  background-color: color-mix(
+    in srgb,
+    var(--background-color) 40%,
+    transparent
+  );
+  backdrop-filter: blur(6px);
+  border-bottom-left-radius: 0.35rem;
+  border-bottom-right-radius: 0.35rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  transition: all 0.2s ease;
+}
+
+.help_button_wrapper:hover {
+  width: 1.8rem;
+  height: 1.8rem;
+  background-color: color-mix(
+    in srgb,
+    var(--background-color) 80%,
+    transparent
+  );
+}
+
+.help_button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background-color: var(--text-subdued);
+  mask-size: 78%;
+  mask-repeat: no-repeat;
+  mask-position: 50%;
+  mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iY3VycmVudENvbG9yIj48cGF0aCBkPSJNMTIgMkM2LjQ5IDIgMiA2LjQ5IDIgMTJzNC40OSAxMCAxMCAxMCAxMC00LjQ5IDEwLTEwUzE3LjUxIDIgMTIgMm0wIDE4Yy00LjQxIDAtOC0zLjU5LTgtOHMzLjU5LTggOC04IDggMy41OSA4IDgtMy41OSA4LTggOCIvPjxwYXRoIGQ9Ik0xMiA3LjVjLTEuNjUgMC0zIDEuMzUtMyAzaDJjMC0uNTUuNDUtMSAxLTFzMSAuNDUgMSAxLS40NSAxLTEgMWgtMXYyaDFjMS42NSAwIDMtMS4zNSAzLTNzLTEuMzUtMy0zLTNNMTEgMTQuNWgydjJoLTJ6Ii8+PC9zdmc+);
+  cursor: pointer;
+}
+
+.help_button:hover {
+  background-color: var(--text-highlight);
+}
+
+.help_button_wrapper:has(.help_button:focus-visible)::after {
+  content: '';
+  position: absolute;
+  top: 10%;
+  left: 10%;
+  width: 75%;
+  height: 75%;
+  border: 0.05rem dashed var(--text-subdued);
+  pointer-events: none;
+}
+
+.help_dialog {
+  margin: auto;
+  max-width: min(44rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 3rem);
+  width: 100%;
+  padding: 0;
+  border: 0.08rem solid var(--text-subdued);
+  border-radius: 0.75rem;
+  background-color: color-mix(
+    in srgb,
+    var(--background-color) 94%,
+    transparent
+  );
+  backdrop-filter: blur(10px);
+  color: var(--text-color);
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.help_dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.help_dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(2px);
+}
+
+.help_dialog_header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1.25rem;
+  border-bottom: 0.06rem solid
+    color-mix(in srgb, var(--text-subdued) 35%, transparent);
+}
+
+.help_dialog_header h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  color: var(--text-highlight);
+}
+
+.help_close_button {
+  background: transparent;
+  border: none;
+  color: var(--text-subdued);
+  font-size: 1.5rem;
+  line-height: 1;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.35rem;
+  cursor: pointer;
+}
+
+.help_close_button:hover {
+  color: var(--text-highlight);
+  background-color: color-mix(in srgb, var(--text-subdued) 18%, transparent);
+}
+
+.help_close_button:focus-visible {
+  outline: dashed 0.05rem var(--text-highlight);
+}
+
+.help_dialog_body {
+  padding: 1rem 1.25rem 1.25rem;
+  overflow-y: auto;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-subdued) transparent;
+}
+
+.help_dialog_body::-webkit-scrollbar {
+  width: 0.45rem;
+}
+
+.help_dialog_body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.help_dialog_body::-webkit-scrollbar-thumb {
+  background-color: var(--text-subdued);
+  border-radius: 0.25rem;
+}
+
+.help_dialog_body section + section {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 0.06rem solid
+    color-mix(in srgb, var(--text-subdued) 25%, transparent);
+}
+
+.help_dialog_body h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+  color: var(--text-highlight);
+}
+
+.help_dialog_body h4 {
+  margin: 0.75rem 0 0.35rem;
+  font-size: 0.92rem;
+  color: var(--text-subdued);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.help_dialog_body p {
+  margin: 0 0 0.5rem;
+}
+
+.help_dialog_body ul {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.help_dialog_body li + li {
+  margin-top: 0.3rem;
+}
+
+.help_dialog_body code {
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.25rem;
+  background-color: color-mix(in srgb, var(--text-subdued) 18%, transparent);
+  font-size: 0.85em;
+}
+
+.help_dialog_body a {
+  color: var(--link-color);
 }
 
 #debug_element {

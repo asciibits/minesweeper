@@ -110,10 +110,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly mineFieldBoard: HTMLElement;
   private readonly minefieldBoardWrapper: HTMLElement;
   private readonly resetButton: HTMLElement;
-  private readonly resetHeader: HTMLElement;
   private readonly minesRemainingDisplay: DigitalDisplay;
   private readonly timerDisplay: DigitalDisplay;
   private readonly debugElement: HTMLElement;
+  private readonly helpDialog: HTMLDialogElement;
 
   // handler state
   private resetMouseDownButtons = 0;
@@ -239,7 +239,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.mineFieldBoard = elements.mineFieldBoard;
     this.minefieldBoardWrapper = elements.minefieldBoardWrapper;
     this.resetButton = elements.resetButton;
-    this.resetHeader = elements.resetHeader;
     this.minesRemainingDisplay = new DigitalDisplay(
       elements.minesRemainingElements,
     );
@@ -373,6 +372,55 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.win.addEventListener('keyup', e => this.handleHintKeyEvent(e, false));
     this.win.addEventListener('blur', () => this.clearHintOverlays());
 
+    this.helpDialog = elements.helpDialog;
+    const openHelp = () => {
+      this.clearHintOverlays();
+      hide(elements.boardMenu);
+      hide(elements.settingsMenuElement);
+      if (!this.helpDialog.open) {
+        this.helpDialog.showModal();
+      }
+    };
+    const toggleHelp = () => {
+      if (this.helpDialog.open) {
+        this.helpDialog.close();
+      } else {
+        openHelp();
+      }
+    };
+    elements.helpButton.addEventListener('click', toggleHelp);
+    elements.menuHelpButton.addEventListener('click', openHelp);
+    elements.helpCloseButton.addEventListener('click', () =>
+      this.helpDialog.close(),
+    );
+    this.helpDialog.addEventListener('click', e => {
+      if (e.target === this.helpDialog) {
+        this.helpDialog.close();
+      }
+    });
+    this.win.addEventListener('keydown', e => {
+      if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+      const target = e.target as HTMLElement | null;
+      const inTextInput =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLTextAreaElement;
+      if (e.key === 'F1' || (e.key === '?' && !inTextInput)) {
+        e.preventDefault();
+        toggleHelp();
+        return;
+      }
+      if (
+        !this.helpDialog.open &&
+        !isVisible(elements.boardMenu) &&
+        !isVisible(elements.settingsMenuElement) &&
+        this.win.document.activeElement === this.win.document.body &&
+        this.previousActiveCell
+      ) {
+        this.handleCellKeyEvent(e, this.previousActiveCell);
+      }
+    });
+
     this.tooltipElement = win.document.createElement('div');
     this.tooltipElement.className = 'tooltip';
     this.tooltipElement.hidden = true;
@@ -383,11 +431,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.resetButton.addEventListener('click', () => this.rebuildMineField());
     const resetMouseHandler = (e: MouseEvent) => this.handleResetMouseEvent(e);
     const resetTouchHandler = (e: TouchEvent) => this.handleResetTouchEvent(e);
-    this.resetHeader.addEventListener('mousedown', resetMouseHandler);
-    this.resetHeader.addEventListener('mouseup', resetMouseHandler);
-    this.resetHeader.addEventListener('mouseout', resetMouseHandler);
-    this.resetHeader.addEventListener('mouseover', resetMouseHandler);
-    this.resetHeader.addEventListener('touchend', resetTouchHandler);
+    this.resetButton.addEventListener('mousedown', resetMouseHandler);
+    this.resetButton.addEventListener('mouseup', resetMouseHandler);
+    this.resetButton.addEventListener('mouseout', resetMouseHandler);
+    this.resetButton.addEventListener('mouseover', resetMouseHandler);
+    this.resetButton.addEventListener('touchend', resetTouchHandler);
 
     // read in the current settings, if available
     const settings = JSON.parse(
@@ -686,8 +734,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
   }
 
-  private handleCellKeyEvent(event: KeyboardEvent) {
-    const pos = this.getCellForUiEvent(event);
+  private handleCellKeyEvent(
+    event: KeyboardEvent,
+    fallbackCell?: HTMLButtonElement,
+  ) {
+    const pos = this.getCellForUiEvent(event, fallbackCell);
     if (!pos) {
       return;
     }
@@ -718,9 +769,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // capture space so we handle the click on 'keydown' rather than
         // 'keypressed' - it seems more agile in a game environment
         this.processClick(pos, this.singleClickChordElement.checked);
+        fallbackCell?.focus();
         break;
       case 'f':
         this.processFlag(pos);
+        fallbackCell?.focus();
         break;
       case 'Escape':
         // move focus to the reset button
@@ -832,10 +885,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private handleResetMouseEvent(e: MouseEvent) {
     if (e.defaultPrevented) return;
-    if (e.target !== this.resetHeader) {
-      // ignore events happening on children - relies on css
-      // "pointer-events: none" for immediate children, then enabled again on
-      // their descendents.
+    if (e.target !== this.resetButton) {
       return;
     }
     if (e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) {
@@ -878,7 +928,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private handleResetTouchEvent(e: TouchEvent) {
     if (e.defaultPrevented) return;
-    if (e.target !== this.resetHeader) {
+    if (e.target !== this.resetButton) {
       return;
     }
     if (e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) {
@@ -1444,6 +1494,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private getCellForUiEvent(
     event: MouseEvent | KeyboardEvent | TouchEvent,
+    fallbackTarget?: EventTarget,
   ): Position | undefined {
     if (event.defaultPrevented) return undefined;
 
@@ -1465,7 +1516,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       return undefined;
     }
 
-    return getPosition(event.target) ?? {x: 0, y: 0};
+    return getPosition(fallbackTarget ?? event.target) ?? {x: 0, y: 0};
   }
 
   private updateResetFace() {
@@ -1512,6 +1563,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private handleHintKeyEvent(event: KeyboardEvent, isDown: boolean) {
+    if (this.helpDialog.open) {
+      return;
+    }
     if (
       event.key !== 'Shift' &&
       event.key !== 'Control' &&
@@ -2123,6 +2177,18 @@ function getDocumentElements(win: Window) {
   const boardBuilderLink = window.document.getElementById(
     'board_builder_link',
   ) as HTMLAnchorElement;
+  const menuHelpButton = window.document.getElementById(
+    'menu_help_button',
+  ) as HTMLButtonElement;
+  const helpButton = window.document.getElementById(
+    'help_button',
+  ) as HTMLButtonElement;
+  const helpDialog = window.document.getElementById(
+    'help_dialog',
+  ) as HTMLDialogElement;
+  const helpCloseButton = window.document.getElementById(
+    'help_close_button',
+  ) as HTMLButtonElement;
 
   const mineFieldBoard = win.document.getElementById(
     'minefield',
@@ -2132,7 +2198,6 @@ function getDocumentElements(win: Window) {
   ) as HTMLElement;
 
   const resetButton = win.document.getElementById('reset') as HTMLElement;
-  const resetHeader = win.document.getElementById('header') as HTMLElement;
   const minesRemainingElements = [1, 2, 3].map(i =>
     win.document.getElementById('mines_remaining_' + i),
   ) as HTMLElement[];
@@ -2221,11 +2286,13 @@ function getDocumentElements(win: Window) {
     [inferencesKeyElement, enableInferencesElement],
     [probabilitiesKeyElement, enableProbabilitiesElement],
     [enableHintFaceElement],
-    [boardBuilderLink],
+    [boardBuilderLink, menuHelpButton],
   ]);
 
   return {
     bodyElement,
+    boardMenu,
+    settingsMenuElement,
     boardConfigMenu,
     settingsMenu,
     widthElement,
@@ -2270,10 +2337,13 @@ function getDocumentElements(win: Window) {
     probabilitiesKeyElement,
     enableHintFaceElement,
     boardBuilderLink,
+    menuHelpButton,
+    helpButton,
+    helpDialog,
+    helpCloseButton,
     mineFieldBoard,
     minefieldBoardWrapper,
     resetButton,
-    resetHeader,
     minesRemainingElements,
     timerElements,
     debugElement,
