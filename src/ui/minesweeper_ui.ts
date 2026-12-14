@@ -133,7 +133,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly helpDialog: HTMLDialogElement;
 
   // handler state
-  private resetMouseDownButtons = 0;
   private cellMouseDownButtons = 0;
   private cellMouseReleasedButtons = 0;
   private cellTouchStart?: {
@@ -150,7 +149,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private boardZoom = 1;
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
-  private suppressOverlayClick = false;
+  private hasOpenOverlay: () => boolean;
   private fateMode: FateMode = 'NORMAL';
   private fateFailedTimer?: ReturnType<typeof setTimeout>;
 
@@ -449,15 +448,24 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
     this.win.addEventListener('keydown', e => this.handleHintKeyEvent(e, true));
     this.win.addEventListener('keyup', e => this.handleHintKeyEvent(e, false));
-    this.win.addEventListener('blur', () => this.clearHintOverlays());
+    this.win.addEventListener('mouseup', () => {
+      this.cellMouseDownButtons = 0;
+    });
+    this.win.addEventListener('blur', () => {
+      this.cellMouseDownButtons = 0;
+      this.clearLongPressTimer();
+      this.clearHintOverlays();
+    });
 
     this.helpDialog = elements.helpDialog;
-    const hasOpenOverlay = () =>
-      this.helpDialog.open ||
+    const hasOpenDropdown = () =>
       isVisible(elements.shareMenu) ||
-      isVisible(elements.boardMenu) ||
-      isVisible(elements.settingsMenuElement);
+      elements.boardConfigMenu.isOpen() ||
+      elements.settingsMenu.isOpen();
+    const hasOpenOverlay = () => this.helpDialog.open || hasOpenDropdown();
+    this.hasOpenOverlay = hasOpenOverlay;
     const syncOverlayPause = () => {
+      elements.menuBackdrop.hidden = !hasOpenDropdown();
       if (hasOpenOverlay()) {
         if (!this.isPaused()) {
           this.pauseGame();
@@ -469,11 +477,48 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.resumeGame();
       }
     };
+    const closeDropdownOverlays = (except?: HTMLElement) => {
+      if (except !== elements.boardMenu) {
+        elements.boardConfigMenu.close(false);
+      }
+      if (except !== elements.settingsMenuElement) {
+        elements.settingsMenu.close(false);
+      }
+      if (except !== elements.shareMenu && isVisible(elements.shareMenu)) {
+        hide(elements.shareMenu);
+      }
+    };
+    const closeAllOverlays = () => {
+      closeDropdownOverlays();
+      if (this.helpDialog.open) {
+        this.helpDialog.close();
+      }
+      syncOverlayPause();
+    };
+    const toggleMenu = (menu: Menu, menuEl: HTMLElement, keyboard: boolean) => {
+      if (menu.isOpen()) {
+        menu.close(false);
+      } else {
+        this.clearHintOverlays();
+        closeDropdownOverlays(menuEl);
+        if (this.helpDialog.open) {
+          this.helpDialog.close();
+        }
+        menu.open(keyboard);
+      }
+      syncOverlayPause();
+    };
+    elements.boardConfigMenu.setOnToggle(keyboard =>
+      toggleMenu(elements.boardConfigMenu, elements.boardMenu, keyboard),
+    );
+    elements.boardConfigMenu.setOnClose(syncOverlayPause);
+    elements.settingsMenu.setOnToggle(keyboard =>
+      toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard),
+    );
+    elements.settingsMenu.setOnClose(syncOverlayPause);
     const openHelp = () => {
       this.clearHintOverlays();
-      hide(elements.boardMenu);
-      hide(elements.settingsMenuElement);
-      hide(elements.shareMenu);
+      closeDropdownOverlays();
       if (!this.helpDialog.open) {
         this.helpDialog.showModal();
       }
@@ -484,8 +529,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         hide(elements.shareMenu);
       } else {
         this.clearHintOverlays();
-        hide(elements.boardMenu);
-        hide(elements.settingsMenuElement);
+        closeDropdownOverlays(elements.shareMenu);
         if (this.helpDialog.open) {
           this.helpDialog.close();
         }
@@ -550,142 +594,56 @@ class MinesweeperUi implements EncodeBoardIdListener {
     wireCopyButton(elements.shareStateCopy, 'state');
     wireCopyButton(elements.shareViewCopy, 'view');
     elements.pauseButton.addEventListener('click', () => this.togglePause());
-    let pausedTouchOrigin: {id: number; x: number; y: number} | undefined;
+    elements.menuBackdrop.addEventListener('click', e => {
+      e.stopPropagation();
+      closeDropdownOverlays();
+      syncOverlayPause();
+      if (this.win.document.activeElement !== this.bodyElement) {
+        (this.win.document.activeElement as HTMLElement | null)?.blur?.();
+      }
+    });
     let pausedPointerOrigin: {x: number; y: number} | undefined;
-    let pausedGesturePanned = false;
     this.minefieldBoardWrapper.parentElement?.addEventListener(
       'scroll',
       () => {
-        if (this.isPaused() && !hasOpenOverlay()) {
-          pausedGesturePanned = true;
-        }
+        pausedPointerOrigin = undefined;
       },
       {passive: true},
     );
-    const handleOverlayPointerEvent = (e: Event) => {
-      const isPaused = this.isPaused();
-      const overlayOpen = hasOpenOverlay();
-      const isBlocked = isPaused || overlayOpen;
-      if (!isBlocked && !this.suppressOverlayClick) return;
+    this.win.document.addEventListener('pointerdown', e => {
+      if (!this.isPaused() || hasOpenOverlay()) {
+        pausedPointerOrigin = undefined;
+        return;
+      }
+      pausedPointerOrigin = {x: e.screenX, y: e.screenY};
+    });
+    this.win.document.addEventListener('click', e => {
+      if (!this.isPaused() || hasOpenOverlay()) return;
+      const origin = pausedPointerOrigin;
+      pausedPointerOrigin = undefined;
       const target = e.target as Node | null;
       if (!target) return;
       if (
-        isBlocked &&
-        (elements.boardMenu.contains(target) ||
-          elements.settingsMenuElement.contains(target) ||
-          elements.shareMenu.contains(target) ||
-          elements.mobileControlsBar.contains(target) ||
-          this.helpDialog.contains(target) ||
-          elements.helpButton.contains(target) ||
-          elements.shareButton.contains(target) ||
-          elements.pauseButton.contains(target))
+        elements.boardMenu.contains(target) ||
+        elements.settingsMenuElement.contains(target) ||
+        elements.shareMenu.contains(target) ||
+        this.helpDialog.contains(target) ||
+        elements.helpButton.contains(target) ||
+        elements.shareButton.contains(target) ||
+        elements.pauseButton.contains(target) ||
+        elements.mobileControlsBar.contains(target)
       ) {
         return;
       }
-      if (e.type === 'pointercancel' || e.type === 'touchcancel') {
-        this.suppressOverlayClick = false;
-        if (isPaused && !overlayOpen) {
-          pausedGesturePanned = true;
-        }
+      if (
+        origin &&
+        (Math.abs(e.screenX - origin.x) > 10 ||
+          Math.abs(e.screenY - origin.y) > 10)
+      ) {
         return;
       }
-      if (e.type === 'touchstart' && isPaused && !overlayOpen) {
-        const te = e as TouchEvent;
-        if (te.touches.length === 1) {
-          const t = te.touches[0];
-          pausedTouchOrigin = {
-            id: t.identifier,
-            x: t.screenX,
-            y: t.screenY,
-          };
-          pausedGesturePanned = false;
-        } else {
-          pausedGesturePanned = true;
-        }
-        return;
-      }
-      if (e.type === 'touchmove') {
-        if (!isPaused || overlayOpen || !pausedTouchOrigin) return;
-        const te = e as TouchEvent;
-        if (te.touches.length !== 1) {
-          pausedGesturePanned = true;
-          return;
-        }
-        const t = te.touches[0];
-        if (
-          t.identifier !== pausedTouchOrigin.id ||
-          Math.abs(t.screenX - pausedTouchOrigin.x) > 10 ||
-          Math.abs(t.screenY - pausedTouchOrigin.y) > 10
-        ) {
-          pausedGesturePanned = true;
-        }
-        return;
-      }
-      if (e.type === 'pointermove') {
-        if (!isPaused || overlayOpen || !pausedPointerOrigin) return;
-        const pe = e as PointerEvent;
-        if (
-          Math.abs(pe.screenX - pausedPointerOrigin.x) > 10 ||
-          Math.abs(pe.screenY - pausedPointerOrigin.y) > 10
-        ) {
-          pausedGesturePanned = true;
-        }
-        return;
-      }
-      if (e.type === 'pointerdown') {
-        this.suppressOverlayClick = true;
-        const pe = e as PointerEvent;
-        if (isPaused && !overlayOpen) {
-          pausedPointerOrigin = {x: pe.screenX, y: pe.screenY};
-          pausedGesturePanned = false;
-        } else {
-          pausedPointerOrigin = undefined;
-        }
-        if (isVisible(elements.shareMenu)) {
-          hide(elements.shareMenu);
-          syncOverlayPause();
-        }
-        // Allow pointerdown to reach Menu.handleCloseEvent when a menu is open,
-        // while suppressing the subsequent mousedown/mouseup/click on the board.
-        return;
-      }
-      const panned = isPaused && !overlayOpen && pausedGesturePanned;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.type === 'mouseup' || e.type === 'touchend' || e.type === 'click') {
-        if (isPaused && !panned) {
-          this.resumeGame();
-        }
-        if (e.type === 'click' || e.type === 'touchend') {
-          this.suppressOverlayClick = false;
-          pausedTouchOrigin = undefined;
-          pausedPointerOrigin = undefined;
-          pausedGesturePanned = false;
-        }
-      }
-    };
-    for (const eventType of [
-      'pointerdown',
-      'pointermove',
-      'pointercancel',
-      'mousedown',
-      'mouseup',
-      'touchstart',
-      'touchmove',
-      'touchcancel',
-      'touchend',
-      'click',
-    ]) {
-      this.win.document.addEventListener(
-        eventType,
-        handleOverlayPointerEvent,
-        true,
-      );
-    }
-    elements.boardConfigMenu.setOnOpen(syncOverlayPause);
-    elements.boardConfigMenu.setOnClose(syncOverlayPause);
-    elements.settingsMenu.setOnOpen(syncOverlayPause);
-    elements.settingsMenu.setOnClose(syncOverlayPause);
+      this.resumeGame();
+    });
     this.helpDialog.addEventListener('close', syncOverlayPause);
     const toggleHelp = () => {
       if (this.helpDialog.open) {
@@ -717,13 +675,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
         return;
       }
       if (e.key === 'Escape') {
-        if (isVisible(elements.shareMenu)) {
+        if (hasOpenOverlay()) {
           e.preventDefault();
-          hide(elements.shareMenu);
-          syncOverlayPause();
+          closeAllOverlays();
           return;
         }
-        if (this.isPaused() && !hasOpenOverlay()) {
+        if (this.isPaused()) {
           e.preventDefault();
           this.resumeGame();
           return;
@@ -732,16 +689,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (
         (e.key === 'p' || e.key === 'P') &&
         !inTextInput &&
-        !this.helpDialog.open
+        !hasOpenOverlay()
       ) {
         e.preventDefault();
         this.togglePause();
         return;
       }
       if (
-        !this.helpDialog.open &&
-        !isVisible(elements.boardMenu) &&
-        !isVisible(elements.settingsMenuElement) &&
+        !hasOpenOverlay() &&
         this.win.document.activeElement === this.win.document.body &&
         this.previousActiveCell
       ) {
@@ -757,13 +712,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
     // reset related listeners
     this.resetButton.addEventListener('click', () => this.rebuildMineField());
-    const resetMouseHandler = (e: MouseEvent) => this.handleResetMouseEvent(e);
-    const resetTouchHandler = (e: TouchEvent) => this.handleResetTouchEvent(e);
-    this.resetButton.addEventListener('mousedown', resetMouseHandler);
-    this.resetButton.addEventListener('mouseup', resetMouseHandler);
-    this.resetButton.addEventListener('mouseout', resetMouseHandler);
-    this.resetButton.addEventListener('mouseover', resetMouseHandler);
-    this.resetButton.addEventListener('touchend', resetTouchHandler);
 
     // read in the current settings, if available
     const settings = JSON.parse(
@@ -1086,15 +1034,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
         };
         if (
           this.mobileControlsElement.checked &&
-          !this.bodyElement.classList.contains('paused') &&
-          !this.suppressOverlayClick
+          !this.bodyElement.classList.contains('paused')
         ) {
           this.longPressTimer = setTimeout(() => {
             this.longPressTimer = undefined;
             if (
               !this.cellTouchStart ||
-              this.bodyElement.classList.contains('paused') ||
-              this.suppressOverlayClick
+              this.bodyElement.classList.contains('paused')
             ) {
               return;
             }
@@ -1154,10 +1100,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
           // we have a legit touch!
           if (event.cancelable) {
             event.preventDefault();
-          }
-          if (this.suppressOverlayClick) {
-            this.suppressOverlayClick = false;
-            return;
           }
           const cell = this.game.getCellState(pos);
           if (cell.isOpened) {
@@ -1379,81 +1321,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
     e.preventDefault();
   }
 
-  private handleResetMouseEvent(e: MouseEvent) {
-    if (e.defaultPrevented) return;
-    if (this.bodyElement.classList.contains('paused')) {
-      return;
-    }
-    if (e.target !== this.resetButton) {
-      return;
-    }
-    if (e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) {
-      return;
-    }
-    switch (e.type) {
-      case 'mousedown':
-        this.resetMouseDownButtons = e.buttons;
-        if (this.resetMouseDownButtons & 1) {
-          this.resetButton.classList.add('pressed');
-        }
-        // allow the default action to percolate - this allows the reset
-        // button to get focus
-        return;
-      case 'mouseup':
-        // For touch screens, they never get the 'mousedown' event, so give
-        // them a chance to animate the button press
-        const releasedButtons = this.resetMouseDownButtons & ~e.buttons;
-        this.resetMouseDownButtons &= e.buttons;
-        if (releasedButtons & 1) {
-          this.resetButton.classList.add('pressed');
-          setTimeout(() => {
-            this.resetButton.classList.remove('pressed');
-            this.resetButton.click();
-          }, 0);
-        }
-        break;
-      case 'mouseover':
-        this.resetMouseDownButtons &= e.buttons;
-        if (this.resetMouseDownButtons & 1) {
-          this.resetButton.classList.add('pressed');
-        }
-        break;
-      case 'mouseout':
-        this.resetButton.classList.remove('pressed');
-        break;
-    }
-    e.preventDefault();
-  }
-
-  private handleResetTouchEvent(e: TouchEvent) {
-    if (e.defaultPrevented) return;
-    if (this.bodyElement.classList.contains('paused')) {
-      return;
-    }
-    if (e.target !== this.resetButton) {
-      return;
-    }
-    if (e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) {
-      return;
-    }
-    const touches = e.touches.length ? e.touches : e.changedTouches;
-    if (touches.length !== 1) {
-      return;
-    }
-    switch (e.type) {
-      case 'touchend':
-        if (e.cancelable) {
-          // this event is still up for grabs
-          this.resetButton.classList.add('pressed');
-          setTimeout(() => {
-            this.resetButton.classList.remove('pressed');
-            this.resetButton.click();
-          }, 0);
-          e.preventDefault();
-        }
-    }
-  }
-
   /** Update the Game field for a new board */
   private resetBoard() {
     // reset container
@@ -1547,6 +1414,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     viewState?: string,
     elapsedTime?: string,
   ): void {
+    this.pausedByOverlay = false;
     this.bodyElement.classList.remove('paused');
     if (boardIdOrState) {
       let state: KnownBoardState;
@@ -2111,7 +1979,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private handleHintKeyEvent(event: KeyboardEvent, isDown: boolean) {
-    if (this.helpDialog.open || this.bodyElement.classList.contains('paused')) {
+    if (
+      this.hasOpenOverlay() ||
+      this.bodyElement.classList.contains('paused')
+    ) {
       return;
     }
     if (
@@ -2224,7 +2095,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (
       !this.mobileControlsElement.checked ||
       !this.mobileHintsActive ||
-      this.helpDialog.open ||
+      this.hasOpenOverlay() ||
       this.bodyElement.classList.contains('paused') ||
       !this.game.isStarted() ||
       this.game.isComplete() ||
@@ -2344,11 +2215,30 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private initTooltips() {
-    const show = (target: HTMLElement, clientX: number, clientY: number) => {
-      if (this.mobileControlsBar.contains(target)) return;
-      const text = target.dataset['tooltip'];
-      if (!text) return;
+    let activeTarget: HTMLElement | null = null;
+
+    const hide = () => {
       clearTimeout(this.tooltipTimer);
+      this.tooltipElement.hidden = true;
+      activeTarget = null;
+    };
+
+    const show = (target: HTMLElement, clientX: number, clientY: number) => {
+      if (this.mobileControlsBar.contains(target)) {
+        hide();
+        return;
+      }
+      const text = target.dataset['tooltip'];
+      if (!text) {
+        hide();
+        return;
+      }
+      if (activeTarget !== target) {
+        hide();
+        activeTarget = target;
+      } else {
+        clearTimeout(this.tooltipTimer);
+      }
       this.tooltipTimer = setTimeout(() => {
         this.tooltipElement.textContent = text;
         this.tooltipElement.hidden = false;
@@ -2366,12 +2256,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }, 350);
     };
 
-    const hide = () => {
-      clearTimeout(this.tooltipTimer);
-      this.tooltipElement.hidden = true;
-    };
-
-    this.win.document.addEventListener('mouseover', e => {
+    this.win.document.addEventListener('pointerover', e => {
+      if (e.pointerType === 'touch') return;
       const target = (e.target as HTMLElement | null)?.closest?.(
         '[title], [data-tooltip]',
       ) as HTMLElement | null;
@@ -2385,7 +2271,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
       show(target, e.clientX, e.clientY);
     });
-    this.win.document.addEventListener('mouseout', e => {
+    this.win.document.addEventListener('pointerout', e => {
       const related = (e.relatedTarget as HTMLElement | null)?.closest?.(
         '[title], [data-tooltip]',
       );
@@ -2394,6 +2280,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
     });
     this.win.document.addEventListener('pointerdown', hide);
+    this.win.document.addEventListener('keydown', hide);
+    this.win.document.addEventListener('scroll', hide, true);
+    this.win.addEventListener('blur', hide);
   }
 
   /** Handle an asyncronous 'encode board id' response */
@@ -2453,8 +2342,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private resumeGame() {
     this.pausedByOverlay = false;
-    this.suppressOverlayClick = false;
     if (this.bodyElement.classList.contains('paused')) {
+      this.pausedByOverlay = false;
       this.bodyElement.classList.remove('paused');
       this.game.resume();
       this.syncMobileHintOverlays();
@@ -2550,11 +2439,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
 function hide(menu: HTMLElement) {
   menu.classList.remove('active');
+  if (menu.contains(document.activeElement)) {
+    (document.activeElement as HTMLElement).blur();
+  }
 }
 
-function show(menu: HTMLElement) {
+function show(menu: HTMLElement, focusFirst = false) {
   menu.classList.add('active');
-  if (document.activeElement === menu.querySelector('.menu_pulldown')) {
+  if (focusFirst) {
     (menu.querySelector('[tabindex="0"]') as HTMLElement)?.focus();
   }
 }
@@ -2655,7 +2547,7 @@ function getActiveIndex(group: HTMLElement[]): number {
 }
 
 class Menu {
-  private onOpen?: () => void;
+  private onToggle?: (keyboard: boolean) => void;
   private onClose?: () => void;
 
   constructor(
@@ -2664,58 +2556,89 @@ class Menu {
     private readonly menuGroups: HTMLElement[][],
   ) {
     this.menu.addEventListener('keydown', e => this.handleKeyEvent(e));
-    this.menu.addEventListener('focusin', e => this.handleFocusEvent(e));
-    this.menu.addEventListener('focusout', e => this.handleFocusEvent(e));
-    this.menuButton.addEventListener('pointerdown', e =>
-      this.handleToggleEvent(e),
-    );
-    const win = this.menu.getRootNode() as HTMLElement;
-    win.addEventListener('pointerdown', e => this.handleCloseEvent(e));
-    win.addEventListener('keydown', e => this.handleCloseEvent(e));
-    win.addEventListener('focusin', e => this.handleCloseEvent(e));
+    this.menu.addEventListener('focusin', () => {
+      if (this.isOpen()) {
+        this.ensureState();
+      }
+    });
+    this.menuButton.addEventListener('click', e => {
+      if (e.defaultPrevented) return;
+      if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
+      const keyboard = e.detail === 0;
+      if (this.onToggle) {
+        this.onToggle(keyboard);
+      } else if (this.isOpen()) {
+        this.close();
+      } else {
+        this.open(keyboard);
+      }
+    });
   }
 
-  setOnOpen(callback: () => void) {
-    this.onOpen = callback;
+  setOnToggle(callback: (keyboard: boolean) => void) {
+    this.onToggle = callback;
   }
 
   setOnClose(callback: () => void) {
     this.onClose = callback;
   }
 
-  private getGroupIndex(el: HTMLElement) {
+  isOpen(): boolean {
+    return isVisible(this.menu);
+  }
+
+  open(focusFirst = false) {
+    if (this.isOpen()) return;
+    show(this.menu, focusFirst);
+    this.ensureState();
+  }
+
+  close(notify = true) {
+    if (!this.isOpen()) return;
+    hide(this.menu);
+    if (notify) {
+      this.onClose?.();
+    }
+  }
+
+  private getGroupIndex(el: HTMLElement): [number, number] | undefined {
     return this.menuGroups
       .map((g, i) => [i, g.indexOf(el)])
-      .find(r => r[1] >= 0) as [number, number];
+      .find(r => r[1] >= 0) as [number, number] | undefined;
   }
 
   private handleKeyEvent(e: KeyboardEvent) {
-    if (e.defaultPrevented) return;
+    if (!this.isOpen() || e.defaultPrevented) return;
     if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
+
+    if (e.code === 'Escape') {
+      this.close();
+      e.preventDefault();
+      return;
+    }
 
     const el = e.target as HTMLElement;
     const currentIdx = this.getGroupIndex(el);
+    if (!currentIdx) return;
     const group = this.menuGroups[currentIdx[0]];
 
     const moveFocus = (dx: number, dy: number) => {
-      const group =
+      const targetGroup =
         this.menuGroups[
-          ((currentIdx?.[0] ?? -1) + dy + this.menuGroups.length) %
-            this.menuGroups.length
+          (currentIdx[0] + dy + this.menuGroups.length) % this.menuGroups.length
         ];
-      const groupActiveIdx = dy === 0 ? currentIdx[1] : getActiveIndex(group);
+      const groupActiveIdx =
+        dy === 0 ? currentIdx[1] : Math.max(0, getActiveIndex(targetGroup));
 
       const activeElement =
-        group[(groupActiveIdx + dx + group.length) % group.length];
+        targetGroup[
+          (groupActiveIdx + dx + targetGroup.length) % targetGroup.length
+        ];
       activeElement.focus();
       this.ensureState();
     };
 
     switch (e.code) {
-      case 'Escape':
-        hide(this.menu);
-        this.onClose?.();
-        break;
       case 'ArrowDown':
         moveFocus(0, 1);
         break;
@@ -2742,19 +2665,6 @@ class Menu {
         return;
     }
     e.preventDefault();
-  }
-  private handleFocusEvent(e: FocusEvent) {
-    if (e.defaultPrevented) return;
-    switch (e.type) {
-      case 'focusin':
-        show(this.menu);
-        this.onOpen?.();
-        this.ensureState();
-        break;
-      case 'focusout':
-        this.ensureState();
-        break;
-    }
   }
 
   ensureState() {
@@ -2791,61 +2701,22 @@ class Menu {
       item.tabIndex = 0;
     }
 
-    if (document.activeElement === this.menuButton) {
-      item.focus();
-    } else {
-      // focus leaving menu - update the tabbable element to be the group's
-      // current active. This is required for radio buttons (chrome only tabs to
-      // checked radio buttons) but for consistency, we'll apply this to all
-      // groups
-      if (group.length > 1) {
-        const activeElement = group.find(isActive);
-        if (activeElement) {
-          if (activeElement !== item) {
-            item.tabIndex = -1;
-            activeElement.tabIndex = 0;
-          }
-        } else {
-          // if item is a radio button, mark it checked
-          if ((item as HTMLInputElement).type === 'radio') {
-            (item as HTMLInputElement).checked = true;
-          }
+    // update the tabbable element to be the group's current active. This is
+    // required for radio buttons (chrome only tabs to checked radio buttons)
+    // but for consistency, we'll apply this to all groups
+    if (group.length > 1) {
+      const activeElement = group.find(isActive);
+      if (activeElement) {
+        if (activeElement !== item) {
+          item.tabIndex = -1;
+          activeElement.tabIndex = 0;
+        }
+      } else {
+        // if item is a radio button, mark it checked
+        if ((item as HTMLInputElement).type === 'radio') {
+          (item as HTMLInputElement).checked = true;
         }
       }
-    }
-  }
-
-  private handleCloseEvent(e: Event) {
-    if (e.defaultPrevented) return;
-    if (
-      !this.menu.contains(e.target as Node) &&
-      e.target !== this.menuButton &&
-      isVisible(this.menu)
-    ) {
-      hide(this.menu);
-      if (this.menu.contains(document.activeElement)) {
-        (document.activeElement as HTMLElement).blur();
-      }
-      this.onClose?.();
-    }
-  }
-
-  private handleToggleEvent(e: PointerEvent) {
-    if (e.defaultPrevented) return;
-    if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
-
-    if (isVisible(this.menu)) {
-      hide(this.menu);
-      if (this.menu.contains(document.activeElement)) {
-        (document.activeElement as HTMLElement).blur();
-      }
-      this.onClose?.();
-    } else {
-      show(this.menu);
-      this.onOpen?.();
-    }
-    if (e.cancelable) {
-      e.preventDefault();
     }
   }
 }
@@ -2854,6 +2725,9 @@ function getDocumentElements(win: Window) {
   const bodyElement = win.document.getElementsByTagName(
     'body',
   )[0] as HTMLBodyElement;
+  const menuBackdrop = win.document.getElementById(
+    'menu_backdrop',
+  ) as HTMLElement;
   const boardMenu = win.document.getElementById('board_menu') as HTMLElement;
   const boardMenuPulldown = win.document.getElementById(
     'board_menu_pulldown',
@@ -3093,8 +2967,11 @@ function getDocumentElements(win: Window) {
 
   return {
     bodyElement,
+    menuBackdrop,
     boardMenu,
+    boardMenuPulldown,
     settingsMenuElement,
+    settingsMenuPulldown,
     boardConfigMenu,
     settingsMenu,
     widthElement,

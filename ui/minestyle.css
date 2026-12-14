@@ -527,9 +527,21 @@ fieldset legend {
   grid-column: 1/4;
 }
 
+.menu_backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  background-color: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(2px);
+}
+
+.menu_backdrop[hidden] {
+  display: none;
+}
+
 .menu {
   position: fixed;
-  z-index: 4;
+  z-index: 5;
 }
 
 #settings_menu {
@@ -538,15 +550,12 @@ fieldset legend {
 
 .menu_content {
   position: relative;
+  visibility: hidden;
+  pointer-events: none;
   max-height: 0;
   max-width: min(92vw, 22rem);
   overflow: hidden;
   padding: 0 0.75rem;
-  opacity: 0;
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
   opacity: 0;
   font-family:
     system-ui,
@@ -574,6 +583,7 @@ fieldset legend {
 .menu.active .menu_content {
   padding: 0.75rem;
   visibility: visible;
+  pointer-events: auto;
   opacity: 1;
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
@@ -906,11 +916,11 @@ body.complete #reset {
   background-image: url(data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMTI4IDEyOCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmFkaWFsR3JhZGllbnQgaWQ9InByZWZpeF9fYSIgY3g9IjYzLjYiIGN5PSI2Mi45IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgcj0iNTYuOTYiPjxzdG9wIG9mZnNldD0iLjUiIHN0b3AtY29sb3I9IiNmZGUwMzAiLz48c3RvcCBvZmZzZXQ9Ii45MiIgc3RvcC1jb2xvcj0iI2Y3YzAyYiIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2Y0YTIyMyIvPjwvcmFkaWFsR3JhZGllbnQ+PHBhdGggZD0iTTYzLjYgMTE4LjhjLTI3LjkgMC01OC0xNy41LTU4LTU1LjlTMzUuNyA3IDYzLjYgN2MxNS41IDAgMjkuOCA1LjEgNDAuNCAxNC40IDExLjUgMTAuMiAxNy42IDI0LjYgMTcuNiA0MS41cy02LjEgMzEuMi0xNy42IDQxLjRjLTEwLjYgOS4zLTI1IDE0LjUtNDAuNCAxNC41eiIgZmlsbD0idXJsKCNwcmVmaXhfX2EpIi8+PHBhdGggZD0iTTExMS40OSAyOS42N2M1LjMzIDguNiA4LjExIDE4Ljg0IDguMTEgMzAuMjMgMCAxNi45LTYuMSAzMS4yLTE3LjYgNDEuNC0xMC42IDkuMy0yNSAxNC41LTQwLjQgMTQuNS0xOC4wNiAwLTM3LTcuMzUtNDguMTgtMjIuOTQgMTAuNzYgMTcuNjYgMzEgMjUuOTQgNTAuMTggMjUuOTQgMTUuNCAwIDI5LjgtNS4yIDQwLjQtMTQuNSAxMS41LTEwLjIgMTcuNi0yNC41IDE3LjYtNDEuNCAwLTEyLjc0LTMuNDctMjQuMDYtMTAuMTEtMzMuMjN6IiBmaWxsPSIjZWI4ZjAwIi8+PHBhdGggZD0iTTY0IDkzLjgxYy0xMS41MSAwLTE5LjczLTYtMjIuMi05Ljc0YTQuMTUgNC4xNSAwIDAxLS41LTQuMjJjLjQ3LS44OSAxLjQtMS40NCAyLjQxLTEuNDEuMzcgMCAuNzQuMDYgMS4wOS4xN0E2NS4wNyA2NS4wNyAwIDAwNjQgODEuMzljNi41LjA0IDEyLjk4LS45IDE5LjItMi43OC4zNS0uMTEuNzItLjE3IDEuMDktLjE3IDEuMDEtLjAzIDEuOTQuNTIgMi40MSAxLjQxYTQuMTUgNC4xNSAwIDAxLS41IDQuMjJjLTIuNDcgMy43Ni0xMC42OSA5Ljc0LTIyLjIgOS43NHpNMTI0IDQ1LjQycy00LjI2LjA5LTQuMjYgMy41YzAgOC40Mi4xIDI2LjQ5LTIyIDI2LjQ5LTE3LjY2IDAtMjYuMDktOS4xMi0yNy41MS0xOS4xOS0uNTgtNC4xOS0yLTguNzUtNi4yNy04Ljc1cy01LjY1IDQuNTMtNi4yMyA4Ljc1Yy0xLjQyIDEwLjA3LTkuODUgMTkuMTktMjcuNTEgMTkuMTktMjIuMDYgMC0yMi0xOC4wNy0yMi0yNi40OSAwLTMuNDEtNC4yNi0zLjUtNC4yNi0zLjV2LTguMzRhMTQ4LjYgMTQ4LjYgMCAwMTIwLjY1LTEuMjZjMTIuNDggMCAxNy40NSAwIDI3LjM4IDEgNS44Ny41OCAxMiAuNjUgMTIgLjY1czYuMS0uMDcgMTItLjY1YzkuOTMtMSAxNC45LTEgMjcuMzgtMSA2LjktLjA2IDEzLjc5LjM3IDIwLjYzIDEuMjZ6IiBmaWxsPSIjNDIyYjBkIi8+PGcgZmlsbD0iIzg5NjAyNCI+PHBhdGggZD0iTTIxLjEyIDUyYy0uMSAxLjYtLjc0IDMuMDgtMi4zMSAzLjM4LS4xOC4wMy0uMzUuMDUtLjUzLjA1QTIuODg4IDIuODg4IDAgMDExNS40NCA1M2MtLjYxLTIuNzYuMDYtNS42NSAxLjgyLTcuODZhOC41IDguNSAwIDAxNi41OC0zLjA4YzEuNTEtLjE0IDIuODUuOTcgMi45OSAyLjQ4IDAgLjAzLjAxLjA2LjAxLjEgMCAxLjg4LTEuNSAyLjY4LTMgMy4yLTEuNjQuNzQtMi43IDIuMzYtMi43MiA0LjE2ek04NC43IDUyYy0uMDkgMS42LS43NCAzLjA4LTIuMyAzLjM4QTIuOSAyLjkgMCAwMTc5IDUzYy0uNjEtMi43Ni4wNi01LjY1IDEuODItNy44NmE4LjUyIDguNTIgMCAwMTYuNTktMy4wOGMxLjUxLS4xNCAyLjg1Ljk3IDIuOTkgMi40OCAwIC4wMy4wMS4wNi4wMS4xIDAgMS44OC0xLjUgMi42OC0zIDMuMkE0LjYyNCA0LjYyNCAwIDAwODQuNyA1MnoiLz48L2c+PC9zdmc+);
 }
 
-body.paused #reset {
+body.paused #reset,
+body.paused .minefield .cell {
   pointer-events: none;
 }
 
-#reset.pressed,
 body:not(.paused) #reset:active {
   border-color: var(--board-border-dark) var(--board-border-light)
     var(--board-border-light) var(--board-border-dark);
@@ -1451,7 +1461,7 @@ body.in_progress.paused .pause_button {
   position: fixed;
   top: 0;
   right: 3.3rem;
-  z-index: 2;
+  z-index: 5;
   width: 1.5rem;
   height: 1.5rem;
   background-color: color-mix(
@@ -1513,7 +1523,7 @@ body:not(.in_progress) .share_button_wrapper {
   position: fixed;
   top: 2rem;
   right: 3.3rem;
-  z-index: 3;
+  z-index: 5;
   width: fit-content;
   pointer-events: none;
   opacity: 0;
@@ -1561,7 +1571,7 @@ body:not(.in_progress) .share_button_wrapper {
   position: fixed;
   top: 0;
   right: 1.65rem;
-  z-index: 2;
+  z-index: 5;
   width: 1.5rem;
   height: 1.5rem;
   background-color: color-mix(
@@ -2004,14 +2014,19 @@ body:not(.mobile_controls) .touch_dependent_row {
 }
 
 body.mobile_controls .pause_button_wrapper,
-body.mobile_controls .pause_button_wrapper:hover,
+body.mobile_controls .pause_button_wrapper:hover {
+  width: 2.25rem;
+  height: 2.25rem;
+  z-index: 3;
+}
+
 body.mobile_controls .share_button_wrapper,
 body.mobile_controls .share_button_wrapper:hover,
 body.mobile_controls .help_button_wrapper,
 body.mobile_controls .help_button_wrapper:hover {
   width: 2.25rem;
   height: 2.25rem;
-  z-index: 3;
+  z-index: 5;
 }
 
 body.mobile_controls .menu_pulldown_wrapper,
@@ -2036,7 +2051,7 @@ body.mobile_controls .pause_button_wrapper {
 body.mobile_controls .share_menu {
   top: 2.5rem;
   right: 4.8rem;
-  z-index: 4;
+  z-index: 5;
 }
 
 .mobile_zoom_group {
