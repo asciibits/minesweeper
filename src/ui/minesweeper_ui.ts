@@ -1475,7 +1475,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.enableProbabilitiesElement.checked =
       configState?.hints?.probabilitiesEnabled ?? true;
     this.enableHintFaceElement.checked =
-      configState?.hints?.hintFaceEnabled ?? false;
+      configState?.hints?.hintFaceEnabled ?? true;
     this.multiWorkerHuntElement.checked = configState?.multiWorkerHunt ?? true;
     this.huntWorker.setWorkerCount(
       this.multiWorkerHuntElement.checked ? undefined : 1,
