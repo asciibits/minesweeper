@@ -8,6 +8,7 @@ import {
   FateMode,
   GameCellEvent,
   GameEngine,
+  MAX_DIFFICULTY_SCORE,
   OpeningRestrictions,
   Position,
 } from '../minesweeper/game_engine.js';
@@ -219,7 +220,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.noGuessElement.checked = false;
       this.wrBbbvElement.checked = true;
       this.difficultyMinElement.value = '0';
-      this.difficultyMaxElement.value = '15';
+      this.difficultyMaxElement.value = String(MAX_DIFFICULTY_SCORE);
       this.updateDifficultyRange();
       const bbbvLimit = this.getBbbvLimit();
       this.bbbvMinElement.value = '0';
@@ -319,7 +320,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.difficultyMinElement,
       this.difficultyMaxElement,
       this.difficultyScoreRange,
-      () => 15,
+      () => MAX_DIFFICULTY_SCORE,
       0.5,
       changed => this.updateDifficultyRange(changed),
     );
@@ -331,39 +332,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
       1,
       changed => this.updateBbbvRange(changed),
     );
-    this.difficultyScoreRange.addEventListener('pointerdown', e => {
-      if (
-        e.target === this.difficultyMinElement ||
-        e.target === this.difficultyMaxElement
-      ) {
-        return;
-      }
-      const rect = this.difficultyScoreRange.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = Math.min(
-        Math.max((e.clientX - rect.left) / rect.width, 0),
-        1,
-      );
-      const clicked = Math.round(ratio * 15 * 2) / 2;
-      const minVal = this.difficultyMinElement.valueAsNumber;
-      const maxVal = this.difficultyMaxElement.valueAsNumber;
-      const moveMin =
-        clicked < minVal ||
-        (clicked <= maxVal &&
-          Math.abs(clicked - minVal) <= Math.abs(clicked - maxVal));
-      if (moveMin) {
-        this.difficultyMinElement.value = String(clicked);
-        this.updateDifficultyRange('MIN');
-      } else {
-        this.difficultyMaxElement.value = String(clicked);
-        this.updateDifficultyRange('MAX');
-      }
-      this.updateHuntEstimate();
-      this.saveState();
-      if (!this.game.isStarted()) {
-        this.rebuildMineField();
-      }
-    });
     for (const el of this.difficultyLevelElements) {
       el.addEventListener('change', () => {
         this.syncNoGuessForDifficultyCriteria();
@@ -1615,8 +1583,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.difficultyMinElement.value = String(
       configState?.boardCriteria?.minDifficulty ?? 0,
     );
+    const savedMaxDiff = configState?.boardCriteria?.maxDifficulty;
     this.difficultyMaxElement.value = String(
-      configState?.boardCriteria?.maxDifficulty ?? 15,
+      savedMaxDiff === undefined ||
+        ((savedMaxDiff === 15 || savedMaxDiff === 20) &&
+          !configState?.boardCriteria?.noGuess)
+        ? MAX_DIFFICULTY_SCORE
+        : savedMaxDiff,
     );
     this.updateDifficultyRange();
     this.wrBbbvElement.checked = configState?.boardCriteria?.wrMinBbbv ?? true;
@@ -1641,7 +1614,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private syncNoGuessForDifficultyCriteria() {
     const hasDifficultyCriteria =
       this.difficultyMinElement.valueAsNumber > 0 ||
-      this.difficultyMaxElement.valueAsNumber < 15 ||
+      this.difficultyMaxElement.valueAsNumber < MAX_DIFFICULTY_SCORE ||
       this.difficultyLevelElements.some(el => el.value !== 'ALLOWED');
     if (hasDifficultyCriteria) {
       this.noGuessElement.checked = true;
@@ -1873,7 +1846,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.difficultyMaxElement,
       this.difficultyScoreRange,
       this.difficultyScoreValue,
-      15,
+      MAX_DIFFICULTY_SCORE,
       2.0,
       1,
       changed,

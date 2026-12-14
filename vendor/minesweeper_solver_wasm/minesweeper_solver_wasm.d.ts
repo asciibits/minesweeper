@@ -1001,6 +1001,9 @@ export class HuntCriteria {
     with_bbbv(min?: number | null, max?: number | null): void;
     /**
      * Sets inclusive `[min, max]` difficulty score bounds (`undefined` = unbounded).
+     *
+     * Typical Expert (`30x16/99`) no-guess scores: median `3.53`, p90 `7.04`, p99 `10.79`.
+     * Rule-of-thumb bands: Easy `0..=2.2`, Medium `2.2..=5.5`, Hard `5.5..=9.0`, Insane `9.0+`.
      */
     with_difficulty_score(min?: number | null, max?: number | null): void;
     /**
@@ -1261,7 +1264,10 @@ export class InferenceStats {
      */
     count(level: DifficultyLevel): number;
     /**
-     * Composite human-effort difficulty score normalized per 100 playable cells.
+     * Composite human-effort difficulty score normalized by `20 * sqrt(playable_cells)`.
+     *
+     * Rule-of-thumb bands under `LevelGranularity::Detailed`: Easy `0..=2.2`, Medium
+     * `2.2..=5.5`, Hard `5.5..=9.0`, Insane `9.0+` (typical Expert median is `3.53`, p90 `7.04`).
      */
     difficulty_score(playable_cells: number): number;
     /**

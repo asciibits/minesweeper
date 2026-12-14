@@ -19,7 +19,7 @@ Play online: <https://asciibits.github.io/minesweeper/>
   - **No Guess:** Generates boards solvable entirely by logic without guessing.
   - **Multi-worker search:** Parallelizes board hunting across Web Workers with live progress, search-time estimation, **Cancel**, and **Use Hardest** fallback during long searches.
   - **3BV & WR min:** Filter by 3BV range, with optional world-record minimum 3BV enforcement on standard presets (Expert: 100, Intermediate: 30, Beginner: 2).
-  - **Difficulty Score & Deduction Levels:** Filter by solver difficulty score (0–15) and require or prohibit specific deduction types (*Pair*, *Endgame Mine Count*, *Triple Linear*, *Triple Coupled*, *Bifurcation*, *Mine Count*, *Complex*).
+  - **Difficulty Score & Deduction Levels:** Filter by solver difficulty score (0–25) and require or prohibit specific deduction types (*Pair*, *Endgame Mine Count*, *Triple Linear*, *Triple Coupled*, *Bifurcation*, *Mine Count*, *Complex*).
 - **Hints & Analysis:**
   - **Single hint**, **All inferences**, and **Probabilities** overlays triggered by `Shift`, `Ctrl`, and `Alt` (with `?` indicating estimated probabilities on overly complex frontiers).
   - **Hint emoji:** Optional live reset-button face reflecting the easiest available move (Basic/Pair logic, harder logic, ≤30% guess, >30% guess, or estimated probability).

@@ -151,7 +151,7 @@ describe('WasmGameEngine', () => {
       boardCriteria: {
         noGuess: true,
         minDifficulty: 0,
-        maxDifficulty: 15,
+        maxDifficulty: 25,
         levelRules: {2: 'PROHIBITED'},
       },
     });

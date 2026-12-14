@@ -62,6 +62,9 @@ export enum CellEventType {
 
 export type DifficultyLevelRule = 'ALLOWED' | 'PROHIBITED' | 'REQUIRED';
 
+/** Maximum selectable difficulty score in UI and hunt criteria filters. */
+export const MAX_DIFFICULTY_SCORE = 25;
+
 /** Board-hunting criteria for filtering generated boards. */
 export interface BoardCriteriaConfig {
   noGuess: boolean;

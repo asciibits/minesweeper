@@ -25,6 +25,7 @@ import {
   GameConfig,
   GameEngine,
   HintStatus,
+  MAX_DIFFICULTY_SCORE,
   OpeningRestrictions,
   Position,
   SolverInferences,
@@ -55,7 +56,7 @@ export function buildHuntCriteria(
       ? boardCriteria.minDifficulty
       : undefined;
   const maxScore =
-    boardCriteria && boardCriteria.maxDifficulty < 15
+    boardCriteria && boardCriteria.maxDifficulty < MAX_DIFFICULTY_SCORE
       ? boardCriteria.maxDifficulty
       : undefined;
   if (minScore !== undefined || maxScore !== undefined) {
@@ -98,7 +99,7 @@ function hasActiveBoardCriteria(
   if (
     boardCriteria.noGuess ||
     boardCriteria.minDifficulty > 0 ||
-    boardCriteria.maxDifficulty < 15 ||
+    boardCriteria.maxDifficulty < MAX_DIFFICULTY_SCORE ||
     (boardCriteria.minBbbv !== undefined && boardCriteria.minBbbv > 0) ||
     (boardCriteria.maxBbbv !== undefined &&
       (bbbvLimit === undefined || boardCriteria.maxBbbv < bbbvLimit))
