@@ -1658,8 +1658,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
         : rawDurationMs;
     this.huntEstimateElement.classList.remove('slow');
     if (durationMs === undefined) {
-      this.huntEstimateElement.textContent = 'Est. search: unsatisfiable';
-      this.huntEstimateElement.classList.add('slow');
+      const isTrivialOnly =
+        this.difficultyMinElement.valueAsNumber === 0 &&
+        this.difficultyMaxElement.valueAsNumber === 0 &&
+        !this.difficultyLevelElements.some(el => el.value === 'REQUIRED');
+      if (isTrivialOnly) {
+        this.huntEstimateElement.textContent = 'Est. search: ~1 ms';
+      } else {
+        this.huntEstimateElement.textContent = 'Est. search: unsatisfiable';
+        this.huntEstimateElement.classList.add('slow');
+      }
     } else if (durationMs === 0) {
       this.huntEstimateElement.textContent = 'Est. search: instant';
     } else if (durationMs < 1000) {
@@ -1841,16 +1849,24 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private updateDifficultyRange(changed?: 'MIN' | 'MAX') {
+    const isZeroZero =
+      this.difficultyMinElement.valueAsNumber === 0 &&
+      this.difficultyMaxElement.valueAsNumber === 0;
     this.updateDualRange(
       this.difficultyMinElement,
       this.difficultyMaxElement,
       this.difficultyScoreRange,
       this.difficultyScoreValue,
       MAX_DIFFICULTY_SCORE,
-      2.0,
+      isZeroZero ? 0 : 0.5,
       1,
       changed,
     );
+    const narrow =
+      this.difficultyMaxElement.valueAsNumber -
+        this.difficultyMinElement.valueAsNumber <
+      2.0;
+    this.difficultyScoreValue.classList.toggle('narrow', narrow);
   }
 
   private updateBbbvRange(changed?: 'MIN' | 'MAX') {

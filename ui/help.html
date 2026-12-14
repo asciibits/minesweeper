@@ -444,8 +444,41 @@
             </li>
             <li>
               <strong>Difficulty Score:</strong> Filters boards by solver
-              difficulty score (0&ndash;25: Easy &le; 1.5, Average &le; 3.0,
-              Hard &le; 7.0, Insane &le; 25).
+              difficulty score (0&ndash;25; typical Expert median 3.53, p90
+              7.04, p99 10.79):
+              <ul>
+                <li>
+                  <strong>Trivial (<code>0.0</code>):</strong> <em>Basic</em>
+                  logic only.
+                </li>
+                <li>
+                  <strong>Easy (<code>0.0&ndash;2.0</code>):</strong> Light
+                  <em>Pair</em> logic (most Beginner/Intermediate boards and the
+                  easiest ~25% of Expert boards).
+                </li>
+                <li>
+                  <strong>Medium (<code>2.0&ndash;6.0</code>):</strong> Moderate
+                  <em>Pair</em> / corner / hole / triangle density or occasional
+                  <em>Triple Linear</em> / <em>Endgame Mine Count</em> steps
+                  (centered around Expert's 3.53 median up to ~p80).
+                </li>
+                <li>
+                  <strong>Hard (<code>6.0&ndash;10.0</code>):</strong> Heavy
+                  <em>Pair</em> / <em>Triple Linear</em> /
+                  <em>Bifurcation</em> / <em>Mine Count</em> deductions
+                  (~80th&ndash;98th percentile on Expert).
+                </li>
+                <li>
+                  <strong>Very Hard (<code>10.0&ndash;16.0</code>):</strong>
+                  Multiple hard tiers or <em>Complex</em> multi-clue solves
+                  (~98th&ndash;99.95th percentile on Expert).
+                </li>
+                <li>
+                  <strong>Insane (<code>&ge; 16.0</code>):</strong> Extreme
+                  multi-tier / <em>Complex</em> dependency chains (top ~0.05% on
+                  Expert).
+                </li>
+              </ul>
             </li>
             <li>
               <strong>Difficulty Levels:</strong> Set each deduction type
@@ -456,10 +489,18 @@
               <a href="#solving-strategies">Solve Levels</a> above).
             </li>
             <li>
-              <strong>Est. search &amp; Reset:</strong> Shows the estimated
-              generation time for the active criteria; <em>Reset</em> restores
-              all criteria to defaults. During a long search, you can
+              <strong>Est. search:</strong> Shows the estimated generation time
+              for the active criteria. Because criteria are estimated
+              independently, it tends to overestimate when multiple correlated
+              terms are combined (such as a high difficulty score with required
+              advanced solve levels) and underestimate when anti-correlated
+              terms are combined (such as a low maximum difficulty with required
+              advanced solve levels). During a long search, you can
               <em>Cancel</em> or <em>Use Hardest</em> found so far.
+            </li>
+            <li>
+              <strong>Reset:</strong> Restores all Board Criteria to their
+              defaults.
             </li>
           </ul>
         </section>

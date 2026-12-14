@@ -223,7 +223,7 @@
           </div>
           <div
             class="difficulty_score_control"
-            title="0 <= Easy <= 1.5 <= Average <= 3.0 <= Hard <= 7.0 <= Insane <= 25"
+            title="Easy <= 2.0, Medium <= 6.0, Hard <= 10.0, Very Hard <= 16.0, Insane >= 16.0"
           >
             <div class="difficulty_score_header">
               <span>Difficulty Score</span>
@@ -922,8 +922,9 @@
             </li>
             <li>
               <strong>Difficulty Score:</strong> Filters boards by solver
-              difficulty score (0&ndash;25: Easy &le; 1.5, Average &le; 3.0,
-              Hard &le; 7.0, Insane &le; 25).
+              difficulty score (0&ndash;25: Easy &le; 2.0, Medium &le; 6.0, Hard
+              &le; 10.0, Very Hard &le; 16.0, Insane &ge; 16.0; typical Expert
+              median 3.53, p90 7.04, p99 10.79).
             </li>
             <li>
               <strong>Difficulty Levels:</strong> Set each deduction type
@@ -935,7 +936,12 @@
             <li>
               <strong>Est. search &amp; Reset:</strong> Shows the estimated
               generation time for the active criteria; <em>Reset</em> restores
-              all criteria to defaults. During a long search, you can
+              all criteria to defaults. Because criteria are estimated
+              independently, it tends to overestimate when multiple correlated
+              terms are combined (such as a high difficulty score with required
+              advanced solve levels) and underestimate when anti-correlated
+              terms are combined (such as a low maximum difficulty with required
+              advanced solve levels). During a long search, you can
               <em>Cancel</em> or <em>Use Hardest</em> found so far.
             </li>
           </ul>

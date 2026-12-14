@@ -14,8 +14,8 @@ export class Board {
      */
     bbbv(): number;
     /**
-     * Returns the ground-truth [`CellValue`] (`Mine`, `Wall`, or `Opened(0..=8)`) at
-     * `point` on the underlying [`Board`].
+     * Returns the ground-truth [`CellValue`](crate::CellValue) (`Mine`, `Wall`, or
+     * `Opened(0..=8)`) at `point` on the underlying [`Board`].
      *
      * Unlike `MineField.cell(point)` / `Game.cell(point)` which return the
      * player-visible and solver-inferred `BoardCell`, `board_cell(point)` always reads
@@ -420,11 +420,11 @@ export class CellValue {
      */
     kind(): CellKind;
     /**
-     * Creates [`CellValue::Mine`].
+     * Creates `CellValue::Mine`.
      */
     static mine(): CellValue;
     /**
-     * Creates [`CellValue::Opened(count)`] (`0..=8`).
+     * Creates `CellValue::Opened(count)` (`0..=8`).
      */
     static opened(count: number): CellValue;
     /**
@@ -436,11 +436,11 @@ export class CellValue {
      */
     to_string(): string;
     /**
-     * Creates [`CellValue::Unknown`].
+     * Creates `CellValue::Unknown`.
      */
     static unknown(): CellValue;
     /**
-     * Creates [`CellValue::Wall`].
+     * Creates `CellValue::Wall`.
      */
     static wall(): CellValue;
 }
@@ -614,8 +614,8 @@ export class Game {
      */
     best_guess_with_timeout(timeout_ms: number): Point | undefined;
     /**
-     * Returns the ground-truth [`CellValue`] (`Mine`, `Wall`, or `Opened(0..=8)`) at
-     * `point` on the underlying [`Board`].
+     * Returns the ground-truth [`CellValue`](crate::CellValue) (`Mine`, `Wall`, or
+     * `Opened(0..=8)`) at `point` on the underlying [`Board`].
      *
      * Unlike `MineField.cell(point)` / `Game.cell(point)` which return the
      * player-visible and solver-inferred `BoardCell`, `board_cell(point)` always reads
@@ -1003,7 +1003,8 @@ export class HuntCriteria {
      * Sets inclusive `[min, max]` difficulty score bounds (`undefined` = unbounded).
      *
      * Typical Expert (`30x16/99`) no-guess scores: median `3.53`, p90 `7.04`, p99 `10.79`.
-     * Rule-of-thumb bands: Easy `0..=2.2`, Medium `2.2..=5.5`, Hard `5.5..=9.0`, Insane `9.0+`.
+     * Rule-of-thumb bands: Easy `0..=2.0`, Medium `2.0..=6.0`, Hard `6.0..=10.0`, Very Hard
+     * `10.0..=16.0`, Insane `>= 16.0`.
      */
     with_difficulty_score(min?: number | null, max?: number | null): void;
     /**
@@ -1169,8 +1170,8 @@ export class HuntedBoard {
      */
     board(): Board;
     /**
-     * Returns the ground-truth [`CellValue`] (`Mine`, `Wall`, or `Opened(0..=8)`) at
-     * `point` on the underlying [`Board`].
+     * Returns the ground-truth [`CellValue`](crate::CellValue) (`Mine`, `Wall`, or
+     * `Opened(0..=8)`) at `point` on the underlying [`Board`].
      *
      * Unlike `MineField.cell(point)` / `Game.cell(point)` which return the
      * player-visible and solver-inferred `BoardCell`, `board_cell(point)` always reads
@@ -1266,8 +1267,9 @@ export class InferenceStats {
     /**
      * Composite human-effort difficulty score normalized by `20 * sqrt(playable_cells)`.
      *
-     * Rule-of-thumb bands under `LevelGranularity::Detailed`: Easy `0..=2.2`, Medium
-     * `2.2..=5.5`, Hard `5.5..=9.0`, Insane `9.0+` (typical Expert median is `3.53`, p90 `7.04`).
+     * Rule-of-thumb bands under `LevelGranularity::Detailed`: Easy `0..=2.0`, Medium `2.0..=6.0`,
+     * Hard `6.0..=10.0`, Very Hard `10.0..=16.0`, Insane `>= 16.0` (typical Expert median is
+     * `3.53`, p90 `7.04`).
      */
     difficulty_score(playable_cells: number): number;
     /**

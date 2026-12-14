@@ -1217,7 +1217,8 @@ body.hunting * {
   font-size: 0.75rem;
 }
 
-.hunt_estimate.slow {
+.hunt_estimate.slow,
+#difficulty_score_value.narrow {
   color: var(--flag-color);
 }
 
