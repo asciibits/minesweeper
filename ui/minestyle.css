@@ -861,6 +861,10 @@ body.complete #reset {
 }
 
 #reset.pressed,
+body.paused #reset {
+  pointer-events: none;
+}
+
 #reset:active {
   border-color: var(--board-border-dark) var(--board-border-light)
     var(--board-border-light) var(--board-border-dark);
