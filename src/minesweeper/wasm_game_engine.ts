@@ -208,6 +208,25 @@ export class WasmGameEngine implements GameEngine {
     return this.accumulatedElapsedMs;
   }
 
+  getStartTime(): number | undefined {
+    return this.clockStartedAt;
+  }
+
+  getAccumulatedElapsedTime(): number {
+    return this.accumulatedElapsedMs;
+  }
+
+  setTiming(accumulatedElapsedMs: number, startTimeMs?: number): void {
+    this.accumulatedElapsedMs = Math.max(0, Math.trunc(accumulatedElapsedMs));
+    if (startTimeMs !== undefined && !this.complete && !this.exploded) {
+      this.startClock();
+      this.clockStartedAt = Math.min(startTimeMs, Date.now());
+    } else {
+      this.clockStartedAt = undefined;
+    }
+    this.emitBoardEvent(BoardEventType.TIME_ELAPSED);
+  }
+
   pause(): void {
     this.stopClock();
   }

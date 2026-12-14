@@ -25,9 +25,10 @@ import {HuntWorker} from '../minesweeper/hunt_worker.js';
 import {
   EncodedBoardState,
   KnownBoardState,
-  encodeElapsedTime,
   decodeBoardState,
+  decodeTiming,
   decodeView,
+  encodeTiming,
   encodeView,
   ViewCell,
 } from '../minesweeper/minesweeper_storage.js';
@@ -40,12 +41,12 @@ export async function initUi(win: Window) {
   const url = new URL(win.location.href);
   const boardId = url.searchParams.get('board_id');
   const view = url.searchParams.get('view');
+  const timing = url.searchParams.get('timing') ?? undefined;
   if (boardId) {
     const viewState = url.searchParams.get('view_state') ?? undefined;
-    const elapsedTime = url.searchParams.get('elapsed_time') ?? undefined;
-    ui = new MinesweeperUi(win, boardId, viewState, elapsedTime);
+    ui = new MinesweeperUi(win, boardId, viewState, undefined, timing);
   } else if (view) {
-    ui = new MinesweeperUi(win, undefined, undefined, undefined, view);
+    ui = new MinesweeperUi(win, undefined, undefined, view, timing);
   } else {
     ui = new MinesweeperUi(win);
   }
@@ -137,8 +138,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     private readonly win: Window,
     boardId?: string,
     viewState?: string,
-    elapsedTime?: string,
     view?: string,
+    timing?: string,
   ) {
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
@@ -438,22 +439,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
         const url = new URL(this.win.location.href);
         if (mode === 'board') {
           url.searchParams.delete('view_state');
-          url.searchParams.delete('elapsed_time');
+          url.searchParams.delete('timing');
         } else if (mode === 'state') {
           if (!this.game.isComplete() && !this.game.isExploded()) {
-            url.searchParams.delete('elapsed_time');
+            url.searchParams.delete('timing');
           }
         } else {
           url.searchParams.delete('board_id');
           url.searchParams.delete('view_state');
-          url.searchParams.delete('elapsed_time');
+          url.searchParams.delete('timing');
           const boardState = this.game.getBoardState();
           const mineCount = boardState.cellData.filter(c => c.isMine).length;
           const cells: ViewCell[] = [];
           for (let y = 0; y < boardState.height; y++) {
             for (let x = 0; x < boardState.width; x++) {
               const cell = this.game.getCellState({x, y});
-              if (cell.isOpened) {
+              if (cell.isOpened && cell.value >= 0) {
                 cells.push({kind: 'opened', adjacentMines: cell.value});
               } else if (cell.isFlagged) {
                 cells.push({kind: 'flag'});
@@ -632,7 +633,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
     // perform the initial game build
     if (boardId) {
-      this.rebuildMineField(boardId, viewState, elapsedTime);
+      this.rebuildMineField(boardId, viewState);
     } else if (view) {
       try {
         this.game.applyViewBoardState(decodeView(view));
@@ -643,6 +644,27 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
     } else {
       this.rebuildMineField();
+    }
+    if (timing) {
+      try {
+        const decodedTiming = decodeTiming(timing);
+        if (decodedTiming) {
+          this.game.setTiming(
+            decodedTiming.accumulatedElapsedTime,
+            decodedTiming.startTime,
+          );
+          if (
+            decodedTiming.startTime === undefined &&
+            this.game.isStarted() &&
+            !this.game.isComplete() &&
+            !this.game.isExploded()
+          ) {
+            this.bodyElement.classList.add('paused');
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load timing from URL:', e);
+      }
     }
   }
 
@@ -1253,16 +1275,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
       } else {
         url.searchParams.delete('view_state');
       }
-      if (state?.elapsedTime) {
-        url.searchParams.set('elapsed_time', state?.elapsedTime);
+      const timing = encodeTiming({
+        accumulatedElapsedTime: this.game.getAccumulatedElapsedTime(),
+        startTime: this.game.getStartTime(),
+      });
+      if (timing) {
+        url.searchParams.set('timing', timing);
       } else {
-        url.searchParams.delete('elapsed_time');
+        url.searchParams.delete('timing');
       }
     } else {
       url.searchParams.delete('board_id');
       url.searchParams.delete('view_state');
-      url.searchParams.delete('elapsed_time');
+      url.searchParams.delete('timing');
     }
+    url.searchParams.delete('elapsed_time');
+    url.searchParams.delete('start_time');
     if (initialSearch === url.search) {
       // nothing to do
       return;
@@ -1272,17 +1300,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
     } else {
       this.win.history.replaceState({}, '', url);
     }
-  }
-
-  private updateElapsedTime() {
-    const encoded = encodeElapsedTime(this.game.getTimeElapsed());
-    const url = new URL(location.href);
-    if (encoded) {
-      url.searchParams.set('elapsed_time', encoded);
-    } else {
-      url.searchParams.delete('elapsed_time');
-    }
-    this.win.history.replaceState({}, '', url);
   }
 
   /** Rebuild the Mine Field */
@@ -1996,6 +2013,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.bodyElement.classList.add('paused');
       this.game.pause();
       this.clearHintOverlays();
+      this.requestBoardEncode();
     }
   }
 
@@ -2004,13 +2022,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (this.bodyElement.classList.contains('paused')) {
       this.bodyElement.classList.remove('paused');
       this.game.resume();
+      this.requestBoardEncode();
     }
   }
 
   private updateTimer() {
-    if (this.timerDisplay.setValue(this.game.getTimeElapsed() / 1000)) {
-      this.updateElapsedTime();
-    }
+    this.timerDisplay.setValue(this.game.getTimeElapsed() / 1000);
   }
 
   private processClick(pos: Position, allowChord = false, allowOpen = true) {
@@ -2061,9 +2078,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const url = new URL(location.href);
       const boardId = url.searchParams.get('board_id');
       const viewState = url.searchParams.get('view_state') ?? undefined;
-      const elapsedTime = url.searchParams.get('elapsed_time') ?? undefined;
       if (boardId) {
-        boardIdWorker.requestDecode({boardId, viewState, elapsedTime});
+        boardIdWorker.requestDecode({boardId, viewState});
       } else {
         if (this.allowUndoElement.checked) {
           this.game.clearCellStates();
@@ -2074,8 +2090,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
     });
 
     boardIdWorker.addDecodeListener({
-      handleDecodeResponse: state =>
-        this.game.applyBoardState(state, {DECODING: true}),
+      handleDecodeResponse: state => {
+        this.game.applyBoardState(state, {DECODING: true});
+        const timingParam = new URL(location.href).searchParams.get('timing');
+        const decodedTiming = decodeTiming(timingParam ?? undefined);
+        if (decodedTiming) {
+          this.game.setTiming(
+            decodedTiming.accumulatedElapsedTime,
+            decodedTiming.startTime,
+          );
+        }
+      },
     });
     boardIdWorker.addEncodeListener(this);
     return boardIdWorker;

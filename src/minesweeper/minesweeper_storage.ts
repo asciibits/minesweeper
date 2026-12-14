@@ -1,4 +1,4 @@
-import {Bit, BitSetWriter, toBitReader, toBitWriter} from '../util/io.js';
+import {Bit, toBitReader, toBitWriter} from '../util/io.js';
 import {DeltaCoder} from '../util/storage.js';
 import {assert} from '../util/assert.js';
 import {
@@ -90,7 +90,9 @@ export function encodeViewState(
     return undefined;
   }
   const mines = boardInfo.cellData.map(c => c.isMine);
-  const coder = new OpenStateCoder(boardInfo.width, boardInfo.height, mines);
+  const coder = new VersionedCoder([
+    new OpenStateCoder(boardInfo.width, boardInfo.height, mines),
+  ]);
   return encodeBase64(encodeValueToBitSet(openState, coder).toReader());
 }
 
@@ -112,12 +114,75 @@ export function decodeView(view: string): ViewBoardState {
   return decodeValue(decodeBase64(view).bitset.toReader(), VIEW_CODER);
 }
 
+export interface TimingInfo {
+  accumulatedElapsedTime: number;
+  startTime?: number;
+}
+
+const START_TIME_EPOCH_MS = Date.UTC(2030, 0, 1);
+const START_TIME_CODER = new BitExtendedCoder(36).asBigintCoder();
+const ELAPSED_TIME_CODER = new BitExtendedCoder(20);
+
+class TimingCoder implements ArithmeticValueCoder<TimingInfo> {
+  encodeValue(value: TimingInfo, encoder: ArithmeticEncoder): void {
+    const elapsed = Math.max(0, Math.trunc(value.accumulatedElapsedTime));
+    if (elapsed === 0) {
+      encoder.encodeBit(0.75, 0);
+    } else {
+      encoder.encodeBit(0.75, 1);
+      ELAPSED_TIME_CODER.encodeValue(elapsed, encoder);
+    }
+
+    if (value.startTime === undefined) {
+      encoder.encodeBit(0.25, 0);
+    } else {
+      encoder.encodeBit(0.25, 1);
+      const delta = BigInt(Math.trunc(value.startTime - START_TIME_EPOCH_MS));
+      const zigzag = delta >= 0n ? delta * 2n : -delta * 2n - 1n;
+      START_TIME_CODER.encodeValue(zigzag, encoder);
+    }
+  }
+
+  decodeValue(decoder: ArithmeticDecoder): TimingInfo {
+    const hasElapsed = decoder.decodeBit(0.75);
+    const accumulatedElapsedTime = hasElapsed
+      ? ELAPSED_TIME_CODER.decodeValue(decoder)
+      : 0;
+
+    const isRunning = decoder.decodeBit(0.25);
+    let startTime: number | undefined;
+    if (isRunning) {
+      const zigzag = START_TIME_CODER.decodeValue(decoder);
+      const delta = zigzag % 2n === 0n ? zigzag / 2n : -(zigzag + 1n) / 2n;
+      startTime = START_TIME_EPOCH_MS + Number(delta);
+    }
+    return startTime !== undefined
+      ? {accumulatedElapsedTime, startTime}
+      : {accumulatedElapsedTime};
+  }
+}
+
+const TIMING_CODER = new TimingCoder();
+
+export function encodeTiming(timing?: TimingInfo): string | undefined {
+  if (
+    !timing ||
+    (timing.accumulatedElapsedTime <= 0 && timing.startTime === undefined)
+  ) {
+    return undefined;
+  }
+  return encodeBase64(encodeValueToBitSet(timing, TIMING_CODER).toReader());
+}
+
+export function decodeTiming(timing?: string): TimingInfo | undefined {
+  if (!timing) return undefined;
+  return decodeValue(decodeBase64(timing).bitset.toReader(), TIMING_CODER);
+}
+
 export function encodeElapsedTime(elapsedTime?: number): string | undefined {
   if (!elapsedTime) return undefined;
   return encodeBase64(
-    // use BigInt since time values may go beyond 32 bits... although, that
-    // would be a very long game.
-    new BitSetWriter().writeBigBits(BigInt(elapsedTime)).bitset.toReader(),
+    encodeValueToBitSet(Math.trunc(elapsedTime), ELAPSED_TIME_CODER).toReader(),
   );
 }
 
@@ -153,7 +218,9 @@ export function decodeViewState(
     return;
   }
   const mines = boardInfo.cellData.map(c => c.isMine);
-  const coder = new OpenStateCoder(boardInfo.width, boardInfo.height, mines);
+  const coder = new VersionedCoder([
+    new OpenStateCoder(boardInfo.width, boardInfo.height, mines),
+  ]);
   const openState: OpenState[] = decodeValue(
     decodeBase64(viewState).bitset.toReader(),
     coder,
@@ -165,7 +232,10 @@ export function decodeViewState(
 
 export function decodeElapsedTime(elapsedTime?: string): number | undefined {
   if (!elapsedTime) return undefined;
-  return Number(decodeBase64(elapsedTime).bitset.toBigInt());
+  return decodeValue(
+    decodeBase64(elapsedTime).bitset.toReader(),
+    ELAPSED_TIME_CODER,
+  );
 }
 
 export function decodeBoardState(
@@ -581,19 +651,385 @@ class MineBoardCoder implements ArithmeticValueCoder<KnownBoardState> {
   }
 }
 
-const MINE_BOARD_CODER = new MineBoardCoder();
+export class VersionedCoder<T> implements ArithmeticValueCoder<T> {
+  private static readonly versionCoder = new BitExtendedCoder(2);
+
+  constructor(private readonly versions: ArithmeticValueCoder<T>[]) {
+    assert(versions.length > 0, 'VersionedCoder requires at least one version');
+  }
+
+  encodeValue(value: T, encoder: ArithmeticEncoder): void {
+    const version = this.versions.length - 1;
+    VersionedCoder.versionCoder.encodeValue(version, encoder);
+    this.versions[version].encodeValue(value, encoder);
+  }
+
+  decodeValue(decoder: ArithmeticDecoder): T {
+    const version = VersionedCoder.versionCoder.decodeValue(decoder);
+    assert(
+      version >= 0 && version < this.versions.length,
+      `Unsupported encoding version: ${version}`,
+    );
+    return this.versions[version].decodeValue(decoder);
+  }
+}
+
+const MINE_BOARD_CODER = new VersionedCoder([new MineBoardCoder()]);
+
+interface ViewTally {
+  cells: number;
+  mines: number;
+  opened: number;
+  flags: number;
+  closedInZeroGroup: number;
+  impossibleClues: number;
+}
+
+function isBeforeCell(ax: number, ay: number, bx: number, by: number): boolean {
+  return ay < by || (ay === by && ax < bx);
+}
+
+function hasPrevOpenedZero(
+  cells: ViewCell[],
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+): boolean {
+  outer: for (let dy = -1; dy <= 0; dy++) {
+    const ny = y + dy;
+    if (ny < 0) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) break outer;
+      const nx = x + dx;
+      if (nx < 0 || nx >= width) continue;
+      const neighbor = cells[ny * width + nx];
+      if (neighbor?.kind === 'opened' && neighbor.adjacentMines === 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function countPrevNeighborInfo(
+  cells: ViewCell[],
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+): {totalNeighbors: number; prevOpened: number; prevTotal: number} {
+  let totalNeighbors = 0;
+  let prevOpened = 0;
+  let prevTotal = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    const ny = y + dy;
+    if (ny < 0 || ny >= height) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      if (nx < 0 || nx >= width) continue;
+      totalNeighbors++;
+      if (isBeforeCell(nx, ny, x, y)) {
+        prevTotal++;
+        if (cells[ny * width + nx]?.kind === 'opened') {
+          prevOpened++;
+        }
+      }
+    }
+  }
+  return {totalNeighbors, prevOpened, prevTotal};
+}
+
+function generateViewTally(
+  width: number,
+  height: number,
+  mineCount: number,
+  cells: ViewCell[],
+): ViewTally {
+  const tally: ViewTally = {
+    cells: width * height,
+    mines: mineCount,
+    opened: 0,
+    flags: 0,
+    closedInZeroGroup: 0,
+    impossibleClues: 0,
+  };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const cell = cells[y * width + x] ?? {kind: 'unknown'};
+      if (cell.kind === 'opened') {
+        tally.opened++;
+        const {totalNeighbors, prevOpened} = countPrevNeighborInfo(
+          cells,
+          width,
+          height,
+          x,
+          y,
+        );
+        if (cell.adjacentMines > totalNeighbors - prevOpened) {
+          tally.impossibleClues++;
+        }
+      } else {
+        if (cell.kind === 'flag') {
+          tally.flags++;
+        }
+        if (hasPrevOpenedZero(cells, width, height, x, y)) {
+          tally.closedInZeroGroup++;
+        }
+      }
+    }
+  }
+  return tally;
+}
+
+class ViewTallyCoder implements ArithmeticValueCoder<ViewTally> {
+  private readonly cellCount: number;
+  private readonly openCountCoder: NumberCoder;
+  private readonly flagCountCoder: BitExtendedCoder;
+  private readonly closedInZeroGroupCoder: BitExtendedCoder;
+  private readonly impossibleCluesCoder: BitExtendedCoder;
+
+  constructor(
+    width: number,
+    height: number,
+    private readonly mineCount: number,
+  ) {
+    this.cellCount = width * height;
+    this.openCountCoder = new NumberCoder(this.cellCount + 1);
+    this.flagCountCoder = new BitExtendedCoder(
+      Math.max(32 - Math.clz32(Math.max(this.mineCount, 1)) - 1, 1),
+    );
+    this.closedInZeroGroupCoder = new BitExtendedCoder(0);
+    this.impossibleCluesCoder = new BitExtendedCoder(0);
+  }
+
+  encodeValue(tally: ViewTally, encoder: ArithmeticEncoder): void {
+    this.openCountCoder.encodeValue(tally.opened, encoder);
+    this.flagCountCoder.encodeValue(tally.flags, encoder);
+    this.closedInZeroGroupCoder.encodeValue(
+      tally.closedInZeroGroup + 1,
+      encoder,
+    );
+    this.impossibleCluesCoder.encodeValue(tally.impossibleClues + 1, encoder);
+  }
+
+  decodeValue(decoder: ArithmeticDecoder): ViewTally {
+    const opened = this.openCountCoder.decodeValue(decoder);
+    const flags = this.flagCountCoder.decodeValue(decoder);
+    const closedInZeroGroup =
+      this.closedInZeroGroupCoder.decodeValue(decoder) - 1;
+    const impossibleClues = this.impossibleCluesCoder.decodeValue(decoder) - 1;
+    return {
+      cells: this.cellCount,
+      mines: this.mineCount,
+      opened,
+      flags,
+      closedInZeroGroup,
+      impossibleClues,
+    };
+  }
+}
 
 class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
+  private readonly tallyCoder: ViewTallyCoder;
+
   constructor(
     private readonly width: number,
     private readonly height: number,
-  ) {}
+    private readonly mineCount: number,
+  ) {
+    this.tallyCoder = new ViewTallyCoder(width, height, mineCount);
+  }
 
-  private hasOpenedZeroNeighbor(
+  /**
+   * Estimates the probability that cell (tx, ty) is a mine using only cells
+   * decoded prior to (curX, curY) and baseline mine density `basePMine`.
+   */
+  private estimateCellMineProb(
+    cells: ViewCell[],
+    tx: number,
+    ty: number,
+    curX: number,
+    curY: number,
+    basePMine: number,
+  ): number {
+    if (isBeforeCell(tx, ty, curX, curY)) {
+      const cell = cells[ty * this.width + tx];
+      if (cell?.kind === 'opened') return 0;
+      if (cell?.kind === 'flag') return 0.96;
+    }
+
+    const estimates: number[] = [];
+    let hasZero = false;
+    let hasForcedMine = false;
+    let hasForcedSafe = false;
+
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = ty + dy;
+      if (ny < 0 || ny >= this.height) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = tx + dx;
+        if (nx < 0 || nx >= this.width) continue;
+        if (!isBeforeCell(nx, ny, curX, curY)) continue;
+        const neighbor = cells[ny * this.width + nx];
+        if (neighbor?.kind !== 'opened') continue;
+
+        if (neighbor.adjacentMines === 0) {
+          hasZero = true;
+          continue;
+        }
+
+        // Inspect all neighbors of `neighbor` that are known before (curX, curY).
+        let flagged = 0;
+        let unresolved = 0;
+        for (let ndy = -1; ndy <= 1; ndy++) {
+          const nny = ny + ndy;
+          if (nny < 0 || nny >= this.height) continue;
+          for (let ndx = -1; ndx <= 1; ndx++) {
+            if (ndx === 0 && ndy === 0) continue;
+            const nnx = nx + ndx;
+            if (nnx < 0 || nnx >= this.width) continue;
+            if (!isBeforeCell(nnx, nny, curX, curY)) {
+              unresolved++;
+              continue;
+            }
+            const nnCell = cells[nny * this.width + nnx];
+            if (nnCell?.kind === 'flag') {
+              flagged++;
+            } else if (nnCell?.kind !== 'opened') {
+              unresolved++;
+            }
+          }
+        }
+
+        if (unresolved > 0) {
+          const remMines = neighbor.adjacentMines - flagged;
+          if (remMines <= 0) {
+            hasForcedSafe = true;
+            estimates.push(0.01);
+          } else if (remMines >= unresolved) {
+            hasForcedMine = true;
+            estimates.push(0.99);
+          } else {
+            estimates.push(remMines / unresolved);
+          }
+        }
+      }
+    }
+
+    if (hasZero) return 0.002;
+    if (hasForcedSafe && !hasForcedMine) return 0.01;
+    if (hasForcedMine && !hasForcedSafe) return 0.99;
+    if (estimates.length === 0) return basePMine;
+
+    const avg = estimates.reduce((a, b) => a + b, 0) / estimates.length;
+    return Math.min(Math.max(avg, 0.005), 0.995);
+  }
+
+  private computeOpenAndFlagProbs(
     cells: ViewCell[],
     x: number,
     y: number,
-  ): boolean {
+    tally: ViewTally,
+    flagMineRate: number,
+    remUnflaggedMines: number,
+  ): {pOpen: number; pFlag: number; basePMine: number; forcedOpen: boolean} {
+    const remUnknown = Math.max(tally.cells - tally.opened - tally.flags, 0);
+    const basePMine = remUnknown === 0 ? 0.5 : remUnflaggedMines / remUnknown;
+
+    if (tally.opened === 0 && tally.flags === 0) {
+      return {pOpen: 0, pFlag: 0, basePMine, forcedOpen: false};
+    }
+    if (tally.opened + tally.flags === tally.cells) {
+      if (tally.flags === 0) {
+        return {pOpen: 1, pFlag: 0, basePMine, forcedOpen: true};
+      }
+      if (tally.opened === 0) {
+        return {pOpen: 0, pFlag: 1, basePMine, forcedOpen: false};
+      }
+    }
+
+    const inZeroGroup = hasPrevOpenedZero(cells, this.width, this.height, x, y);
+    if (inZeroGroup && tally.closedInZeroGroup === 0) {
+      return {pOpen: 1, pFlag: 0, basePMine, forcedOpen: true};
+    }
+
+    if (inZeroGroup) {
+      const pNotOpen = tally.closedInZeroGroup / tally.cells;
+      const pOpen = tally.opened > 0 ? 1 - pNotOpen : 0;
+      const flagShare =
+        tally.flags === 0 ? 0 : tally.flags / (tally.flags + remUnknown);
+      const pFlag = (1 - pOpen) * flagShare;
+      return {pOpen, pFlag, basePMine, forcedOpen: false};
+    }
+
+    const {prevOpened, prevTotal} = countPrevNeighborInfo(
+      cells,
+      this.width,
+      this.height,
+      x,
+      y,
+    );
+    const neighborOpenWeight = prevTotal === 0 ? 0.5 : prevOpened / prevTotal;
+
+    const pMine =
+      tally.mines === 0
+        ? 0
+        : this.estimateCellMineProb(cells, x, y, x, y, basePMine);
+
+    const estMinesRem = Math.max(
+      remUnflaggedMines + tally.flags * flagMineRate,
+      tally.flags,
+    );
+    const estSafeRem = Math.max(tally.cells - estMinesRem, tally.opened, 1);
+
+    let pOpenGivenSafe = Math.min(tally.opened / estSafeRem, 1);
+    pOpenGivenSafe = bezier(1 - neighborOpenWeight, pOpenGivenSafe);
+
+    let pFlagGivenMine =
+      estMinesRem === 0 ? 0 : Math.min(tally.flags / estMinesRem, 1);
+    pFlagGivenMine = bezier(1 - neighborOpenWeight, pFlagGivenMine);
+
+    let pOpen = (1 - pMine) * pOpenGivenSafe;
+    let pFlag = pMine * pFlagGivenMine;
+
+    // Enforce strict feasibility invariants for ArithmeticEncoder:
+    if (tally.opened === 0) {
+      pOpen = 0;
+    } else {
+      pOpen = Math.max(pOpen, 1e-4);
+    }
+
+    if (tally.flags === 0) {
+      pFlag = 0;
+    } else {
+      pFlag = Math.max(pFlag, 1e-4);
+    }
+
+    if (remUnknown === 0) {
+      const sum = pOpen + pFlag;
+      pOpen = sum === 0 ? 0.5 : pOpen / sum;
+      pFlag = 1 - pOpen;
+    } else if (pOpen + pFlag >= 1) {
+      const scale =
+        (tally.opened + tally.flags) / tally.cells / (pOpen + pFlag);
+      pOpen *= scale;
+      pFlag *= scale;
+    }
+
+    return {pOpen, pFlag, basePMine, forcedOpen: false};
+  }
+
+  private computeClueWeights(
+    cells: ViewCell[],
+    x: number,
+    y: number,
+    basePMine: number,
+    allowImpossible: boolean,
+  ): number[] {
+    const dist = [1, 0, 0, 0, 0, 0, 0, 0, 0];
     for (let dy = -1; dy <= 1; dy++) {
       const ny = y + dy;
       if (ny < 0 || ny >= this.height) continue;
@@ -601,146 +1037,243 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
         if (dx === 0 && dy === 0) continue;
         const nx = x + dx;
         if (nx < 0 || nx >= this.width) continue;
-        if (ny > y || (ny === y && nx >= x)) continue;
-        const neighbor = cells[ny * this.width + nx];
-        if (neighbor?.kind === 'opened' && neighbor.adjacentMines === 0) {
-          return true;
+
+        let pm: number;
+        if (isBeforeCell(nx, ny, x, y)) {
+          const neighbor = cells[ny * this.width + nx];
+          if (neighbor?.kind === 'opened') {
+            pm = 0;
+          } else if (neighbor?.kind === 'flag') {
+            pm = 0.96;
+          } else {
+            pm = this.estimateCellMineProb(cells, nx, ny, x, y, basePMine);
+          }
+        } else {
+          pm = this.estimateCellMineProb(cells, nx, ny, x, y, basePMine);
+        }
+
+        for (let k = 8; k >= 0; k--) {
+          dist[k] = dist[k] * (1 - pm) + (k > 0 ? dist[k - 1] * pm : 0);
         }
       }
     }
-    return false;
+
+    const {totalNeighbors, prevOpened} = countPrevNeighborInfo(
+      cells,
+      this.width,
+      this.height,
+      x,
+      y,
+    );
+    const maxPossible = allowImpossible ? 8 : totalNeighbors - prevOpened;
+    for (let k = 0; k <= 8; k++) {
+      if (k <= maxPossible) {
+        dist[k] = Math.max(dist[k], 1e-5);
+      } else {
+        dist[k] = 0;
+      }
+    }
+    return dist;
   }
 
-  private encodeOpenedValue(
-    adjacentMines: number,
+  private encodeClue(
+    clue: number,
+    weights: number[],
+    lo: number,
+    hi: number,
     encoder: ArithmeticEncoder,
-    pZero: number,
   ): void {
-    if (adjacentMines === 0) {
-      encoder.encodeBit(pZero, 1);
-      return;
+    if (lo >= hi) return;
+    const mid = (lo + hi) >> 1;
+    let leftSum = 0;
+    for (let k = lo; k <= mid; k++) leftSum += weights[k];
+    let rightSum = 0;
+    for (let k = mid + 1; k <= hi; k++) rightSum += weights[k];
+    const total = leftSum + rightSum;
+    const pLeft = total === 0 ? 0.5 : leftSum / total;
+    if (clue <= mid) {
+      encoder.encodeBit(pLeft, 0);
+      this.encodeClue(clue, weights, lo, mid, encoder);
+    } else {
+      encoder.encodeBit(pLeft, 1);
+      this.encodeClue(clue, weights, mid + 1, hi, encoder);
     }
-    encoder.encodeBit(pZero, 0);
-    if (adjacentMines === 1) {
-      encoder.encodeBit(0.4, 1);
-      return;
-    }
-    encoder.encodeBit(0.4, 0);
-    if (adjacentMines === 2) {
-      encoder.encodeBit(0.4, 1);
-      return;
-    }
-    encoder.encodeBit(0.4, 0);
-    if (adjacentMines === 3) {
-      encoder.encodeBit(0.4, 1);
-      return;
-    }
-    encoder.encodeBit(0.4, 0);
-    const v = adjacentMines - 4; // 0..4
-    encoder.encodeBit(0.5, ((v >> 2) & 1) as Bit);
-    encoder.encodeBit(0.5, ((v >> 1) & 1) as Bit);
-    encoder.encodeBit(0.5, (v & 1) as Bit);
   }
 
-  private decodeOpenedValue(decoder: ArithmeticDecoder, pZero: number): number {
-    if (decoder.decodeBit(pZero)) return 0;
-    if (decoder.decodeBit(0.4)) return 1;
-    if (decoder.decodeBit(0.4)) return 2;
-    if (decoder.decodeBit(0.4)) return 3;
-    const v =
-      (decoder.decodeBit(0.5) << 2) |
-      (decoder.decodeBit(0.5) << 1) |
-      decoder.decodeBit(0.5);
-    return v + 4;
+  private decodeClue(
+    weights: number[],
+    lo: number,
+    hi: number,
+    decoder: ArithmeticDecoder,
+  ): number {
+    if (lo >= hi) return lo;
+    const mid = (lo + hi) >> 1;
+    let leftSum = 0;
+    for (let k = lo; k <= mid; k++) leftSum += weights[k];
+    let rightSum = 0;
+    for (let k = mid + 1; k <= hi; k++) rightSum += weights[k];
+    const total = leftSum + rightSum;
+    const pLeft = total === 0 ? 0.5 : leftSum / total;
+    if (!decoder.decodeBit(pLeft)) {
+      return this.decodeClue(weights, lo, mid, decoder);
+    }
+    return this.decodeClue(weights, mid + 1, hi, decoder);
+  }
+
+  private initMineEstimate(tally: ViewTally): {
+    flagMineRate: number;
+    remUnflaggedMines: number;
+  } {
+    const flagMineRate =
+      tally.flags === 0 ? 1 : Math.min(tally.mines / tally.flags, 1);
+    const remUnflaggedMines = Math.max(
+      this.mineCount - tally.flags * flagMineRate,
+      0,
+    );
+    return {flagMineRate, remUnflaggedMines};
+  }
+
+  private advanceTally(
+    cells: ViewCell[],
+    x: number,
+    y: number,
+    cell: ViewCell,
+    tally: ViewTally,
+    basePMine: number,
+    remUnflaggedMines: number,
+  ): number {
+    if (cell.kind === 'opened') {
+      tally.opened--;
+      const {totalNeighbors, prevOpened} = countPrevNeighborInfo(
+        cells,
+        this.width,
+        this.height,
+        x,
+        y,
+      );
+      if (cell.adjacentMines > totalNeighbors - prevOpened) {
+        tally.impossibleClues--;
+      }
+    } else {
+      if (cell.kind === 'flag') {
+        tally.flags--;
+      } else {
+        remUnflaggedMines = Math.max(remUnflaggedMines - basePMine, 0);
+      }
+      if (hasPrevOpenedZero(cells, this.width, this.height, x, y)) {
+        tally.closedInZeroGroup--;
+      }
+    }
+    tally.cells--;
+    return remUnflaggedMines;
   }
 
   encodeValue(cells: ViewCell[], encoder: ArithmeticEncoder): void {
-    let unknownCount = 1;
-    let nonUnknownCount = 1;
-    let flagCount = 1;
-    let openedCount = 1;
-    let zeroCount = 1;
-    let nonZeroCount = 1;
+    const tally = generateViewTally(
+      this.width,
+      this.height,
+      this.mineCount,
+      cells,
+    );
+    this.tallyCoder.encodeValue(tally, encoder);
+    const mineEstimate = this.initMineEstimate(tally);
+    const flagMineRate = mineEstimate.flagMineRate;
+    let remUnflaggedMines = mineEstimate.remUnflaggedMines;
 
+    let i = 0;
     for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++) {
-        const i = y * this.width + x;
+      for (let x = 0; x < this.width; x++, i++) {
         const cell = cells[i] ?? {kind: 'unknown'};
-        const forcedOpened = this.hasOpenedZeroNeighbor(cells, x, y);
+        const {pOpen, pFlag, basePMine, forcedOpen} =
+          this.computeOpenAndFlagProbs(
+            cells,
+            x,
+            y,
+            tally,
+            flagMineRate,
+            remUnflaggedMines,
+          );
 
-        if (!forcedOpened) {
-          const pNotUnknown =
-            nonUnknownCount / (unknownCount + nonUnknownCount);
-          if (cell.kind === 'unknown') {
-            encoder.encodeBit(pNotUnknown, 1);
-            unknownCount++;
-            continue;
-          }
-          encoder.encodeBit(pNotUnknown, 0);
-          nonUnknownCount++;
-
-          const pNotFlag = openedCount / (flagCount + openedCount);
-          if (cell.kind === 'flag') {
-            encoder.encodeBit(pNotFlag, 1);
-            flagCount++;
-            continue;
-          }
-          encoder.encodeBit(pNotFlag, 0);
-          openedCount++;
+        if (!forcedOpen) {
+          const openState =
+            cell.kind === 'opened'
+              ? OpenState.OPENED
+              : cell.kind === 'flag'
+                ? OpenState.FLAGGED
+                : OpenState.CLOSED;
+          encodeOpenState(openState, pOpen, pFlag, encoder);
         }
 
-        const adjacentMines = cell.kind === 'opened' ? cell.adjacentMines : 0;
-        const pNotZero = nonZeroCount / (zeroCount + nonZeroCount);
-        this.encodeOpenedValue(adjacentMines, encoder, pNotZero);
-        if (adjacentMines === 0) {
-          zeroCount++;
-        } else {
-          nonZeroCount++;
+        if (cell.kind === 'opened') {
+          const weights = this.computeClueWeights(
+            cells,
+            x,
+            y,
+            basePMine,
+            tally.impossibleClues > 0,
+          );
+          this.encodeClue(cell.adjacentMines, weights, 0, 8, encoder);
         }
+        remUnflaggedMines = this.advanceTally(
+          cells,
+          x,
+          y,
+          cell,
+          tally,
+          basePMine,
+          remUnflaggedMines,
+        );
       }
     }
   }
 
   decodeValue(decoder: ArithmeticDecoder): ViewCell[] {
-    let unknownCount = 1;
-    let nonUnknownCount = 1;
-    let flagCount = 1;
-    let openedCount = 1;
-    let zeroCount = 1;
-    let nonZeroCount = 1;
+    const tally = this.tallyCoder.decodeValue(decoder);
+    let {flagMineRate, remUnflaggedMines} = this.initMineEstimate(tally);
 
     const cells: ViewCell[] = [];
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {
-        const forcedOpened = this.hasOpenedZeroNeighbor(cells, x, y);
+        const {pOpen, pFlag, basePMine, forcedOpen} =
+          this.computeOpenAndFlagProbs(
+            cells,
+            x,
+            y,
+            tally,
+            flagMineRate,
+            remUnflaggedMines,
+          );
 
-        if (!forcedOpened) {
-          const pNotUnknown =
-            nonUnknownCount / (unknownCount + nonUnknownCount);
-          if (decoder.decodeBit(pNotUnknown)) {
-            unknownCount++;
-            cells.push({kind: 'unknown'});
-            continue;
-          }
-          nonUnknownCount++;
+        const openState = forcedOpen
+          ? OpenState.OPENED
+          : decodeOpenState(pOpen, pFlag, decoder);
 
-          const pNotFlag = openedCount / (flagCount + openedCount);
-          if (decoder.decodeBit(pNotFlag)) {
-            flagCount++;
-            cells.push({kind: 'flag'});
-            continue;
-          }
-          openedCount++;
-        }
-
-        const pNotZero = nonZeroCount / (zeroCount + nonZeroCount);
-        const adjacentMines = this.decodeOpenedValue(decoder, pNotZero);
-        if (adjacentMines === 0) {
-          zeroCount++;
+        let cell: ViewCell;
+        if (openState === OpenState.OPENED) {
+          const weights = this.computeClueWeights(
+            cells,
+            x,
+            y,
+            basePMine,
+            tally.impossibleClues > 0,
+          );
+          const adjacentMines = this.decodeClue(weights, 0, 8, decoder);
+          cell = {kind: 'opened', adjacentMines};
+        } else if (openState === OpenState.FLAGGED) {
+          cell = {kind: 'flag'};
         } else {
-          nonZeroCount++;
+          cell = {kind: 'unknown'};
         }
-        cells.push({kind: 'opened', adjacentMines});
+        cells.push(cell);
+        remUnflaggedMines = this.advanceTally(
+          cells,
+          x,
+          y,
+          cell,
+          tally,
+          basePMine,
+          remUnflaggedMines,
+        );
       }
     }
     return cells;
@@ -757,7 +1290,11 @@ class ViewCoder implements ArithmeticValueCoder<ViewBoardState> {
     );
     const mineCountCoder = new MineCountCoder(value.width, value.height);
     mineCountCoder.encodeValue(value.mineCount, encoder);
-    const cellsCoder = new VisibleCellsCoder(value.width, value.height);
+    const cellsCoder = new VisibleCellsCoder(
+      value.width,
+      value.height,
+      value.mineCount,
+    );
     cellsCoder.encodeValue(value.cells, encoder);
   }
 
@@ -765,13 +1302,13 @@ class ViewCoder implements ArithmeticValueCoder<ViewBoardState> {
     const {width, height} = this.dimensionCoder.decodeValue(decoder);
     const mineCountCoder = new MineCountCoder(width, height);
     const mineCount = mineCountCoder.decodeValue(decoder);
-    const cellsCoder = new VisibleCellsCoder(width, height);
+    const cellsCoder = new VisibleCellsCoder(width, height, mineCount);
     const cells = cellsCoder.decodeValue(decoder);
     return {width, height, mineCount, cells};
   }
 }
 
-const VIEW_CODER = new ViewCoder();
+const VIEW_CODER = new VersionedCoder([new ViewCoder()]);
 
 interface Dimension {
   width: number;

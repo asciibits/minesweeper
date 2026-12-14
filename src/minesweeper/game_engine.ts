@@ -143,6 +143,9 @@ export interface GameEngine {
   getMineCount(): number;
   getMinesRemaining(): number;
   getTimeElapsed(): number;
+  getStartTime(): number | undefined;
+  getAccumulatedElapsedTime(): number;
+  setTiming(accumulatedElapsedMs: number, startTimeMs?: number): void;
   pause(): void;
   resume(): void;
   setFateMode(fate: FateMode): void;

@@ -6,13 +6,22 @@ import {
   KnownBoardState,
   KnownCell,
   ViewBoardState,
+  VersionedCoder,
   encodeBoardState,
+  encodeTiming,
   encodeView,
   decodeBoardState,
+  decodeTiming,
   decodeView,
   OpenState,
   EncodedBoardState,
 } from './minesweeper_storage.js';
+import {
+  BitExtendedCoder,
+  decodeValue,
+  encodeValueToBitSet,
+} from '../util/compression/arithmetic.js';
+import {OpeningRestrictions} from './game_engine.js';
 import {WasmGameEngine} from './wasm_game_engine.js';
 
 function createRandomMines(
@@ -244,5 +253,94 @@ describe('Minesweeper Storage', () => {
       ),
     };
     expect(decodeView(encodeView(customView))).toEqual(customView);
+
+    // Real Expert board (30x16, 99 mines) after initial click + flag
+    const engine = new WasmGameEngine();
+    engine.reset({
+      width: 30,
+      height: 16,
+      mines: 99,
+      initialClick: OpeningRestrictions.ZERO,
+    });
+    engine.openCell({x: 15, y: 8});
+    const known = engine.getBoardState();
+    const realView: ViewBoardState = {
+      width: 30,
+      height: 16,
+      mineCount: known.cellData.filter(c => c.isMine).length,
+      cells: known.cellData.map((_, idx) => {
+        const x = idx % 30;
+        const y = Math.floor(idx / 30);
+        const state = engine.getCellState({x, y});
+        if (state.isOpened) {
+          return {kind: 'opened', adjacentMines: state.value};
+        }
+        if (state.isFlagged) {
+          return {kind: 'flag'};
+        }
+        return {kind: 'unknown'};
+      }),
+    };
+    // Add a couple of flags (including a potentially wrong flag)
+    const firstClosedIdx = realView.cells.findIndex(c => c.kind === 'unknown');
+    if (firstClosedIdx >= 0) {
+      realView.cells[firstClosedIdx] = {kind: 'flag'};
+    }
+    const encodedReal = encodeView(realView);
+    expect(decodeView(encodedReal)).toEqual(realView);
+    // Compactness check: should be well under 100 chars for an initial Expert opening
+    expect(encodedReal.length).toBeLessThan(120);
+
+    // Edge cases: closed cell in zero group + impossible clue + all flags
+    const weirdView: ViewBoardState = {
+      width: 3,
+      height: 2,
+      mineCount: 2,
+      cells: [
+        {kind: 'opened', adjacentMines: 0},
+        {kind: 'unknown'}, // closedInZeroGroup
+        {kind: 'flag'}, // closedInZeroGroup + flag
+        {kind: 'opened', adjacentMines: 7}, // impossible clue
+        {kind: 'opened', adjacentMines: 1},
+        {kind: 'unknown'},
+      ],
+    };
+    expect(decodeView(encodeView(weirdView))).toEqual(weirdView);
+  });
+
+  it('decodes earlier versions when VersionedCoder upgrades to a new version', () => {
+    const v0Coder = new VersionedCoder([new BitExtendedCoder(2)]);
+    const v0Bits = encodeValueToBitSet(5, v0Coder);
+
+    const v1Coder = new VersionedCoder([
+      new BitExtendedCoder(2),
+      new BitExtendedCoder(4),
+    ]);
+    expect(decodeValue(v0Bits.toReader(), v1Coder)).toBe(5);
+
+    const v1Bits = encodeValueToBitSet(12, v1Coder);
+    expect(decodeValue(v1Bits.toReader(), v1Coder)).toBe(12);
+  });
+
+  it('round-trips TimingInfo via encodeTiming and decodeTiming', () => {
+    expect(encodeTiming({accumulatedElapsedTime: 0})).toBeUndefined();
+    expect(decodeTiming(undefined)).toBeUndefined();
+
+    const runningZero = {
+      accumulatedElapsedTime: 0,
+      startTime: Date.UTC(2026, 11, 13, 12, 0, 0),
+    };
+    expect(decodeTiming(encodeTiming(runningZero))).toEqual(runningZero);
+
+    const paused = {
+      accumulatedElapsedTime: 42123,
+    };
+    expect(decodeTiming(encodeTiming(paused))).toEqual(paused);
+
+    const resumedFuture = {
+      accumulatedElapsedTime: 123456,
+      startTime: Date.UTC(2035, 5, 1, 8, 30, 0),
+    };
+    expect(decodeTiming(encodeTiming(resumedFuture))).toEqual(resumedFuture);
   });
 });
