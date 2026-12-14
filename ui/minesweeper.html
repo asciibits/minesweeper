@@ -1,6 +1,7 @@
 <!doctype html>
 <html>
   <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Minesweeper Now</title>
     <link rel="stylesheet" href="./minestyle.css" />
     <script type="importmap">
@@ -555,6 +556,78 @@
             title="Open cells immediately on mouse press rather than waiting for release"
           ></label>
         </fieldset>
+        <fieldset class="touch_controls_config">
+          <legend>Touch Controls</legend>
+          <label
+            for="mobile_controls"
+            class="switch_label"
+            title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
+          >
+            Enabled
+          </label>
+          <input
+            type="checkbox"
+            id="mobile_controls"
+            class="switch_control"
+            tabindex="-1"
+          />
+          <label
+            for="mobile_controls"
+            class="switch"
+            title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
+          ></label>
+          <div class="touch_side_row touch_dependent_row" id="touch_side_row">
+            <span>Touch bar side</span>
+            <div class="radio_group touch_side_group">
+              <input
+                id="mobile_side_left"
+                type="radio"
+                name="mobile_side"
+                value="LEFT"
+                tabindex="-1"
+              />
+              <label
+                for="mobile_side_left"
+                class="radio_group_item"
+                title="Place touch controls on the bottom-left for left-handed use"
+                >Left</label
+              >
+              <input
+                id="mobile_side_right"
+                type="radio"
+                name="mobile_side"
+                value="RIGHT"
+                checked
+                tabindex="-1"
+              />
+              <label
+                for="mobile_side_right"
+                class="radio_group_item"
+                title="Place touch controls on the bottom-right for right-handed use"
+                >Right</label
+              >
+            </div>
+          </div>
+          <div
+            class="touch_delay_row touch_dependent_row"
+            title="How long to press and hold before triggering the alternate action (150–1500 ms)"
+          >
+            <label for="mobile_long_press_ms">Long-press delay</label>
+            <div class="touch_delay_box">
+              <input
+                type="number"
+                id="mobile_long_press_ms"
+                min="150"
+                max="1500"
+                step="50"
+                value="400"
+                size="4"
+                tabindex="-1"
+              />
+              <span class="input_unit" aria-hidden="true">ms</span>
+            </div>
+          </div>
+        </fieldset>
         <fieldset class="hints_config">
           <legend>Hints</legend>
           <div
@@ -906,6 +979,28 @@
             </li>
           </ul>
 
+          <h4>Touch Controls</h4>
+          <ul>
+            <li>
+              <strong>Enabled:</strong> Shows the bottom mobile bar
+              (auto-enabled on touch devices, toggleable to override) with a
+              <em>Normal / Flag</em> switch (tap-and-hold for opposite action,
+              tap open cells to chord), a <em>Hints</em> toggle (respecting
+              enabled hint options), and board zoom (<code>−</code> /
+              <code>+</code> or pinch-to-zoom).
+            </li>
+            <li>
+              <strong>Touch bar side:</strong> Anchor the touch bar to the
+              bottom-<em>Left</em> or bottom-<em>Right</em> (swapping buttons so
+              <em>Normal / Flag</em> sits closest to your thumb).
+            </li>
+            <li>
+              <strong>Long-press delay:</strong> Hold duration in milliseconds
+              before tap-and-hold triggers the alternate action (default
+              <code>400 ms</code>).
+            </li>
+          </ul>
+
           <h4>Hints</h4>
           <p>
             Enable any hint and hold its modifier hotkey to preview deductions
@@ -1052,6 +1147,51 @@
       </div>
     </div>
     <div style="flex-basis: 100%; height: 0"></div>
+    <div
+      id="mobile_controls_bar"
+      class="mobile_controls_bar"
+      role="toolbar"
+      aria-label="Touch controls"
+    >
+      <button
+        type="button"
+        id="mobile_flag_mode"
+        class="persistent_button mobile_control_btn"
+        aria-pressed="false"
+        title="Switch between Normal mode (tap to open, hold to flag) and Flag mode (tap to flag, hold to open)"
+      >
+        ⛏️ Normal
+      </button>
+      <button
+        type="button"
+        id="mobile_hint_toggle"
+        class="persistent_button mobile_control_btn"
+        aria-pressed="false"
+        title="Toggle enabled hints on or off"
+      >
+        💡 Hints
+      </button>
+      <div class="mobile_zoom_group">
+        <button
+          type="button"
+          id="mobile_zoom_out"
+          class="persistent_button mobile_zoom_btn"
+          title="Zoom out board"
+          aria-label="Zoom out board"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          id="mobile_zoom_in"
+          class="persistent_button mobile_zoom_btn"
+          title="Zoom in board"
+          aria-label="Zoom in board"
+        >
+          +
+        </button>
+      </div>
+    </div>
   </body>
   <div id="debug_element"></div>
 </html>

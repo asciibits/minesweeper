@@ -30,7 +30,7 @@ Play online: <https://asciibits.github.io/minesweeper/>
   - **Pause mode:** Pause button and `P` hotkey (auto-pauses when a menu or Help is open; `Escape` or clicking the board resumes), hiding cell states and stopping the timer.
   - **Help & Sharing:** Quick Help popup (`?` / `F1`), full Help page (`help.html`) with visual Solve Level mini-boards, and a Share menu to copy links from the start or current state.
 - **Play Style & Controls:**
-  - Configurable **Back-button undo**, **Single-click chord**, **Right-click chord**, and **Open on press**.
+  - Configurable **Back-button undo**, **Single-click chord**, **Right-click chord**, **Open on press**, and **Touch controls** (auto-enabled on mobile devices with manual override: bottom bar for Normal/Flag mode + tap-and-hold, persistent Hints toggle, and board zoom).
   - Full keyboard navigation (arrow keys + `Space`/`Enter` to open/chord, `F` to flag, `P` to pause, `?`/`F1` for Help).
   - **Color Palette:** System, Light, and Dark themes.
   - **Shareable URLs:** Share games from the start, current state, or visible state via URL.
