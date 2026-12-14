@@ -1308,21 +1308,33 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private setColorPalette(palette: string) {
+    const lightThemeMeta = this.win.document.querySelector(
+      'meta[name="theme-color"][content="#f7f7f7"]',
+    );
+    const darkThemeMeta = this.win.document.querySelector(
+      'meta[name="theme-color"][content="#111111"]',
+    );
     switch (palette) {
       case 'SYSTEM':
         this.bodyElement.classList.remove('light');
         this.bodyElement.classList.remove('dark');
         this.systemColor.checked = true;
+        lightThemeMeta?.setAttribute('media', '(prefers-color-scheme: light)');
+        darkThemeMeta?.setAttribute('media', '(prefers-color-scheme: dark)');
         break;
       case 'LIGHT':
         this.bodyElement.classList.add('light');
         this.bodyElement.classList.remove('dark');
         this.lightColor.checked = true;
+        lightThemeMeta?.setAttribute('media', 'all');
+        darkThemeMeta?.setAttribute('media', 'not all');
         break;
       case 'DARK':
         this.bodyElement.classList.remove('light');
         this.bodyElement.classList.add('dark');
         this.darkColor.checked = true;
+        lightThemeMeta?.setAttribute('media', 'not all');
+        darkThemeMeta?.setAttribute('media', 'all');
         break;
       default:
         return;

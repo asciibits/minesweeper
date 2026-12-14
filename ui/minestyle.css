@@ -15,6 +15,7 @@
 }
 
 :root {
+  color-scheme: light;
   --dark: 0;
   --board-zoom: 1;
   --emoji-slightly-happy: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSI2NCIgY3k9Ii01NjgiIHI9IjU2Ljk2IiBmeD0iNjQiIGZ5PSItNTY4IiBncmFkaWVudFRyYW5zZm9ybT0ibWF0cml4KDEgMCAwIC0xIDAgLTUwNCkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjZmRlMDMwIi8+PHN0b3Agb2Zmc2V0PSIuOTIiIHN0b3AtY29sb3I9IiNmN2MwMmIiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNmNGEyMjMiLz48L3JhZGlhbEdyYWRpZW50PjwvZGVmcz48cGF0aCBkPSJNNjQgMTE5LjljLTI3LjkgMC01OC0xNy41LTU4LTU1LjlTMzYuMSA4LjEgNjQgOC4xYzE1LjUgMCAyOS44IDUuMSA0MC40IDE0LjRDMTE1LjkgMzIuNyAxMjIgNDcuMSAxMjIgNjRzLTYuMSAzMS4yLTE3LjYgNDEuNGMtMTAuNiA5LjMtMjUgMTQuNS00MC40IDE0LjUiIHN0eWxlPSJmaWxsOnVybCgjYSk7c3Ryb2tlLXdpZHRoOjAiLz48cGF0aCBkPSJNMTExLjg5IDMwLjc3QzExNy4yMiAzOS4zNyAxMjAgNDkuNjEgMTIwIDYxYzAgMTYuOS02LjEgMzEuMi0xNy42IDQxLjQtMTAuNiA5LjMtMjUgMTQuNS00MC40IDE0LjUtMTguMDYgMC0zNy4wNC03LjM1LTQ4LjE4LTIyLjk0QzI0LjU4IDExMS42MiA0NC44MSAxMTkuOSA2NCAxMTkuOWMxNS40IDAgMjkuOC01LjIgNDAuNC0xNC41QzExNS45IDk1LjIgMTIyIDgwLjkgMTIyIDY0YzAtMTIuNzQtMy40Ny0yNC4wNi0xMC4xMS0zMy4yMyIgc3R5bGU9ImZpbGw6I2ViOGYwMDtzdHJva2Utd2lkdGg6MCIvPjxwYXRoIGQ9Ik00NC44MiA0Mi4wNGMtNC4xOSAwLTggMy41NC04IDkuNDJzMy44MSA5LjQyIDggOS40MiA4LTMuNTQgOC05LjQyLTMuODEtOS40Mi04LTkuNDIiIHN0eWxlPSJmaWxsOiM0MjJiMGQ7c3Ryb2tlLXdpZHRoOjAiLz48cGF0aCBkPSJNNDQuNDMgNDUuOTdjLTEuMDMtLjcyLTIuNTgtLjQ5LTMuNTguOTVzLS42NyAyLjk3LjM2IDMuNjkgMi41OC40OSAzLjU4LS45NS42Ny0yLjk3LS4zNi0zLjY5IiBzdHlsZT0iZmlsbDojODk2MDI0O3N0cm9rZS13aWR0aDowIi8+PHBhdGggZD0iTTgzLjE4IDQyLjA0Yy00LjE5IDAtOCAzLjU0LTggOS40MnMzLjgxIDkuNDIgOCA5LjQyIDgtMy41NCA4LTkuNDItMy44MS05LjQyLTgtOS40MiIgc3R5bGU9ImZpbGw6IzQyMmIwZDtzdHJva2Utd2lkdGg6MCIvPjxwYXRoIGQ9Ik04Mi43OSA0NS45N2MtMS4wMy0uNzItMi41OC0uNDktMy41OC45NXMtLjY3IDIuOTcuMzYgMy42OSAyLjU4LjQ5IDMuNTgtLjk1LjY3LTIuOTctLjM2LTMuNjkiIGRhdGEtbmFtZT0icGVlcGVycyIgc3R5bGU9ImZpbGw6Izg5NjAyNDtzdHJva2Utd2lkdGg6MCIvPjxwYXRoIGQ9Ik02My45NiA5Mi43MWMtMTAuNjkgMC0xOS4xNS01LjA3LTIzLjgyLTEwLjQ4LS40Ny0uNTQtLjU4LTEuMjgtLjI4LTEuOTIuMy0uNjUuOTQtMS4wOCAxLjY1LTEuMDguMzIgMCAuNjMuMDkuOTIuMjUgNC44MSAyLjc3IDEyLjg4IDYuMjEgMjEuNTEgNi4yMWguMTRjOC42MyAwIDE2LjctMy40MyAyMS41MS02LjIxLjI5LS4xNi42LS4yNS45Mi0uMjUuNyAwIDEuMzUuNDMgMS42NSAxLjA4YTEuOCAxLjggMCAwIDEtLjI4IDEuOTJjLTQuNjcgNS40Mi0xMy4xMyAxMC40OC0yMy44MiAxMC40OCIgc3R5bGU9ImZpbGw6IzQyMmIwZDtzdHJva2Utd2lkdGg6MCIvPjwvc3ZnPg==);
@@ -121,6 +122,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    color-scheme: dark;
     --dark: 1;
     --background-color: var(--dark-background-color);
     --select-color: var(--dark-select-color);
@@ -241,9 +243,24 @@ body.dark {
   --board-open-grid-color: var(--dark-board-open-grid-color);
 }
 
+:root:has(body.light) {
+  color-scheme: light;
+  --background-color: var(--light-background-color);
+}
+
+:root:has(body.dark) {
+  color-scheme: dark;
+  --background-color: var(--dark-background-color);
+}
+
 html,
 body {
   overscroll-behavior: none;
+  background: var(--background-color);
+}
+
+html {
+  height: 100%;
 }
 
 body {
@@ -1205,12 +1222,12 @@ body.hunting * {
 body.mobile_controls {
   overflow: hidden;
   width: 100vw;
-  height: 100dvh;
+  height: 100%;
 }
 
 body.mobile_controls .board_container {
   width: 100vw;
-  height: 100dvh;
+  height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
