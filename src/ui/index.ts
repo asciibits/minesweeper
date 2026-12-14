@@ -7,5 +7,15 @@ const win: Window | undefined =
 if (win) {
   win.addEventListener('load', () => {
     void initUi(win);
+    if ('serviceWorker' in win.navigator) {
+      // Register only when bundled alongside the page (docs/), not unbundled ui/ dev.
+      const scriptDir = new URL('./', import.meta.url).pathname;
+      const pageDir = new URL('./', win.location.href).pathname;
+      if (scriptDir === pageDir) {
+        void win.navigator.serviceWorker.register('./sw.js', {
+          updateViaCache: 'none',
+        });
+      }
+    }
   });
 }
