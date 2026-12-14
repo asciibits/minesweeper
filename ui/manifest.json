@@ -2,7 +2,6 @@
   "name": "Minesweeper Now",
   "short_name": "Minesweeper",
   "description": "Tools for practicing, playing, and analyzing the game of Minesweeper.",
-  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -26,12 +25,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ]
 }
