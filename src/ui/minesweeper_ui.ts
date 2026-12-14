@@ -2461,9 +2461,6 @@ function getDocumentElements(win: Window) {
   const enableHintFaceElement = window.document.getElementById(
     'enable_hint_face',
   ) as HTMLInputElement;
-  const boardBuilderLink = window.document.getElementById(
-    'board_builder_link',
-  ) as HTMLAnchorElement;
   const menuHelpButton = window.document.getElementById(
     'menu_help_button',
   ) as HTMLButtonElement;
@@ -2590,7 +2587,7 @@ function getDocumentElements(win: Window) {
     [enableInferencesElement],
     [enableProbabilitiesElement],
     [enableHintFaceElement],
-    [boardBuilderLink, menuHelpButton],
+    [menuHelpButton],
   ]);
 
   return {
@@ -2640,7 +2637,6 @@ function getDocumentElements(win: Window) {
     enableInferencesElement,
     enableProbabilitiesElement,
     enableHintFaceElement,
-    boardBuilderLink,
     menuHelpButton,
     pauseButton,
     helpButton,
