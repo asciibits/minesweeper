@@ -241,6 +241,11 @@ body.dark {
   --board-open-grid-color: var(--dark-board-open-grid-color);
 }
 
+html,
+body {
+  overscroll-behavior: none;
+}
+
 body {
   display: flex;
   flex-wrap: wrap;
@@ -248,6 +253,7 @@ body {
   margin: 0;
   color: var(--text-color);
   font-family: 'Open Sans', sans-serif;
+  touch-action: manipulation;
 }
 
 .color_palette {
