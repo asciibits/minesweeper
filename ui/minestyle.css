@@ -580,6 +580,7 @@ fieldset legend {
   max-height: calc(100vh - 2rem);
   max-width: min(92vw, 22rem);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--text-subdued) transparent;
   padding: 0.75rem;
@@ -1134,9 +1135,84 @@ body.hunting * {
   position: relative;
 }
 
-.difficulty_levels,
 .difficulty_level_row {
   display: contents;
+}
+
+.difficulty_levels_section {
+  grid-column: 1 / -1;
+}
+
+.difficulty_levels_toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.2rem 0;
+  background: none;
+  border: none;
+  color: var(--text-color);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.difficulty_levels_toggle:hover,
+.difficulty_levels_toggle:focus-visible {
+  color: var(--text-highlight);
+}
+
+.difficulty_levels_toggle:focus-visible {
+  outline: dashed 0.05rem var(--text-highlight);
+}
+
+.difficulty_levels_summary {
+  margin-left: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--text-subdued);
+}
+
+.difficulty_levels_chevron {
+  display: inline-block;
+  transition: transform 0.2s ease;
+}
+
+.difficulty_levels_section.expanded .difficulty_levels_chevron {
+  transform: rotate(90deg);
+}
+
+.difficulty_levels_body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.2s ease,
+    opacity 0.2s ease,
+    visibility 0.2s ease;
+}
+
+.difficulty_levels_section.expanded .difficulty_levels_body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.difficulty_levels {
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: auto min-content;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+  padding-top: 0;
+  transition: padding-top 0.2s ease;
+}
+
+.difficulty_levels_section.expanded .difficulty_levels {
+  padding-top: 0.45rem;
 }
 
 .difficulty_score_control {

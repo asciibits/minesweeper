@@ -87,6 +87,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly bbbvValue: HTMLElement;
   private readonly wrBbbvElement: HTMLInputElement;
   private readonly wrBbbvLabel: HTMLElement;
+  private readonly difficultyLevelsSection: HTMLElement;
+  private readonly difficultyLevelsToggle: HTMLButtonElement;
+  private readonly difficultyLevelsSummary: HTMLElement;
   private readonly difficultyLevelElements: HTMLSelectElement[];
   private readonly huntEstimateElement: HTMLElement;
   private readonly resetCriteriaElement: HTMLButtonElement;
@@ -225,7 +228,18 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.bbbvValue = elements.bbbvValue;
     this.wrBbbvElement = elements.wrBbbvElement;
     this.wrBbbvLabel = elements.wrBbbvLabel;
+    this.difficultyLevelsSection = elements.difficultyLevelsSection;
+    this.difficultyLevelsToggle = elements.difficultyLevelsToggle;
+    this.difficultyLevelsSummary = elements.difficultyLevelsSummary;
     this.difficultyLevelElements = elements.difficultyLevelElements;
+    this.difficultyLevelsToggle.addEventListener('click', () => {
+      const expanded =
+        this.difficultyLevelsSection.classList.toggle('expanded');
+      this.difficultyLevelsToggle.setAttribute(
+        'aria-expanded',
+        String(expanded),
+      );
+    });
     this.huntEstimateElement = elements.huntEstimateElement;
     this.resetCriteriaElement = elements.resetCriteriaElement;
     this.wrBbbvElement.addEventListener('change', () => {
@@ -249,6 +263,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       for (const el of this.difficultyLevelElements) {
         el.value = 'ALLOWED';
       }
+      this.updateDifficultyLevelsSummary();
       this.syncNoGuessForDifficultyCriteria();
       this.updateHuntEstimate();
       this.saveState();
@@ -356,6 +371,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     );
     for (const el of this.difficultyLevelElements) {
       el.addEventListener('change', () => {
+        this.updateDifficultyLevelsSummary();
         this.syncNoGuessForDifficultyCriteria();
         this.updateHuntEstimate();
         this.saveState();
@@ -1639,8 +1655,28 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const level = Number(el.dataset['level']);
       el.value = configState?.boardCriteria?.levelRules?.[level] ?? 'ALLOWED';
     }
+    this.updateDifficultyLevelsSummary();
     this.syncNoGuessForDifficultyCriteria();
     this.updateHuntEstimate();
+  }
+
+  private updateDifficultyLevelsSummary() {
+    let required = 0;
+    let prohibited = 0;
+    for (const el of this.difficultyLevelElements) {
+      if (el.value === 'REQUIRED') required++;
+      else if (el.value === 'PROHIBITED') prohibited++;
+    }
+    const parts: string[] = [];
+    if (required > 0) parts.push(`${required} req`);
+    if (prohibited > 0) parts.push(`${prohibited} excl`);
+    if (parts.length === 0) {
+      this.difficultyLevelsSummary.textContent = '';
+      this.difficultyLevelsSummary.hidden = true;
+    } else {
+      this.difficultyLevelsSummary.textContent = `(${parts.join(', ')})`;
+      this.difficultyLevelsSummary.hidden = false;
+    }
   }
 
   private syncNoGuessForDifficultyCriteria() {
@@ -3155,6 +3191,15 @@ function getDocumentElements(win: Window) {
   const wrBbbvLabel = win.document.getElementById(
     'wr_bbbv_label',
   ) as HTMLElement;
+  const difficultyLevelsSection = win.document.getElementById(
+    'difficulty_levels_section',
+  ) as HTMLElement;
+  const difficultyLevelsToggle = win.document.getElementById(
+    'difficulty_levels_toggle',
+  ) as HTMLButtonElement;
+  const difficultyLevelsSummary = win.document.getElementById(
+    'difficulty_levels_summary',
+  ) as HTMLElement;
   const difficultyLevelElements = Array.from(
     win.document.querySelectorAll<HTMLSelectElement>(
       '.difficulty_level_row select',
@@ -3193,6 +3238,7 @@ function getDocumentElements(win: Window) {
     [bbbvMinElement, bbbvMaxElement],
     [wrBbbvElement],
     [difficultyMinElement, difficultyMaxElement],
+    [difficultyLevelsToggle],
     ...difficultyLevelElements.map(el => [el]),
     [resetCriteriaElement],
   ]);
@@ -3239,6 +3285,9 @@ function getDocumentElements(win: Window) {
     bbbvValue,
     wrBbbvElement,
     wrBbbvLabel,
+    difficultyLevelsSection,
+    difficultyLevelsToggle,
+    difficultyLevelsSummary,
     difficultyLevelElements,
     huntEstimateElement,
     resetCriteriaElement,
