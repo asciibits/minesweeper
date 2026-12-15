@@ -134,6 +134,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly enableHintFaceElement: HTMLInputElement;
   private readonly enableEmojiAnimationsElement: HTMLInputElement;
   private readonly mineFieldBoard: HTMLElement;
+  private readonly minefieldScrollElement: HTMLElement;
   private readonly minefieldBoardWrapper: HTMLElement;
   private readonly resetButton: HTMLElement;
   private readonly minesRemainingDisplay: DigitalDisplay;
@@ -153,6 +154,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private longPressTriggered = false;
   private pinchStartDist?: number;
   private pinchStartZoom = 1;
+  private spacePanKeyHeld = false;
+  private suppressNextCellMouseUp = false;
+  private mousePan?: {
+    button: number;
+    pos?: Position;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+    active: boolean;
+  };
   private mobileFlagMode = false;
   private mobileHintsActive = false;
   private boardZoom = 1;
@@ -316,6 +328,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.mobileZoomOutButton = elements.mobileZoomOutButton;
     this.mobileZoomInButton = elements.mobileZoomInButton;
     this.mineFieldBoard = elements.mineFieldBoard;
+    this.minefieldScrollElement = elements.minefieldScrollElement;
     this.minefieldBoardWrapper = elements.minefieldBoardWrapper;
     this.resetButton = elements.resetButton;
     this.minesRemainingDisplay = new DigitalDisplay(
@@ -714,6 +727,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
         return;
       }
       if (
+        e.code === 'Space' &&
+        !inTextInput &&
+        !hasOpenOverlay() &&
+        this.hasMinefieldOverflow()
+      ) {
+        this.spacePanKeyHeld = true;
+        this.bodyElement.classList.add('space_pan');
+        e.preventDefault();
+        return;
+      }
+      if (
         !hasOpenOverlay() &&
         this.win.document.activeElement === this.win.document.body &&
         this.previousActiveCell
@@ -721,6 +745,18 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.handleCellKeyEvent(e, this.previousActiveCell);
       }
     });
+    this.win.addEventListener('keyup', e => {
+      if (e.code === 'Space') {
+        this.spacePanKeyHeld = false;
+        this.bodyElement.classList.remove('space_pan');
+      }
+    });
+    this.win.addEventListener('blur', () => {
+      this.spacePanKeyHeld = false;
+      this.bodyElement.classList.remove('space_pan');
+      this.clearMousePan();
+    });
+    this.setupDesktopPan();
 
     this.tooltipElement = win.document.createElement('div');
     this.tooltipElement.className = 'tooltip';
@@ -931,6 +967,82 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
   }
 
+  private hasMinefieldOverflow(): boolean {
+    const el = this.minefieldScrollElement;
+    return (
+      el.scrollWidth > el.clientWidth + 1 ||
+      el.scrollHeight > el.clientHeight + 1
+    );
+  }
+
+  private clearMousePan() {
+    this.mousePan = undefined;
+    this.bodyElement.classList.remove('panning');
+  }
+
+  private setupDesktopPan() {
+    this.minefieldScrollElement.addEventListener(
+      'mousedown',
+      (e: MouseEvent) => {
+        if (!this.hasMinefieldOverflow()) return;
+        const canPan =
+          e.button === 1 ||
+          (e.button === 0 &&
+            (this.spacePanKeyHeld || !this.openOnPressElement.checked));
+        if (!canPan) return;
+        if (e.button === 1 || this.spacePanKeyHeld) {
+          e.preventDefault();
+        }
+        const pos = this.getCellForUiEvent(e);
+        this.mousePan = {
+          button: e.button,
+          pos,
+          startX: e.clientX,
+          startY: e.clientY,
+          scrollLeft: this.minefieldScrollElement.scrollLeft,
+          scrollTop: this.minefieldScrollElement.scrollTop,
+          active: false,
+        };
+      },
+    );
+
+    this.win.addEventListener('mousemove', (e: MouseEvent) => {
+      const pan = this.mousePan;
+      if (!pan) return;
+      const dx = e.clientX - pan.startX;
+      const dy = e.clientY - pan.startY;
+      if (!pan.active) {
+        if (Math.hypot(dx, dy) < 5) return;
+        pan.active = true;
+        this.bodyElement.classList.add('panning');
+        this.cellMouseDownButtons = 0;
+        this.cellMouseReleasedButtons = 0;
+        if (pan.pos) {
+          this.game.pressCellOrChord(pan.pos, false);
+        }
+      }
+      this.minefieldScrollElement.scrollLeft = pan.scrollLeft - dx;
+      this.minefieldScrollElement.scrollTop = pan.scrollTop - dy;
+    });
+
+    this.win.addEventListener('mouseup', (e: MouseEvent) => {
+      const pan = this.mousePan;
+      if (!pan || e.button !== pan.button) return;
+      if (pan.active) {
+        this.suppressNextCellMouseUp = true;
+        this.cellMouseDownButtons = 0;
+        this.cellMouseReleasedButtons = 0;
+      } else if (
+        pan.button === 1 &&
+        pan.pos &&
+        this.openOnPressElement.checked
+      ) {
+        this.processClick(pan.pos, true, false);
+      }
+      this.clearMousePan();
+    });
+  }
+
   private handleCellMouseEvent(event: MouseEvent) {
     const pos = this.getCellForUiEvent(event);
     if (!pos) {
@@ -938,6 +1050,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     switch (event.type) {
       case 'mousedown':
+        if (
+          this.hasMinefieldOverflow() &&
+          (event.button === 1 || (event.button === 0 && this.spacePanKeyHeld))
+        ) {
+          event.preventDefault();
+          return;
+        }
+        this.suppressNextCellMouseUp = false;
+        if (
+          this.hasMinefieldOverflow() &&
+          (event.button === 1 || (event.button === 0 && this.spacePanKeyHeld))
+        ) {
+          event.preventDefault();
+          return;
+        }
+        this.suppressNextCellMouseUp = false;
         this.cellMouseDownButtons |= event.buttons;
         this.cellMouseReleasedButtons = 0;
         if (event.buttons & 1 || event.buttons & 4) {
@@ -967,6 +1095,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // to fire, which handles focus properly
         return;
       case 'mouseup':
+        if (this.suppressNextCellMouseUp || this.mousePan?.active) {
+          this.suppressNextCellMouseUp = false;
+          this.cellMouseDownButtons = 0;
+          this.cellMouseReleasedButtons = 0;
+          this.game.pressCellOrChord(pos, false);
+          this.getCellElement(pos)?.blur();
+          return;
+        }
         const releasedButtons = this.cellMouseDownButtons & ~event.buttons;
         this.cellMouseDownButtons &= event.buttons;
         this.cellMouseReleasedButtons |= releasedButtons;
@@ -986,6 +1122,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.getCellElement(pos)?.blur();
         break;
       case 'mouseenter':
+        if (this.mousePan?.active) return;
         this.cellMouseDownButtons &= event.buttons;
         this.cellMouseReleasedButtons = 0;
         // use `buttons` (plural) which has info for enter events
@@ -3144,6 +3281,7 @@ function getDocumentElements(win: Window) {
   const mineFieldBoard = win.document.getElementById(
     'minefield',
   ) as HTMLElement;
+  const minefieldScrollElement = mineFieldBoard.parentElement as HTMLElement;
   const minefieldBoardWrapper = win.document.getElementById(
     'minefield_board',
   ) as HTMLElement;
@@ -3337,6 +3475,7 @@ function getDocumentElements(win: Window) {
     shareStateCopy,
     shareViewCopy,
     mineFieldBoard,
+    minefieldScrollElement,
     minefieldBoardWrapper,
     resetButton,
     minesRemainingElements,

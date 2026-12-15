@@ -983,6 +983,16 @@ body:not(.paused) #reset:active {
   grid-template-columns: min-content;
 }
 
+body.space_pan .minefield_scroll,
+body.space_pan .minefield_scroll * {
+  cursor: grab !important;
+}
+
+body.panning,
+body.panning * {
+  cursor: grabbing !important;
+}
+
 .minefield {
   --cell-size: calc(2rem * var(--board-zoom, 1));
   display: grid;
