@@ -177,6 +177,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private resetLottiePath?: string;
   private readonly lottieDataCache = new Map<string, unknown>();
   private readonly lottieDataPending = new Map<string, Promise<unknown>>();
+  private readonly resourcesReady: Promise<void>;
   private staticLottieEnabled?: boolean;
   private staticLottieAnimations: Array<{
     anim: AnimationItem;
@@ -777,6 +778,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     elements.boardConfigMenu.ensureState();
     elements.settingsMenu.ensureState();
 
+    // preload fonts, SVGs, and emoji animations before revealing the board
+    this.resourcesReady = this.preloadResources();
+
     // perform the initial game build
     if (boardId) {
       this.rebuildMineField(boardId, viewState);
@@ -875,7 +879,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
           clearTimeout(this.fateFailedTimer);
           this.updateBoardId();
         }
-        this.minefieldBoardWrapper.classList.remove('blank');
+        void this.resourcesReady.then(() => {
+          this.minefieldBoardWrapper.classList.remove('blank');
+        });
         break;
       case BoardEventType.FIRST_MOVE:
         // this.resetButton.innerText = '🤔';
@@ -2208,6 +2214,64 @@ class MinesweeperUi implements EncodeBoardIdListener {
       return './images/thinking_face.json';
     }
     return './images/slightly_happy.json';
+  }
+
+  private preloadResources(): Promise<void> {
+    const emojiNames = [
+      'dizzy_face',
+      'halo',
+      'imp_smile',
+      'nerd_face',
+      'rage',
+      'raised_eyebrow',
+      'sleep',
+      'slightly_happy',
+      'smile',
+      'sunglasses_face',
+      'thinking_face',
+      'x_eyes',
+    ];
+    const svgPaths = [
+      './images/mine.svg',
+      './images/flag.svg',
+      ...emojiNames.map(name => `./images/${name}.svg`),
+    ];
+    const lottiePaths = emojiNames.map(name => `./images/${name}.json`);
+
+    const fontPromises: Promise<unknown>[] = [];
+    const fonts = this.win.document.fonts;
+    if (fonts) {
+      fontPromises.push(
+        fonts.load('800 1em "Big Shoulders Stencil Display"'),
+        fonts.load('400 1em "Minesweeper"'),
+        fonts.ready,
+      );
+    }
+
+    const svgPromises = svgPaths.map(
+      path =>
+        new Promise<void>(resolve => {
+          const img = this.win.document.createElement('img');
+          img.onload = () => resolve();
+          img.onerror = () => resolve();
+          img.src = path;
+          if (typeof img.decode === 'function') {
+            void img.decode().then(resolve, resolve);
+          }
+        }),
+    );
+
+    const lottiePromises = lottiePaths.map(path => this.loadLottieData(path));
+
+    const all = Promise.allSettled([
+      ...fontPromises,
+      ...svgPromises,
+      ...lottiePromises,
+    ]).then(() => undefined);
+    const timeout = new Promise<void>(resolve => {
+      setTimeout(resolve, 2000);
+    });
+    return Promise.race([all, timeout]);
   }
 
   private loadLottieData(path: string): Promise<unknown> {

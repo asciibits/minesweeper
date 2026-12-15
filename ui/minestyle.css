@@ -2,13 +2,14 @@
   font-family: 'Big Shoulders Stencil Display';
   font-style: normal;
   font-weight: 800;
-  font-display: swap;
+  font-display: block;
   src: url('./big-shoulders-stencil.woff2') format('woff2');
 }
 @font-face {
   font-family: 'Minesweeper';
   font-style: normal;
   font-weight: 400;
+  font-display: block;
   src: url('./mine-sweeper.woff2') format('woff2');
 }
 
