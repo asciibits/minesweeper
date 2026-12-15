@@ -1584,16 +1584,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.height ?? 16,
       configState?.mineCount ?? 99,
     );
-    this.allowUndoElement.checked = configState?.allowUndo ?? false;
+    this.allowUndoElement.checked = configState?.allowUndo ?? true;
     this.singleClickChordElement.checked =
       configState?.singleClickChord ?? true;
     this.allowFlagChordElement.checked = configState?.allowFlagChord ?? true;
-    this.openOnPressElement.checked = configState?.openOnPress ?? false;
+    this.openOnPressElement.checked = configState?.openOnPress ?? true;
     this.setMobileControls(
       configState?.mobileControls ?? this.isMobileDevice(),
     );
     this.setMobileSide(configState?.mobileSide ?? 'RIGHT');
-    this.setLongPressDelayMs(configState?.mobileLongPressMs ?? 400);
+    this.setLongPressDelayMs(configState?.mobileLongPressMs ?? 300);
     this.setBoardZoom(configState?.boardZoom ?? 1);
     this.enableSingleHintElement.checked =
       configState?.hints?.singleHintEnabled ?? true;
@@ -1610,7 +1610,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.huntWorker.setWorkerCount(
       this.multiWorkerHuntElement.checked ? undefined : 1,
     );
-    this.noGuessElement.checked = configState?.boardCriteria?.noGuess ?? false;
+    this.noGuessElement.checked = configState?.boardCriteria?.noGuess ?? true;
     this.syncOpeningStyleForNoGuess();
     this.difficultyMinElement.value = String(
       configState?.boardCriteria?.minDifficulty ?? 0,
@@ -2337,13 +2337,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private getLongPressDelayMs(): number {
     const raw = this.mobileLongPressMsElement.valueAsNumber;
-    if (isNaN(raw)) return 400;
+    if (isNaN(raw)) return 300;
     return Math.min(Math.max(Math.round(raw), 150), 1500);
   }
 
   private setLongPressDelayMs(ms: number) {
     const clamped = isNaN(ms)
-      ? 400
+      ? 300
       : Math.min(Math.max(Math.round(ms), 150), 1500);
     this.mobileLongPressMsElement.value = String(clamped);
   }
