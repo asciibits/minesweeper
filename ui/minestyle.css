@@ -999,8 +999,20 @@ body.mobile_controls .minefield_scroll {
   padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
 }
 
-.minefield_scroll.over_scroll_active {
-  padding-inline: 50vw;
+.minefield_scroll.over_scroll_x {
+  padding-inline: var(--overscroll-x, 50vw);
+}
+
+.minefield_scroll.over_scroll_y {
+  padding-top: var(--overscroll-y, 50vh);
+  padding-bottom: var(--overscroll-y, 50vh);
+}
+
+body.mobile_controls .minefield_scroll.over_scroll_y {
+  padding-bottom: max(
+    var(--overscroll-y, 50vh),
+    4.5rem + env(safe-area-inset-bottom, 0px)
+  );
 }
 
 .minefield_frame {
@@ -1009,8 +1021,11 @@ body.mobile_controls .minefield_scroll {
   display: flex;
   justify-content: center;
   background-color: var(--board-background-color);
-  border-width: 0 0.4rem 0.4rem 0.4rem;
-  padding: 0 0.7rem 0.7rem 0.7rem;
+  border-width: 0.4rem;
+  padding: 0.7rem;
+  /* Tuck the top border+padding above .minefield_scroll's clip edge so it
+     melds flush with .header_row at rest, and reveals cleanly on over-scroll. */
+  margin-top: -1.1rem;
 }
 
 .minefield {

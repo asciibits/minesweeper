@@ -2621,33 +2621,61 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private syncOverScroll() {
     const el = this.minefieldScrollElement;
-    const wasActive = el.classList.contains('over_scroll_active');
+    const wasX = el.classList.contains('over_scroll_x');
+    const wasY = el.classList.contains('over_scroll_y');
     if (
       !this.mobileControlsElement.checked ||
       !this.overScrollElement.checked
     ) {
-      if (wasActive) {
-        const padLeft =
-          parseFloat(this.win.getComputedStyle(el).paddingLeft) || 0;
-        el.classList.remove('over_scroll_active');
-        el.scrollLeft = Math.max(0, el.scrollLeft - padLeft);
+      if (wasX || wasY) {
+        const style = this.win.getComputedStyle(el);
+        const padLeft = wasX ? parseFloat(style.paddingLeft) || 0 : 0;
+        const padTop = wasY ? parseFloat(style.paddingTop) || 0 : 0;
+        el.classList.remove('over_scroll_x', 'over_scroll_y');
+        if (wasX) el.scrollLeft = Math.max(0, el.scrollLeft - padLeft);
+        if (wasY) el.scrollTop = Math.max(0, el.scrollTop - padTop);
       }
       return;
     }
+
     const style = this.win.getComputedStyle(el);
-    const oldPadX = wasActive
-      ? (parseFloat(style.paddingLeft) || 0) +
-        (parseFloat(style.paddingRight) || 0)
-      : 0;
-    const contentWidth = el.scrollWidth - oldPadX;
-    const overflows = contentWidth > el.clientWidth + 1;
-    if (overflows && !wasActive) {
-      el.classList.add('over_scroll_active');
-      const padLeft =
-        parseFloat(this.win.getComputedStyle(el).paddingLeft) || 0;
-      el.scrollLeft += padLeft;
-    } else if (!overflows && wasActive) {
-      el.classList.remove('over_scroll_active');
+    const oldPadLeft = wasX ? parseFloat(style.paddingLeft) || 0 : 0;
+    const oldPadRight = wasX ? parseFloat(style.paddingRight) || 0 : 0;
+    const oldPadTop = wasY ? parseFloat(style.paddingTop) || 0 : 0;
+    const oldPadBottom = parseFloat(style.paddingBottom) || 0;
+
+    const contentWidth = el.scrollWidth - oldPadLeft - oldPadRight;
+    const contentHeight = el.scrollHeight - oldPadTop - oldPadBottom;
+
+    const overflowsX = contentWidth > el.clientWidth + 1;
+    const overflowsY = contentHeight > el.clientHeight + 1;
+
+    if (overflowsX) {
+      const newPadX = Math.round(el.clientWidth / 2);
+      el.style.setProperty('--overscroll-x', `${newPadX}px`);
+      if (!wasX) {
+        el.classList.add('over_scroll_x');
+        el.scrollLeft += newPadX;
+      } else if (newPadX !== oldPadLeft) {
+        el.scrollLeft += newPadX - oldPadLeft;
+      }
+    } else if (wasX) {
+      el.classList.remove('over_scroll_x');
+      el.scrollLeft = Math.max(0, el.scrollLeft - oldPadLeft);
+    }
+
+    if (overflowsY) {
+      const newPadY = Math.round(el.clientHeight / 2);
+      el.style.setProperty('--overscroll-y', `${newPadY}px`);
+      if (!wasY) {
+        el.classList.add('over_scroll_y');
+        el.scrollTop += newPadY;
+      } else if (newPadY !== oldPadTop) {
+        el.scrollTop += newPadY - oldPadTop;
+      }
+    } else if (wasY) {
+      el.classList.remove('over_scroll_y');
+      el.scrollTop = Math.max(0, el.scrollTop - oldPadTop);
     }
   }
 
