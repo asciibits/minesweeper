@@ -157,7 +157,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private fateFailedTimer?: ReturnType<typeof setTimeout>;
   private resetLottie?: AnimationItem;
   private resetLottiePath?: string;
-  private staticLottieAnimations: AnimationItem[] = [];
+  private staticLottieAnimations: Array<{
+    anim: AnimationItem;
+    el: Element;
+  }> = [];
 
   constructor(
     private readonly win: Window,
@@ -428,6 +431,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.win.addEventListener('mouseup', () => {
       this.cellMouseDownButtons = 0;
     });
+    this.win.document.addEventListener('visibilitychange', () => {
+      if (!this.resetLottie) return;
+      if (this.win.document.hidden) {
+        this.resetLottie.pause();
+      } else {
+        this.resetLottie.play();
+      }
+      this.syncStaticEmojiVisibility();
+    });
     this.win.addEventListener('blur', () => {
       this.cellMouseDownButtons = 0;
       this.clearLongPressTimer();
@@ -443,6 +455,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.hasOpenOverlay = hasOpenOverlay;
     const syncOverlayPause = () => {
       elements.menuBackdrop.hidden = !hasOpenDropdown();
+      this.syncStaticEmojiVisibility();
       if (hasOpenOverlay()) {
         if (!this.isPaused()) {
           this.pauseGame();
@@ -2042,15 +2055,28 @@ class MinesweeperUi implements EncodeBoardIdListener {
       (lottie as unknown as LottiePlayer);
     this.resetLottie = lottiePlayer.loadAnimation({
       container,
-      renderer: 'svg',
+      renderer: 'canvas',
       loop: true,
-      autoplay: true,
+      autoplay: !this.win.document.hidden,
       path,
     });
+    this.resetLottie.setSubframe(false);
+  }
+
+  private syncStaticEmojiVisibility() {
+    for (const {anim, el} of this.staticLottieAnimations) {
+      const inSettings = el.closest('#settings_menu.active') !== null;
+      const inHelp = el.closest('dialog[open]') !== null;
+      if (!this.win.document.hidden && (inSettings || inHelp)) {
+        anim.play();
+      } else {
+        anim.pause();
+      }
+    }
   }
 
   private syncStaticEmojiAnimations() {
-    for (const anim of this.staticLottieAnimations) {
+    for (const {anim} of this.staticLottieAnimations) {
       anim.destroy();
     }
     this.staticLottieAnimations = [];
@@ -2081,17 +2107,18 @@ class MinesweeperUi implements EncodeBoardIdListener {
         container.style.display = 'block';
         el.replaceChildren(container);
         el.classList.add('lottie-active');
-        this.staticLottieAnimations.push(
-          lottiePlayer.loadAnimation({
-            container,
-            renderer: 'svg',
-            loop: true,
-            autoplay: true,
-            path,
-          }),
-        );
+        const anim = lottiePlayer.loadAnimation({
+          container,
+          renderer: 'canvas',
+          loop: true,
+          autoplay: false,
+          path,
+        });
+        anim.setSubframe(false);
+        this.staticLottieAnimations.push({anim, el});
       }
     }
+    this.syncStaticEmojiVisibility();
   }
 
   private isActiveHintModifier(key: HintModifierKey): boolean {

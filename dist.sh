@@ -58,7 +58,7 @@ SVGS_TO_MINIFY=(
   ui/images/x_eyes.svg
 )
 
-npx esbuild "${TS_TO_BUNDLE[@]}" --bundle --splitting --minify --format=esm --alias:xmlhttprequest=./src/util/xmlhttprequest_shim.ts --outdir=docs
+npx esbuild "${TS_TO_BUNDLE[@]}" --bundle --splitting --minify --format=esm --alias:xmlhttprequest=./src/util/xmlhttprequest_shim.ts --alias:lottie-web=lottie-web/build/player/lottie_canvas --outdir=docs
 npx esbuild ./src/ui/sw.ts --bundle --minify --format=esm --outfile=docs/sw.js
 npx esbuild "${CSS_TO_MINIFY[@]}" --minify --outfile=./docs/minestyle.css
 
