@@ -1,31 +1,78 @@
 #!/bin/bash
 set -e
 
-rm -f ./docs/chunk-*.js ./docs/esm-*.js
+rm -rf docs
 
-npx esbuild ./src/ui/index.ts ./src/ui/board_id_worker_entry.ts ./src/ui/hunt_worker_entry.ts --bundle --splitting --minify --format=esm --alias:xmlhttprequest=./src/util/xmlhttprequest_shim.ts --outdir=docs
-cp ./lib/vendor/minesweeper_solver_wasm/minesweeper_solver_wasm_bg.wasm docs/
-cp ./ui/icon.svg ./ui/icon-192.png ./ui/icon-512.png ./ui/icon-maskable-512.png ./ui/apple-touch-icon.png ./ui/favicon.ico ./ui/manifest.json docs/
-npx css-minify -f ./ui/minestyle.css -o docs/
-cp css-dist/minestyle.min.css docs/minestyle.css
-npx html-minifier-terser --collapse-whitespace --remove-comments --minify-js true ./ui/minesweeper.html -o ./docs/index.html
-npx html-minifier-terser --collapse-whitespace --remove-comments --minify-js true ./ui/help.html -o ./docs/help.html
+TS_TO_BUNDLE=(
+  src/ui/index.ts
+  src/ui/board_id_worker_entry.ts
+  src/ui/hunt_worker_entry.ts
+)
+
+CSS_TO_MINIFY=(
+  ui/minestyle.css
+)
+
+FILES_TO_COPY=(
+  lib/vendor/minesweeper_solver_wasm/minesweeper_solver_wasm_bg.wasm
+  ui/big-shoulders-stencil.woff2
+  ui/mine-sweeper.woff2
+  ui/favicon.ico
+  ui/manifest.json
+)
+
+IMAGES_TO_COPY=(
+  ui/images/icon.svg
+  ui/images/icon-192.png
+  ui/images/icon-512.png
+  ui/images/icon-maskable-512.png
+  ui/images/apple-touch-icon.png
+)
+
+SVGS_TO_MINIFY=(
+  ui/images/dizzy_face.svg
+  ui/images/grinning_face.svg
+  ui/images/halo.svg
+  ui/images/imp_smile.svg
+  ui/images/rage.svg
+  ui/images/raised_eyebrow.svg
+  ui/images/sleep.svg
+  ui/images/slightly_happy.svg
+  ui/images/sunglasses_face.svg
+  ui/images/thinking_face.svg
+  ui/images/x_eyes.svg
+)
+
+npx esbuild "${TS_TO_BUNDLE[@]}" --bundle --splitting --minify --format=esm --alias:xmlhttprequest=./src/util/xmlhttprequest_shim.ts --outdir=docs
+npx esbuild ./src/ui/sw.ts --bundle --minify --format=esm --outfile=docs/sw.js
+npx esbuild "${CSS_TO_MINIFY[@]}" --minify --outfile=./docs/minestyle.css
+
+cp "${FILES_TO_COPY[@]}" docs/
+mkdir -p docs/images
+cp "${IMAGES_TO_COPY[@]}" docs/images/
+npx svgo -i "${SVGS_TO_MINIFY[@]}" -o docs/images/
+
+# minify all html files
+npx html-minifier --preset comprehensive --input-dir=./ui --output-dir=./docs
+mv docs/minesweeper.html docs/index.html
+
+# Fix up paths for prod
 sed -i -e 's|\.\./lib/ui/|./|g' ./docs/index.html
 sed -i -e 's|\.\./lib/ui/|./|g' ./docs/index.js
 
-npx esbuild ./src/ui/sw.ts --bundle --minify --format=esm --outfile=docs/sw.js
 node -e '
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const docsDir = "./docs";
-const files = fs.readdirSync(docsDir)
-  .filter(f => f !== "sw.js" && !f.startsWith("."))
+const files = fs.readdirSync(docsDir, { recursive: true })
+  .filter(f => f !== "sw.js" && !f.startsWith(".") && fs.statSync(path.join(docsDir, f)).isFile())
   .sort();
 const hash = crypto.createHash("sha256");
 for (const file of files) {
+  const filePath = path.join(docsDir, file);
   hash.update(file);
-  hash.update(fs.readFileSync(path.join(docsDir, file)));
+  hash.update(fs.readFileSync(filePath));
 }
 const cacheName = "minesweeper-" + hash.digest("hex").slice(0, 12);
 const urls = ["./", ...files.map(f => "./" + f)];
