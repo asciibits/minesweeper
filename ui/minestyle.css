@@ -495,7 +495,7 @@ input[type='checkbox']:focus-visible + .switch::after {
 }
 
 .board {
-  margin: auto auto 0;
+  margin: auto;
   flex: 0 1 auto;
   min-height: 0;
   max-width: 100%;
@@ -1366,16 +1366,15 @@ body.hunting * {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  padding: 0 0 calc(1rem + env(safe-area-inset-bottom, 0px));
+  padding: 0 0 calc(1.2rem + env(safe-area-inset-bottom, 0px));
 }
 
-body.paused .board,
-body.paused .board_footer {
+.board_container:has(.board_stats:not(:empty)) {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+body.paused .board {
   filter: blur(3px);
-}
-
-body.mobile_controls .board_container {
-  padding: 0 0 calc(4.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 body.mobile_controls #header .digital_display {
@@ -1392,13 +1391,17 @@ body.mobile_controls #header #reset {
 }
 
 .board_footer {
+  grid-column: 1;
+  width: 0;
+  min-width: calc(100% - 1.4rem);
   display: flex;
-  flex-shrink: 0;
   align-items: center;
   gap: 0.6rem;
-  margin: 0.4rem auto auto;
-  min-height: 1.4em;
-  transition: filter 0.25s ease;
+  margin: -0.35rem 0.7rem 0.5rem 0.7rem;
+}
+
+.board_footer:has(.board_stats:empty) {
+  display: none;
 }
 
 .board_stats {
@@ -1406,8 +1409,8 @@ body.mobile_controls #header #reset {
     system-ui,
     -apple-system,
     sans-serif;
-  font-size: 0.85rem;
-  color: var(--text-subdued);
+  font-size: 0.8rem;
+  color: var(--text-color);
   text-align: left;
 }
 
@@ -2097,7 +2100,7 @@ body:not(.in_progress) .share_button_wrapper {
 .mobile_controls_bar {
   display: none;
   position: fixed;
-  bottom: calc(0.65rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 3;
