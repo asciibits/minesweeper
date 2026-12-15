@@ -996,7 +996,7 @@ body.panning * {
 }
 
 body.mobile_controls .minefield_scroll {
-  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(3.4rem + env(safe-area-inset-bottom, 0px));
 }
 
 .minefield_scroll.over_scroll_x {
@@ -1011,7 +1011,7 @@ body.mobile_controls .minefield_scroll {
 body.mobile_controls .minefield_scroll.over_scroll_y {
   padding-bottom: max(
     var(--overscroll-y, 50vh),
-    4.5rem + env(safe-area-inset-bottom, 0px)
+    3.4rem + env(safe-area-inset-bottom, 0px)
   );
 }
 
@@ -1461,7 +1461,8 @@ body.mobile_controls #header #reset {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  margin: 0.35rem 0 0 0;
+  margin: 0.35rem 0 0.6rem 0;
+  padding-left: 0.4rem;
 }
 
 .board_footer:has(.board_stats:empty) {
