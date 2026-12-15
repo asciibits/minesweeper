@@ -31,9 +31,11 @@ IMAGES_TO_COPY=(
 
 SVGS_TO_MINIFY=(
   ui/images/dizzy_face.svg
+  ui/images/flag.svg
   ui/images/grinning_face.svg
   ui/images/halo.svg
   ui/images/imp_smile.svg
+  ui/images/mine.svg
   ui/images/rage.svg
   ui/images/raised_eyebrow.svg
   ui/images/sleep.svg

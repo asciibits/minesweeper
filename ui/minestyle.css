@@ -1004,31 +1004,24 @@ body.in_progress.paused .minefield .cell {
 .minefield .n8 {
   color: var(--n8-color);
 }
+.minefield .mine,
+.minefield .flagged {
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 80%;
+}
 .minefield .mine {
-  color: black;
+  background-image: url('./images/mine.svg');
 }
 .minefield .flagged {
-  background-image: linear-gradient(0deg, black 50%, var(--flag-color) 50%);
-  background-size: 100%;
-  background-clip: text;
-  color: transparent;
+  background-image: url('./images/flag.svg');
 }
 .minefield .mine.wrong {
-  background-image: radial-gradient(
-    circle at 48% 48%,
-    transparent 35%,
-    var(--bomb-color) 35%
-  );
-  background-size: 100%;
-  color: black;
+  background-color: var(--bomb-color);
 }
 .minefield .flagged.wrong,
 .minefield .flagged.hint_wrong {
-  background-image:
-    linear-gradient(0deg, black 50%, var(--flag-color) 50%),
-    linear-gradient(var(--wrong-flag-bg), var(--wrong-flag-bg));
-  background-clip: text, border-box;
-  position: relative;
+  background-color: var(--wrong-flag-bg);
 }
 
 input::-webkit-outer-spin-button,

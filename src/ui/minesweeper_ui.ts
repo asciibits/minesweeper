@@ -823,7 +823,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
         elem.classList.add('open');
         elem.classList.remove('pressed');
         if (cell.value < 0) {
-          elem.textContent = '*';
           elem.classList.add('mine');
         } else {
           if (!this.game.isExploded()) {
@@ -859,14 +858,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case CellEventType.FLAG:
         if (cell.isFlagged) {
           elem.classList.add('flagged');
-          if (!cell.isOpened) {
-            elem.textContent = '`';
-          }
         } else {
           elem.classList.remove('flagged');
-          if (!cell.isOpened) {
-            elem.textContent = '';
-          }
         }
         break;
       case CellEventType.WRONG:
