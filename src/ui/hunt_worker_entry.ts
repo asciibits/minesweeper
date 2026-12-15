@@ -29,86 +29,7 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
         new Dimensions(req.width, req.height),
         req.mines,
       );
-      const hasMinDifficulty = req.boardCriteria.minDifficulty > 0;
-
       const cellCount = req.width * req.height;
-      if (hasMinDifficulty) {
-        // Hunt in short chunks without minDifficulty so we can track and
-        // preserve the hardest qualifying board found so far.
-        const chunkCriteria = buildHuntCriteria(
-          {
-            ...req.boardCriteria,
-            minDifficulty: 0,
-          },
-          cellCount,
-        );
-        if (req.initialClick === OpeningRestrictions.ZERO) {
-          chunkCriteria.with_fixed_zero_region(
-            new Point(req.firstClick.x, req.firstClick.y),
-          );
-        } else if (req.initialClick === OpeningRestrictions.NO_MINE) {
-          chunkCriteria.with_fixed_safe_cell(
-            new Point(req.firstClick.x, req.firstClick.y),
-          );
-        }
-
-        const hunter = new BoardHunter(config, chunkCriteria);
-        let totalAttempts = 0;
-        let bestScore = -Infinity;
-        try {
-          for (;;) {
-            const limits = new SolveLimits();
-            limits.with_max_duration_ms(150);
-            const outcome = hunter.hunt_hardest_with_limits(
-              limits,
-              fillRandomBytes,
-            );
-            totalAttempts += outcome.attempts();
-            const board = outcome.into_board();
-            if (board) {
-              const score = board.difficulty_score();
-              if (score >= req.boardCriteria.minDifficulty) {
-                const mineMap = board.mine_map();
-                board.free();
-                const response: HuntWorkerResponse = {
-                  type: 'RESULT',
-                  requestId: req.requestId,
-                  attempts: totalAttempts,
-                  mineMap,
-                  difficultyScore: score,
-                };
-                postMessage(response, {transfer: [mineMap.buffer]});
-                return;
-              }
-              if (score > bestScore) {
-                bestScore = score;
-                const mineMap = board.mine_map();
-                board.free();
-                const progressMsg: HuntWorkerResponse = {
-                  type: 'PROGRESS',
-                  requestId: req.requestId,
-                  attempts: totalAttempts,
-                  bestScore,
-                  mineMap,
-                };
-                postMessage(progressMsg, {transfer: [mineMap.buffer]});
-                continue;
-              }
-              board.free();
-            }
-            const progressMsg: HuntWorkerResponse = {
-              type: 'PROGRESS',
-              requestId: req.requestId,
-              attempts: totalAttempts,
-              bestScore: bestScore > -Infinity ? bestScore : undefined,
-            };
-            postMessage(progressMsg);
-          }
-        } finally {
-          hunter.free();
-        }
-      }
-
       const criteria = buildHuntCriteria(req.boardCriteria, cellCount);
       if (req.initialClick === OpeningRestrictions.ZERO) {
         criteria.with_fixed_zero_region(
@@ -122,46 +43,72 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
 
       const hunter = new BoardHunter(config, criteria);
       const limits = new SolveLimits();
-      let lastProgressAt = 0;
+      let sentBest = false;
       try {
         const outcome = hunter.hunt_with_progress(
           limits,
           fillRandomBytes,
           (progress: HuntProgress) => {
-            const now = Date.now();
-            if (now - lastProgressAt >= 100) {
-              lastProgressAt = now;
+            try {
+              let mineMap: Uint8Array | undefined;
+              let bestScore = progress.best_so_far_score;
+              let criteriaDistance = progress.criteria_distance;
+              if (
+                progress.has_new_best ||
+                (!sentBest && progress.has_best_so_far())
+              ) {
+                const best = progress.take_best_so_far();
+                if (best) {
+                  sentBest = true;
+                  mineMap = best.mine_map();
+                  bestScore ??= best.difficulty_score();
+                  criteriaDistance ??= best.criteria_distance();
+                  best.free();
+                }
+              }
               const progressMsg: HuntWorkerResponse = {
                 type: 'PROGRESS',
                 requestId: req.requestId,
                 attempts: progress.attempts,
-                bestScore: progress.best_score,
+                bestScore,
+                criteriaDistance,
+                mineMap,
               };
-              postMessage(progressMsg);
+              if (mineMap) {
+                postMessage(progressMsg, {transfer: [mineMap.buffer]});
+              } else {
+                postMessage(progressMsg);
+              }
+              return true;
+            } finally {
+              progress.free();
             }
-            return true;
           },
         );
-        const attempts = outcome.attempts();
-        const hunted = outcome.into_board();
-        if (!hunted) {
-          throw new Error('Hunt stopped without finding a board');
-        }
         try {
-          const mineMap = hunted.mine_map();
-          const difficultyScore = hunted.difficulty_score();
+          const totalAttempts = outcome.attempts();
+          const board = outcome.take_board();
+          if (!board) {
+            throw new Error(
+              'Hunt completed without finding a qualifying board',
+            );
+          }
+          const difficultyScore = board.difficulty_score();
+          const mineMap = board.mine_map();
+          board.free();
           const response: HuntWorkerResponse = {
             type: 'RESULT',
             requestId: req.requestId,
-            attempts,
+            attempts: totalAttempts,
             mineMap,
             difficultyScore,
           };
           postMessage(response, {transfer: [mineMap.buffer]});
         } finally {
-          hunted.free();
+          outcome.free();
         }
       } finally {
+        limits.free();
         hunter.free();
       }
     } catch (err) {

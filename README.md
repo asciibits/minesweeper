@@ -17,7 +17,7 @@ Play online: <https://asciibits.github.io/minesweeper/>
   - **Possible Mine:** Purely random board; even the first click can be a mine.
 - **Board Criteria & Multi-Worker Search:**
   - **No Guess:** Generates boards solvable entirely by logic without guessing.
-  - **Multi-worker search:** Parallelizes board hunting across Web Workers with live progress, search-time estimation, **Cancel**, and **Use Hardest** fallback during long searches.
+  - **Multi-worker search:** Parallelizes board hunting across Web Workers with live progress, search-time estimation, and **Stop & Play Best** / **Cancel** during long searches.
   - **3BV & WR min:** Filter by 3BV range, with optional world-record minimum 3BV enforcement on standard presets (Expert: 100, Intermediate: 30, Beginner: 2).
   - **Difficulty Score & Deduction Levels:** Filter by solver difficulty score (0–25) and require or prohibit specific deduction types (*Pair*, *Endgame Mine Count*, *Triple Linear*, *Triple Coupled*, *Bifurcation*, *Mine Count*, *Complex*).
 - **Hints & Analysis:**

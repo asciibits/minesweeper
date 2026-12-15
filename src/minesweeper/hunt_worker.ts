@@ -17,6 +17,7 @@ export interface HuntRequest {
 export interface HuntProgressInfo {
   attempts: number;
   bestScore?: number;
+  criteriaDistance?: number;
   hasBestBoard?: boolean;
 }
 
@@ -35,6 +36,7 @@ export interface HuntWorkerResponse {
   requestId: number;
   attempts?: number;
   bestScore?: number;
+  criteriaDistance?: number;
   mineMap?: Uint8Array;
   difficultyScore?: number;
   error?: string;
@@ -57,6 +59,7 @@ export class HuntWorker {
     onProgress?: (progress: HuntProgressInfo) => void;
     attemptsByWorker: number[];
     bestBoard?: HuntResult;
+    bestBoardCriteriaDistance?: number;
     errors: number;
   };
 
@@ -95,20 +98,28 @@ export class HuntWorker {
           (sum, n) => sum + n,
           0,
         );
-        if (
-          msg.mineMap &&
-          msg.bestScore !== undefined &&
-          (this.pending.bestBoard === undefined ||
-            msg.bestScore > this.pending.bestBoard.difficultyScore)
-        ) {
-          this.pending.bestBoard = {
-            mineMap: msg.mineMap,
-            difficultyScore: msg.bestScore,
-          };
+        if (msg.mineMap && msg.bestScore !== undefined) {
+          const incomingDist = msg.criteriaDistance ?? Infinity;
+          const currentDist =
+            this.pending.bestBoardCriteriaDistance ?? Infinity;
+          const isBetter =
+            this.pending.bestBoard === undefined ||
+            incomingDist < currentDist ||
+            (incomingDist === currentDist &&
+              msg.bestScore > this.pending.bestBoard.difficultyScore);
+          if (isBetter) {
+            this.pending.bestBoard = {
+              mineMap: msg.mineMap,
+              difficultyScore: msg.bestScore,
+            };
+            this.pending.bestBoardCriteriaDistance = incomingDist;
+          }
         }
         this.pending.onProgress?.({
           attempts: totalAttempts,
           bestScore: this.pending.bestBoard?.difficultyScore ?? msg.bestScore,
+          criteriaDistance:
+            this.pending.bestBoardCriteriaDistance ?? msg.criteriaDistance,
           hasBestBoard: this.pending.bestBoard !== undefined,
         });
         return;

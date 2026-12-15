@@ -12,9 +12,13 @@ if (win) {
       const scriptDir = new URL('./', import.meta.url).pathname;
       const pageDir = new URL('./', win.location.href).pathname;
       if (scriptDir === pageDir) {
-        void win.navigator.serviceWorker.register('./sw.js', {
-          updateViaCache: 'none',
-        });
+        void win.navigator.serviceWorker
+          .register('./sw.js', {
+            updateViaCache: 'none',
+          })
+          .catch(err => {
+            console.debug('ServiceWorker registration skipped:', err);
+          });
       }
     }
   });

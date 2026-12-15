@@ -91,8 +91,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly huntEstimateElement: HTMLElement;
   private readonly resetCriteriaElement: HTMLButtonElement;
   private readonly boardStatsElement: HTMLElement;
-  private readonly cancelHuntElement: HTMLButtonElement;
-  private readonly useHardestElement: HTMLButtonElement;
+  private readonly stopHuntElement: HTMLButtonElement;
   private readonly tooltipElement: HTMLElement;
   private tooltipTimer?: ReturnType<typeof setTimeout>;
   private huntStartedAt = 0;
@@ -157,6 +156,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private fateFailedTimer?: ReturnType<typeof setTimeout>;
   private resetLottie?: AnimationItem;
   private resetLottiePath?: string;
+  private readonly lottieDataCache = new Map<string, unknown>();
+  private readonly lottieDataPending = new Map<string, Promise<unknown>>();
   private staticLottieAnimations: Array<{
     anim: AnimationItem;
     el: Element;
@@ -180,12 +181,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
         const rate = Math.round(progress.attempts / elapsedSec);
         const scorePart =
           progress.bestScore !== undefined
-            ? ` · Max difficulty: ${progress.bestScore.toFixed(2)}`
+            ? ` · Best difficulty: ${progress.bestScore.toFixed(2)}`
             : '';
         this.boardStatsElement.textContent = `Searching... ${progress.attempts} boards (${rate}/s)${scorePart}`;
-        this.cancelHuntElement.hidden = false;
-        this.useHardestElement.hidden =
-          !progress.hasBestBoard || Date.now() - this.huntStartedAt < 2000;
+        this.stopHuntElement.hidden = false;
+        this.stopHuntElement.textContent = progress.hasBestBoard
+          ? 'Stop & Play Best'
+          : 'Cancel';
       }),
     );
     this.usPerCell = calibrateHuntSpeed();
@@ -245,18 +247,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
     });
     this.boardStatsElement = elements.boardStatsElement;
-    this.cancelHuntElement = elements.cancelHuntElement;
-    this.useHardestElement = elements.useHardestElement;
-    this.cancelHuntElement.addEventListener('click', () => {
+    this.stopHuntElement = elements.stopHuntElement;
+    this.stopHuntElement.addEventListener('click', () => {
+      if (this.huntWorker.useBestSoFar()) {
+        return;
+      }
       this.huntWorker.cancelPending();
       this.bodyElement.classList.remove('hunting');
       this.syncResetEmojiAnimation();
-      this.cancelHuntElement.hidden = true;
-      this.useHardestElement.hidden = true;
+      this.stopHuntElement.hidden = true;
       this.updateBoardStats();
-    });
-    this.useHardestElement.addEventListener('click', () => {
-      this.huntWorker.useBestSoFar();
     });
     this.expertPreset = elements.expertPreset;
     this.intermediatePreset = elements.intermediatePreset;
@@ -1416,7 +1416,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     } else {
       this.huntWorker.cancelPending();
       this.bodyElement.classList.remove('hunting');
-      this.cancelHuntElement.hidden = true;
+      this.stopHuntElement.hidden = true;
       const {width, height, mines, initialClick, boardCriteria} =
         this.getBoardConfig();
       this.game.reset({width, height, mines, initialClick, boardCriteria});
@@ -2026,6 +2026,50 @@ class MinesweeperUi implements EncodeBoardIdListener {
     return './images/slightly_happy.json';
   }
 
+  private loadLottieData(path: string): Promise<unknown> {
+    if (this.lottieDataCache.has(path)) {
+      return Promise.resolve(this.lottieDataCache.get(path));
+    }
+    let pending = this.lottieDataPending.get(path);
+    if (!pending) {
+      pending = fetch(path)
+        .then(res => res.json())
+        .then(data => {
+          this.lottieDataCache.set(path, data);
+          this.lottieDataPending.delete(path);
+          return data;
+        })
+        .catch(err => {
+          this.lottieDataPending.delete(path);
+          throw err;
+        });
+      this.lottieDataPending.set(path, pending);
+    }
+    return pending;
+  }
+
+  private applyResetLottieData(animationData: unknown) {
+    if (this.resetLottie) {
+      this.resetLottie.destroy();
+      this.resetLottie = undefined;
+    }
+    const container = this.win.document.createElement('div');
+    container.className = 'lottie-emoji';
+    this.resetButton.replaceChildren(container);
+    this.resetButton.classList.add('lottie-active');
+    const lottiePlayer =
+      (lottie as unknown as {default?: LottiePlayer}).default ??
+      (lottie as unknown as LottiePlayer);
+    this.resetLottie = lottiePlayer.loadAnimation({
+      container,
+      renderer: 'canvas',
+      loop: true,
+      autoplay: !this.win.document.hidden,
+      animationData,
+    });
+    this.resetLottie.setSubframe(false);
+  }
+
   private syncResetEmojiAnimation() {
     const path = this.getResetLottiePath();
     if (!path) {
@@ -2041,26 +2085,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (path === this.resetLottiePath) {
       return;
     }
-    if (this.resetLottie) {
-      this.resetLottie.destroy();
-      this.resetLottie = undefined;
-    }
     this.resetLottiePath = path;
-    const container = this.win.document.createElement('div');
-    container.className = 'lottie-emoji';
-    this.resetButton.replaceChildren(container);
-    this.resetButton.classList.add('lottie-active');
-    const lottiePlayer =
-      (lottie as unknown as {default?: LottiePlayer}).default ??
-      (lottie as unknown as LottiePlayer);
-    this.resetLottie = lottiePlayer.loadAnimation({
-      container,
-      renderer: 'canvas',
-      loop: true,
-      autoplay: !this.win.document.hidden,
-      path,
+    const cached = this.lottieDataCache.get(path);
+    if (cached !== undefined) {
+      this.applyResetLottieData(cached);
+      return;
+    }
+    void this.loadLottieData(path).then(data => {
+      if (this.resetLottiePath === path) {
+        this.applyResetLottieData(data);
+      }
     });
-    this.resetLottie.setSubframe(false);
   }
 
   private syncStaticEmojiVisibility() {
@@ -2528,8 +2563,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         .finally(() => {
           this.bodyElement.classList.remove('hunting');
           this.syncResetEmojiAnimation();
-          this.cancelHuntElement.hidden = true;
-          this.useHardestElement.hidden = true;
+          this.stopHuntElement.hidden = true;
           this.updateBoardStats();
         });
     }
@@ -2586,7 +2620,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private logError(e: unknown) {
     console.log(e);
-    this.debugElement.innerHTML += JSON.stringify(e) + '\n';
+    const message = e instanceof Error ? e.message : JSON.stringify(e);
+    this.debugElement.textContent += message + '\n';
   }
 }
 
@@ -3083,11 +3118,8 @@ function getDocumentElements(win: Window) {
   const boardStatsElement = win.document.getElementById(
     'board_stats',
   ) as HTMLElement;
-  const cancelHuntElement = win.document.getElementById(
-    'cancel_hunt',
-  ) as HTMLButtonElement;
-  const useHardestElement = win.document.getElementById(
-    'use_hardest',
+  const stopHuntElement = win.document.getElementById(
+    'stop_hunt',
   ) as HTMLButtonElement;
 
   const boardConfigMenu = new Menu(boardMenu, boardMenuPulldown, [
@@ -3151,8 +3183,7 @@ function getDocumentElements(win: Window) {
     huntEstimateElement,
     resetCriteriaElement,
     boardStatsElement,
-    cancelHuntElement,
-    useHardestElement,
+    stopHuntElement,
     expertPreset,
     intermediatePreset,
     beginnerPreset,

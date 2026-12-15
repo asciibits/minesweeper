@@ -2671,6 +2671,15 @@ export class HuntOutcome {
         return ret;
     }
     /**
+     * Returns a clone of the best [`HuntedBoard`] found so far: the qualifying [`Self::board`] if
+     * found, or the closest guess-compliant candidate seen before early termination.
+     * @returns {HuntedBoard | undefined}
+     */
+    best_so_far() {
+        const ret = wasm.huntoutcome_best_so_far(this.__wbg_ptr);
+        return ret === 0 ? undefined : HuntedBoard.__wrap(ret);
+    }
+    /**
      * Returns a clone of the qualifying [`HuntedBoard`], if one was found.
      * @returns {HuntedBoard | undefined}
      */
@@ -2679,7 +2688,47 @@ export class HuntOutcome {
         return ret === 0 ? undefined : HuntedBoard.__wrap(ret);
     }
     /**
+     * Monotonic [`HuntedBoard::criteria_distance`] of [`Self::best_so_far`], or `undefined`.
+     * @returns {number | undefined}
+     */
+    criteria_distance() {
+        const ret = wasm.huntoutcome_criteria_distance(this.__wbg_ptr);
+        return ret[0] === 0 ? undefined : ret[1];
+    }
+    /**
+     * Returns `true` if either [`Self::board`] or a near-miss [`Self::best_so_far`] is present.
+     * @returns {boolean}
+     */
+    has_best_so_far() {
+        const ret = wasm.huntoutcome_has_best_so_far(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Returns `true` if a qualifying [`HuntedBoard`] was found.
+     * @returns {boolean}
+     */
+    has_board() {
+        const ret = wasm.huntoutcome_has_board(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Consumes this [`HuntOutcome`] and returns [`Self::best_so_far`] without cloning.
+     *
+     * **JS warning:** `into_*` consumes `self` unconditionally even when returning `undefined`.
+     * Prefer [`Self::take_best_so_far`] if you still need to inspect or `free()` this outcome.
+     * @returns {HuntedBoard | undefined}
+     */
+    into_best_so_far() {
+        const ptr = this.__destroy_into_raw();
+        const ret = wasm.huntoutcome_into_best_so_far(ptr);
+        return ret === 0 ? undefined : HuntedBoard.__wrap(ret);
+    }
+    /**
      * Consumes this [`HuntOutcome`] and returns the qualifying [`HuntedBoard`] without cloning.
+     *
+     * **JS warning:** `into_*` consumes `self` unconditionally even when returning `undefined`,
+     * freeing the wrapper pointer. Prefer [`Self::take_board`] unless `self` will not be used
+     * afterwards.
      * @returns {HuntedBoard | undefined}
      */
     into_board() {
@@ -2710,6 +2759,24 @@ export class HuntOutcome {
     remaining_work() {
         const ret = wasm.huntoutcome_remaining_work(this.__wbg_ptr);
         return ret[0] === 0 ? undefined : ret[1];
+    }
+    /**
+     * Moves [`Self::best_so_far`] out of this [`HuntOutcome`] without invalidating remaining
+     * metadata fields (`attempts()`, `was_interrupted()`, `remaining_limits()`, `free()`).
+     * @returns {HuntedBoard | undefined}
+     */
+    take_best_so_far() {
+        const ret = wasm.huntoutcome_take_best_so_far(this.__wbg_ptr);
+        return ret === 0 ? undefined : HuntedBoard.__wrap(ret);
+    }
+    /**
+     * Moves the qualifying [`HuntedBoard`] out of this [`HuntOutcome`] without invalidating `self`
+     * (safe to call before [`Self::take_best_so_far`], [`Self::attempts`], or `free()`).
+     * @returns {HuntedBoard | undefined}
+     */
+    take_board() {
+        const ret = wasm.huntoutcome_take_board(this.__wbg_ptr);
+        return ret === 0 ? undefined : HuntedBoard.__wrap(ret);
     }
     /**
      * Returns `true` if the hunt stopped due to `max_work`, `max_duration_ms`, or cancellation.
@@ -2751,12 +2818,39 @@ export class HuntProgress {
         return ret;
     }
     /**
-     * Best difficulty score found so far (during `hunt_hardest*` calls), or `undefined`.
+     * Best difficulty score among qualifying boards found so far (`hunt_hardest*`), or
+     * `undefined`.
      * @returns {number | undefined}
      */
     get best_score() {
         const ret = wasm.__wbg_get_huntprogress_best_score(this.__wbg_ptr);
         return ret[0] === 0 ? undefined : ret[1];
+    }
+    /**
+     * Difficulty score of the best candidate seen so far (either qualifying or closest
+     * guess-compliant near-miss), or `undefined`.
+     * @returns {number | undefined}
+     */
+    get best_so_far_score() {
+        const ret = wasm.__wbg_get_huntprogress_best_so_far_score(this.__wbg_ptr);
+        return ret[0] === 0 ? undefined : ret[1];
+    }
+    /**
+     * Monotonic criteria closeness of [`Self::best_so_far`] (`0.0` when qualifying, smaller
+     * `> 0.0` values are closer near-misses), or `undefined`.
+     * @returns {number | undefined}
+     */
+    get criteria_distance() {
+        const ret = wasm.__wbg_get_huntprogress_criteria_distance(this.__wbg_ptr);
+        return ret[0] === 0 ? undefined : ret[1];
+    }
+    /**
+     * Returns `true` when [`Self::best_so_far`] improved since the previous `on_progress` call.
+     * @returns {boolean}
+     */
+    get has_new_best() {
+        const ret = wasm.__wbg_get_huntprogress_has_new_best(this.__wbg_ptr);
+        return ret !== 0;
     }
     /**
      * Deterministic solver work units consumed so far.
@@ -2767,6 +2861,31 @@ export class HuntProgress {
         return ret;
     }
     /**
+     * Returns a clone of the best [`HuntedBoard`] seen so far, or `undefined`.
+     * @returns {HuntedBoard | undefined}
+     */
+    best_so_far() {
+        const ret = wasm.huntprogress_best_so_far(this.__wbg_ptr);
+        return ret === 0 ? undefined : HuntedBoard.__wrap(ret);
+    }
+    /**
+     * Returns `true` if a qualifying or near-miss `best_so_far` board has been recorded so far.
+     * @returns {boolean}
+     */
+    has_best_so_far() {
+        const ret = wasm.huntprogress_has_best_so_far(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Moves the best [`HuntedBoard`] seen so far out of this progress snapshot without cloning,
+     * leaving `undefined` on subsequent calls.
+     * @returns {HuntedBoard | undefined}
+     */
+    take_best_so_far() {
+        const ret = wasm.huntprogress_take_best_so_far(this.__wbg_ptr);
+        return ret === 0 ? undefined : HuntedBoard.__wrap(ret);
+    }
+    /**
      * Candidate boards evaluated so far.
      * @param {number} arg0
      */
@@ -2774,11 +2893,35 @@ export class HuntProgress {
         wasm.__wbg_set_huntprogress_attempts(this.__wbg_ptr, arg0);
     }
     /**
-     * Best difficulty score found so far (during `hunt_hardest*` calls), or `undefined`.
+     * Best difficulty score among qualifying boards found so far (`hunt_hardest*`), or
+     * `undefined`.
      * @param {number | null} [arg0]
      */
     set best_score(arg0) {
         wasm.__wbg_set_huntprogress_best_score(this.__wbg_ptr, !isLikeNone(arg0), isLikeNone(arg0) ? 0 : arg0);
+    }
+    /**
+     * Difficulty score of the best candidate seen so far (either qualifying or closest
+     * guess-compliant near-miss), or `undefined`.
+     * @param {number | null} [arg0]
+     */
+    set best_so_far_score(arg0) {
+        wasm.__wbg_set_huntprogress_best_so_far_score(this.__wbg_ptr, !isLikeNone(arg0), isLikeNone(arg0) ? 0 : arg0);
+    }
+    /**
+     * Monotonic criteria closeness of [`Self::best_so_far`] (`0.0` when qualifying, smaller
+     * `> 0.0` values are closer near-misses), or `undefined`.
+     * @param {number | null} [arg0]
+     */
+    set criteria_distance(arg0) {
+        wasm.__wbg_set_huntprogress_criteria_distance(this.__wbg_ptr, !isLikeNone(arg0), isLikeNone(arg0) ? 0 : arg0);
+    }
+    /**
+     * Returns `true` when [`Self::best_so_far`] improved since the previous `on_progress` call.
+     * @param {boolean} arg0
+     */
+    set has_new_best(arg0) {
+        wasm.__wbg_set_huntprogress_has_new_best(this.__wbg_ptr, arg0);
     }
     /**
      * Deterministic solver work units consumed so far.
@@ -2867,6 +3010,15 @@ export class HuntedBoard {
             throw takeFromExternrefTable0(ret[1]);
         }
         return CellValue.__wrap(ret[0]);
+    }
+    /**
+     * Monotonic distance from satisfying all configured [`HuntCriteria`] bounds (`0.0` when
+     * qualifying, `> 0.0` for near-misses where smaller values are closer).
+     * @returns {number}
+     */
+    criteria_distance() {
+        const ret = wasm.huntedboard_criteria_distance(this.__wbg_ptr);
+        return ret;
     }
     /**
      * Composite difficulty score of the board.

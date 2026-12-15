@@ -1085,11 +1085,39 @@ export class HuntOutcome {
      */
     attempts(): number;
     /**
+     * Returns a clone of the best [`HuntedBoard`] found so far: the qualifying [`Self::board`] if
+     * found, or the closest guess-compliant candidate seen before early termination.
+     */
+    best_so_far(): HuntedBoard | undefined;
+    /**
      * Returns a clone of the qualifying [`HuntedBoard`], if one was found.
      */
     board(): HuntedBoard | undefined;
     /**
+     * Monotonic [`HuntedBoard::criteria_distance`] of [`Self::best_so_far`], or `undefined`.
+     */
+    criteria_distance(): number | undefined;
+    /**
+     * Returns `true` if either [`Self::board`] or a near-miss [`Self::best_so_far`] is present.
+     */
+    has_best_so_far(): boolean;
+    /**
+     * Returns `true` if a qualifying [`HuntedBoard`] was found.
+     */
+    has_board(): boolean;
+    /**
+     * Consumes this [`HuntOutcome`] and returns [`Self::best_so_far`] without cloning.
+     *
+     * **JS warning:** `into_*` consumes `self` unconditionally even when returning `undefined`.
+     * Prefer [`Self::take_best_so_far`] if you still need to inspect or `free()` this outcome.
+     */
+    into_best_so_far(): HuntedBoard | undefined;
+    /**
      * Consumes this [`HuntOutcome`] and returns the qualifying [`HuntedBoard`] without cloning.
+     *
+     * **JS warning:** `into_*` consumes `self` unconditionally even when returning `undefined`,
+     * freeing the wrapper pointer. Prefer [`Self::take_board`] unless `self` will not be used
+     * afterwards.
      */
     into_board(): HuntedBoard | undefined;
     /**
@@ -1105,6 +1133,16 @@ export class HuntOutcome {
      */
     remaining_work(): number | undefined;
     /**
+     * Moves [`Self::best_so_far`] out of this [`HuntOutcome`] without invalidating remaining
+     * metadata fields (`attempts()`, `was_interrupted()`, `remaining_limits()`, `free()`).
+     */
+    take_best_so_far(): HuntedBoard | undefined;
+    /**
+     * Moves the qualifying [`HuntedBoard`] out of this [`HuntOutcome`] without invalidating `self`
+     * (safe to call before [`Self::take_best_so_far`], [`Self::attempts`], or `free()`).
+     */
+    take_board(): HuntedBoard | undefined;
+    /**
      * Returns `true` if the hunt stopped due to `max_work`, `max_duration_ms`, or cancellation.
      */
     was_interrupted(): boolean;
@@ -1118,17 +1156,56 @@ export class HuntProgress {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Returns a clone of the best [`HuntedBoard`] seen so far, or `undefined`.
+     */
+    best_so_far(): HuntedBoard | undefined;
+    /**
+     * Returns `true` if a qualifying or near-miss `best_so_far` board has been recorded so far.
+     */
+    has_best_so_far(): boolean;
+    /**
+     * Moves the best [`HuntedBoard`] seen so far out of this progress snapshot without cloning,
+     * leaving `undefined` on subsequent calls.
+     */
+    take_best_so_far(): HuntedBoard | undefined;
+    /**
      * Candidate boards evaluated so far.
      */
     attempts: number;
     /**
-     * Best difficulty score found so far (during `hunt_hardest*` calls), or `undefined`.
+     * Best difficulty score among qualifying boards found so far (`hunt_hardest*`), or
+     * `undefined`.
      */
     get best_score(): number | undefined;
     /**
-     * Best difficulty score found so far (during `hunt_hardest*` calls), or `undefined`.
+     * Best difficulty score among qualifying boards found so far (`hunt_hardest*`), or
+     * `undefined`.
      */
     set best_score(value: number | null | undefined);
+    /**
+     * Difficulty score of the best candidate seen so far (either qualifying or closest
+     * guess-compliant near-miss), or `undefined`.
+     */
+    get best_so_far_score(): number | undefined;
+    /**
+     * Difficulty score of the best candidate seen so far (either qualifying or closest
+     * guess-compliant near-miss), or `undefined`.
+     */
+    set best_so_far_score(value: number | null | undefined);
+    /**
+     * Monotonic criteria closeness of [`Self::best_so_far`] (`0.0` when qualifying, smaller
+     * `> 0.0` values are closer near-misses), or `undefined`.
+     */
+    get criteria_distance(): number | undefined;
+    /**
+     * Monotonic criteria closeness of [`Self::best_so_far`] (`0.0` when qualifying, smaller
+     * `> 0.0` values are closer near-misses), or `undefined`.
+     */
+    set criteria_distance(value: number | null | undefined);
+    /**
+     * Returns `true` when [`Self::best_so_far`] improved since the previous `on_progress` call.
+     */
+    has_new_best: boolean;
     /**
      * Deterministic solver work units consumed so far.
      */
@@ -1178,6 +1255,11 @@ export class HuntedBoard {
      * the hidden ground-truth layout.
      */
     board_cell(point: Point): CellValue;
+    /**
+     * Monotonic distance from satisfying all configured [`HuntCriteria`] bounds (`0.0` when
+     * qualifying, `> 0.0` for near-misses where smaller values are closer).
+     */
+    criteria_distance(): number;
     /**
      * Composite difficulty score of the board.
      */
@@ -1757,6 +1839,9 @@ export interface InitOutput {
     readonly __wbg_get_dimensions_width: (a: number) => number;
     readonly __wbg_get_huntprogress_attempts: (a: number) => number;
     readonly __wbg_get_huntprogress_best_score: (a: number) => [number, number];
+    readonly __wbg_get_huntprogress_best_so_far_score: (a: number) => [number, number];
+    readonly __wbg_get_huntprogress_criteria_distance: (a: number) => [number, number];
+    readonly __wbg_get_huntprogress_has_new_best: (a: number) => number;
     readonly __wbg_get_huntprogress_work_used: (a: number) => number;
     readonly __wbg_get_point_x: (a: number) => number;
     readonly __wbg_get_point_y: (a: number) => number;
@@ -1773,6 +1858,9 @@ export interface InitOutput {
     readonly __wbg_set_dimensions_width: (a: number, b: number) => void;
     readonly __wbg_set_huntprogress_attempts: (a: number, b: number) => void;
     readonly __wbg_set_huntprogress_best_score: (a: number, b: number, c: number) => void;
+    readonly __wbg_set_huntprogress_best_so_far_score: (a: number, b: number, c: number) => void;
+    readonly __wbg_set_huntprogress_criteria_distance: (a: number, b: number, c: number) => void;
+    readonly __wbg_set_huntprogress_has_new_best: (a: number, b: number) => void;
     readonly __wbg_set_huntprogress_work_used: (a: number, b: number) => void;
     readonly __wbg_set_point_x: (a: number, b: number) => void;
     readonly __wbg_set_point_y: (a: number, b: number) => void;
@@ -1989,6 +2077,7 @@ export interface InitOutput {
     readonly huntedboard_bbbv: (a: number) => number;
     readonly huntedboard_board: (a: number) => number;
     readonly huntedboard_board_cell: (a: number, b: number) => [number, number, number];
+    readonly huntedboard_criteria_distance: (a: number) => number;
     readonly huntedboard_difficulty_score: (a: number) => number;
     readonly huntedboard_dimensions: (a: number) => number;
     readonly huntedboard_guesses: (a: number) => number;
@@ -2012,12 +2101,22 @@ export interface InitOutput {
     readonly huntestimate_pass_probability: (a: number) => number;
     readonly huntestimate_to_string: (a: number) => [number, number];
     readonly huntoutcome_attempts: (a: number) => number;
+    readonly huntoutcome_best_so_far: (a: number) => number;
     readonly huntoutcome_board: (a: number) => number;
+    readonly huntoutcome_criteria_distance: (a: number) => [number, number];
+    readonly huntoutcome_has_best_so_far: (a: number) => number;
+    readonly huntoutcome_has_board: (a: number) => number;
+    readonly huntoutcome_into_best_so_far: (a: number) => number;
     readonly huntoutcome_into_board: (a: number) => number;
     readonly huntoutcome_remaining_duration_ms: (a: number) => [number, number];
     readonly huntoutcome_remaining_limits: (a: number) => number;
     readonly huntoutcome_remaining_work: (a: number) => [number, number];
+    readonly huntoutcome_take_best_so_far: (a: number) => number;
+    readonly huntoutcome_take_board: (a: number) => number;
     readonly huntoutcome_was_interrupted: (a: number) => number;
+    readonly huntprogress_best_so_far: (a: number) => number;
+    readonly huntprogress_has_best_so_far: (a: number) => number;
+    readonly huntprogress_take_best_so_far: (a: number) => number;
     readonly inferencestats_count: (a: number, b: number) => number;
     readonly inferencestats_difficulty_score: (a: number, b: number) => number;
     readonly inferencestats_mine_count: (a: number, b: number) => number;
