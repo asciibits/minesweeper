@@ -2531,6 +2531,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     ) {
       this.pausedByOverlay = false;
       this.bodyElement.classList.add('paused');
+      this.syncResetEmojiAnimation();
       this.game.pause();
       this.clearHintOverlays();
       this.requestBoardEncode();
@@ -2542,6 +2543,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (this.bodyElement.classList.contains('paused')) {
       this.pausedByOverlay = false;
       this.bodyElement.classList.remove('paused');
+      this.syncResetEmojiAnimation();
       this.game.resume();
       this.syncMobileHintOverlays();
       this.requestBoardEncode();

@@ -531,15 +531,25 @@ fieldset legend {
   z-index: 4;
   background-color: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(2px);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 0.25s ease,
+    visibility 0.25s ease;
 }
 
 .menu_backdrop[hidden] {
-  display: none;
+  display: block;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .menu {
   position: fixed;
   z-index: 5;
+  pointer-events: none;
 }
 
 #settings_menu {
@@ -550,8 +560,14 @@ fieldset legend {
   position: relative;
   visibility: hidden;
   pointer-events: none;
-  max-height: 0;
+  max-height: calc(100vh - 2rem);
   max-width: min(92vw, 22rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-subdued) transparent;
+  padding: 0.75rem;
+  opacity: 0;
+  transform: translateY(-0.4rem);
   overflow: hidden;
   padding: 0 0.75rem;
   opacity: 0;
@@ -571,7 +587,10 @@ fieldset legend {
    * Keep transition time here in sync with the in_progress_message transition
    * delay
    */
-  transition: all 0.25s ease;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease,
+    visibility 0.25s ease;
 }
 #settings_menu .menu_content {
   border-bottom-right-radius: 0;
@@ -579,14 +598,10 @@ fieldset legend {
 }
 
 .menu.active .menu_content {
-  padding: 0.75rem;
   visibility: visible;
   pointer-events: auto;
   opacity: 1;
-  max-height: calc(100vh - 2rem);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--text-subdued) transparent;
+  transform: translateY(0);
 }
 
 body.mobile_controls .menu.active .menu_content {
@@ -626,6 +641,7 @@ input:invalid {
   backdrop-filter: blur(6px);
   border-bottom-right-radius: 0.35rem;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  pointer-events: auto;
   transition: all 0.2s ease;
 }
 #settings_menu .menu_pulldown_wrapper {
@@ -1218,6 +1234,11 @@ body.hunting * {
   align-items: flex-start;
   width: fit-content;
   margin: 0 auto;
+  transition: filter 0.25s ease;
+}
+
+body.paused .board_container {
+  filter: blur(3px);
 }
 
 body.mobile_controls {
@@ -1467,6 +1488,7 @@ body.mobile_controls .board_footer {
   border-bottom-left-radius: 0.35rem;
   border-bottom-right-radius: 0.35rem;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  pointer-events: auto;
   transition: all 0.2s ease;
 }
 
@@ -1532,6 +1554,7 @@ body.in_progress.paused .pause_button {
   border-bottom-left-radius: 0.35rem;
   border-bottom-right-radius: 0.35rem;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  pointer-events: auto;
   transition: all 0.2s ease;
 }
 
@@ -1644,6 +1667,7 @@ body:not(.in_progress) .share_button_wrapper {
   border-bottom-left-radius: 0.35rem;
   border-bottom-right-radius: 0.35rem;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  pointer-events: auto;
   transition: all 0.2s ease;
 }
 
@@ -1698,10 +1722,9 @@ body:not(.in_progress) .share_button_wrapper {
   border-radius: 0.75rem;
   background-color: color-mix(
     in srgb,
-    var(--background-color) 94%,
+    var(--background-color) 96%,
     transparent
   );
-  backdrop-filter: blur(10px);
   color: var(--text-color);
   font-family:
     system-ui,
@@ -1709,16 +1732,47 @@ body:not(.in_progress) .share_button_wrapper {
     sans-serif;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transition:
+    opacity 0.25s ease,
+    overlay 0.25s ease allow-discrete,
+    display 0.25s ease allow-discrete;
+}
+
+.help_dialog:not([open]) {
+  display: none;
 }
 
 .help_dialog[open] {
-  display: flex;
-  flex-direction: column;
+  opacity: 1;
+}
+
+@starting-style {
+  .help_dialog[open] {
+    opacity: 0;
+  }
 }
 
 .help_dialog::backdrop {
   background-color: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(2px);
+  opacity: 0;
+  transition:
+    opacity 0.25s ease,
+    overlay 0.25s ease allow-discrete,
+    display 0.25s ease allow-discrete;
+}
+
+.help_dialog[open]::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  .help_dialog[open]::backdrop {
+    opacity: 0;
+  }
 }
 
 .help_dialog_header {
