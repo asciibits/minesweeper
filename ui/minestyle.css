@@ -1231,8 +1231,8 @@ body.hunting * {
 .difficulty_levels_section.expanded .difficulty_levels_body {
   grid-template-rows: 1fr;
   opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
+  visibility: inherit;
+  pointer-events: inherit;
 }
 
 .difficulty_levels {
@@ -1319,7 +1319,7 @@ body.hunting * {
 }
 
 .dual_range input[type='range']::-webkit-slider-thumb {
-  pointer-events: auto;
+  pointer-events: none;
   -webkit-appearance: none;
   appearance: none;
   width: 0.95rem;
@@ -1330,14 +1330,22 @@ body.hunting * {
   cursor: pointer;
 }
 
-.dual_range input[type='range']::-moz-range-thumb {
+.menu.active .dual_range input[type='range']::-webkit-slider-thumb {
   pointer-events: auto;
+}
+
+.dual_range input[type='range']::-moz-range-thumb {
+  pointer-events: none;
   width: 0.95rem;
   height: 0.95rem;
   border-radius: 50%;
   background: var(--accent-color, #4a90e2);
   border: 2px solid var(--background-color, #fff);
   cursor: pointer;
+}
+
+.menu.active .dual_range input[type='range']::-moz-range-thumb {
+  pointer-events: auto;
 }
 
 .difficulty_level_row label {
