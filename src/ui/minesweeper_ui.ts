@@ -119,6 +119,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly singleClickChordElement: HTMLInputElement;
   private readonly allowFlagChordElement: HTMLInputElement;
   private readonly openOnPressElement: HTMLInputElement;
+  private readonly overScrollElement: HTMLInputElement;
   private readonly mobileControlsElement: HTMLInputElement;
   private readonly mobileSideLeft: HTMLInputElement;
   private readonly mobileSideRight: HTMLInputElement;
@@ -314,6 +315,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.singleClickChordElement = elements.singleClickChordElement;
     this.allowFlagChordElement = elements.allowFlagChordElement;
     this.openOnPressElement = elements.openOnPressElement;
+    this.overScrollElement = elements.overScrollElement;
     this.enableSingleHintElement = elements.enableSingleHintElement;
     this.enableInferencesElement = elements.enableInferencesElement;
     this.enableProbabilitiesElement = elements.enableProbabilitiesElement;
@@ -418,6 +420,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
       playStyleChangeHandler,
     );
     this.openOnPressElement.addEventListener('change', playStyleChangeHandler);
+    this.overScrollElement.addEventListener('change', () => {
+      this.setOverScroll(this.overScrollElement.checked);
+      this.saveState();
+    });
+    this.win.addEventListener('resize', () => this.syncOverScroll());
     this.mobileControlsElement.addEventListener('change', () => {
       this.setMobileControls(this.mobileControlsElement.checked);
       this.saveState();
@@ -1517,6 +1524,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.previousActiveCell = this.mineFieldBoard
       .firstElementChild as HTMLButtonElement;
     this.previousActiveCell.tabIndex = 0;
+    this.syncOverScroll();
   }
 
   /** Update the URL parameters for a new board id */
@@ -1679,6 +1687,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const singleClickChord = this.singleClickChordElement.checked;
     const allowFlagChord = this.allowFlagChordElement.checked;
     const openOnPress = this.openOnPressElement.checked;
+    const overScroll = this.overScrollElement.checked;
     const mobileControls = this.mobileControlsElement.checked;
     const mobileSide = this.mobileSideLeft.checked ? 'LEFT' : 'RIGHT';
     const mobileLongPressMs = this.getLongPressDelayMs();
@@ -1700,6 +1709,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       singleClickChord,
       allowFlagChord,
       openOnPress,
+      overScroll,
       mobileControls,
       mobileSide,
       mobileLongPressMs,
@@ -1748,6 +1758,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.singleClickChord ?? true;
     this.allowFlagChordElement.checked = configState?.allowFlagChord ?? true;
     this.openOnPressElement.checked = configState?.openOnPress ?? true;
+    this.setOverScroll(configState?.overScroll ?? false);
     this.setMobileControls(
       configState?.mobileControls ?? this.isMobileDevice(),
     );
@@ -2567,12 +2578,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private setMobileControls(enabled: boolean) {
     this.mobileControlsElement.checked = enabled;
+    this.overScrollElement.disabled = !enabled;
     this.bodyElement.classList.toggle('mobile_controls', enabled);
     if (!enabled) {
       this.setMobileFlagMode(false);
       this.mobileHintsActive = false;
     }
     this.syncMobileHintOverlays();
+    this.syncOverScroll();
   }
 
   private setMobileSide(side: 'LEFT' | 'RIGHT') {
@@ -2601,10 +2614,48 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.mobileFlagModeButton.textContent = flagMode ? '🚩 Flag' : '⛏️ Normal';
   }
 
+  private setOverScroll(enabled: boolean) {
+    this.overScrollElement.checked = enabled;
+    this.syncOverScroll();
+  }
+
+  private syncOverScroll() {
+    const el = this.minefieldScrollElement;
+    const wasActive = el.classList.contains('over_scroll_active');
+    if (
+      !this.mobileControlsElement.checked ||
+      !this.overScrollElement.checked
+    ) {
+      if (wasActive) {
+        const padLeft =
+          parseFloat(this.win.getComputedStyle(el).paddingLeft) || 0;
+        el.classList.remove('over_scroll_active');
+        el.scrollLeft = Math.max(0, el.scrollLeft - padLeft);
+      }
+      return;
+    }
+    const style = this.win.getComputedStyle(el);
+    const oldPadX = wasActive
+      ? (parseFloat(style.paddingLeft) || 0) +
+        (parseFloat(style.paddingRight) || 0)
+      : 0;
+    const contentWidth = el.scrollWidth - oldPadX;
+    const overflows = contentWidth > el.clientWidth + 1;
+    if (overflows && !wasActive) {
+      el.classList.add('over_scroll_active');
+      const padLeft =
+        parseFloat(this.win.getComputedStyle(el).paddingLeft) || 0;
+      el.scrollLeft += padLeft;
+    } else if (!overflows && wasActive) {
+      el.classList.remove('over_scroll_active');
+    }
+  }
+
   private setBoardZoom(zoom: number) {
     const clamped = Math.round(Math.min(Math.max(zoom, 0.6), 2.5) * 100) / 100;
     this.boardZoom = clamped;
     this.mineFieldBoard.style.setProperty('--board-zoom', String(clamped));
+    this.syncOverScroll();
   }
 
   private initBoardPinchZoom() {
@@ -2965,6 +3016,7 @@ interface ConfigState {
   singleClickChord?: boolean;
   allowFlagChord?: boolean;
   openOnPress?: boolean;
+  overScroll?: boolean;
   mobileControls?: boolean;
   mobileSide?: 'LEFT' | 'RIGHT';
   mobileLongPressMs?: number;
@@ -3271,6 +3323,9 @@ function getDocumentElements(win: Window) {
   const openOnPressElement = window.document.getElementById(
     'open_on_press',
   ) as HTMLInputElement;
+  const overScrollElement = window.document.getElementById(
+    'over_scroll',
+  ) as HTMLInputElement;
   const mobileControlsElement = window.document.getElementById(
     'mobile_controls',
   ) as HTMLInputElement;
@@ -3457,6 +3512,7 @@ function getDocumentElements(win: Window) {
     [mobileControlsElement],
     [mobileSideLeft, mobileSideRight],
     [mobileLongPressMsElement],
+    [overScrollElement],
     [enableSingleHintElement],
     [enableInferencesElement],
     [enableProbabilitiesElement],
@@ -3516,6 +3572,7 @@ function getDocumentElements(win: Window) {
     singleClickChordElement,
     allowFlagChordElement,
     openOnPressElement,
+    overScrollElement,
     mobileControlsElement,
     mobileSideLeft,
     mobileSideRight,

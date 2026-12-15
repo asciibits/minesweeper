@@ -999,6 +999,10 @@ body.mobile_controls .minefield_scroll {
   padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
 }
 
+.minefield_scroll.over_scroll_active {
+  padding-inline: 50vw;
+}
+
 .minefield_frame {
   grid-column: 1;
   min-width: 100%;
