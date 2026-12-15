@@ -851,7 +851,17 @@ input:invalid {
 
   background-size: 3rem 3rem;
   background-position: 0 0;
-  background-image: url('./images/grinning_face.svg');
+  background-image: url('./images/smile.svg');
+}
+
+.lottie-active {
+  background-image: none !important;
+}
+
+.lottie-emoji {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 body.in_progress #reset {

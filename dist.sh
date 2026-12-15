@@ -22,24 +22,37 @@ FILES_TO_COPY=(
 )
 
 IMAGES_TO_COPY=(
+  ui/images/apple-touch-icon.png
+  ui/images/dizzy_face.json
+  ui/images/halo.json
   ui/images/icon.svg
   ui/images/icon-192.png
   ui/images/icon-512.png
   ui/images/icon-maskable-512.png
-  ui/images/apple-touch-icon.png
+  ui/images/imp_smile.json
+  ui/images/nerd_face.json
+  ui/images/rage.json
+  ui/images/raised_eyebrow.json
+  ui/images/sleep.json
+  ui/images/slightly_happy.json
+  ui/images/smile.json
+  ui/images/sunglasses_face.json
+  ui/images/thinking_face.json
+  ui/images/x_eyes.json
 )
 
 SVGS_TO_MINIFY=(
   ui/images/dizzy_face.svg
   ui/images/flag.svg
-  ui/images/grinning_face.svg
   ui/images/halo.svg
   ui/images/imp_smile.svg
   ui/images/mine.svg
+  ui/images/nerd_face.svg
   ui/images/rage.svg
   ui/images/raised_eyebrow.svg
   ui/images/sleep.svg
   ui/images/slightly_happy.svg
+  ui/images/smile.svg
   ui/images/sunglasses_face.svg
   ui/images/thinking_face.svg
   ui/images/x_eyes.svg

@@ -1,4 +1,5 @@
 import initWasm from 'minesweeper_solver_wasm';
+import lottie, {AnimationItem, LottiePlayer} from 'lottie-web';
 import {
   BoardCriteriaConfig,
   BoardEvent,
@@ -125,6 +126,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly enableInferencesElement: HTMLInputElement;
   private readonly enableProbabilitiesElement: HTMLInputElement;
   private readonly enableHintFaceElement: HTMLInputElement;
+  private readonly enableEmojiAnimationsElement: HTMLInputElement;
   private readonly mineFieldBoard: HTMLElement;
   private readonly minefieldBoardWrapper: HTMLElement;
   private readonly resetButton: HTMLElement;
@@ -153,6 +155,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private hasOpenOverlay: () => boolean;
   private fateMode: FateMode = 'NORMAL';
   private fateFailedTimer?: ReturnType<typeof setTimeout>;
+  private resetLottie?: AnimationItem;
+  private resetLottiePath?: string;
+  private staticLottieAnimations: AnimationItem[] = [];
 
   constructor(
     private readonly win: Window,
@@ -269,6 +274,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.enableInferencesElement = elements.enableInferencesElement;
     this.enableProbabilitiesElement = elements.enableProbabilitiesElement;
     this.enableHintFaceElement = elements.enableHintFaceElement;
+    this.enableEmojiAnimationsElement = elements.enableEmojiAnimationsElement;
     this.mobileControlsElement = elements.mobileControlsElement;
     this.mobileSideLeft = elements.mobileSideLeft;
     this.mobileSideRight = elements.mobileSideRight;
@@ -406,9 +412,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.enableInferencesElement,
       this.enableProbabilitiesElement,
       this.enableHintFaceElement,
+      this.enableEmojiAnimationsElement,
     ]) {
       el.addEventListener('change', () => {
         this.updateResetFace();
+        this.syncStaticEmojiAnimations();
         this.syncMobileHintOverlays();
         this.saveState();
       });
@@ -804,8 +812,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case BoardEventType.FATE_FAILED:
         clearTimeout(this.fateFailedTimer);
         this.bodyElement.classList.add('fate-failed');
+        this.syncResetEmojiAnimation();
         this.fateFailedTimer = setTimeout(() => {
           this.bodyElement.classList.remove('fate-failed');
+          this.syncResetEmojiAnimation();
         }, 1000);
         break;
     }
@@ -1517,6 +1527,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         probabilitiesEnabled: this.enableProbabilitiesElement.checked,
         hintFaceEnabled: this.enableHintFaceElement.checked,
       },
+      emojiAnimations: this.enableEmojiAnimationsElement.checked,
       boardCriteria: {
         noGuess: this.noGuessElement.checked,
         wrMinBbbv: this.wrBbbvElement.checked,
@@ -1567,6 +1578,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.hints?.probabilitiesEnabled ?? true;
     this.enableHintFaceElement.checked =
       configState?.hints?.hintFaceEnabled ?? true;
+    this.enableEmojiAnimationsElement.checked =
+      configState?.emojiAnimations ?? true;
+    this.syncStaticEmojiAnimations();
     this.multiWorkerHuntElement.checked = configState?.multiWorkerHunt ?? true;
     this.huntWorker.setWorkerCount(
       this.multiWorkerHuntElement.checked ? undefined : 1,
@@ -1931,10 +1945,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.game.isComplete() ||
       this.game.isExploded()
     ) {
+      this.syncResetEmojiAnimation();
       return;
     }
     const status = this.game.getHintStatus();
     if (!status) {
+      this.syncResetEmojiAnimation();
       return;
     }
     if (status.isLogical) {
@@ -1949,6 +1965,128 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.bodyElement.classList.add('guess-likely');
     } else {
       this.bodyElement.classList.add('guess-unlikely');
+    }
+    this.syncResetEmojiAnimation();
+  }
+
+  private getResetLottiePath(): string | undefined {
+    if (!this.enableEmojiAnimationsElement.checked) {
+      return undefined;
+    }
+    if (this.isPaused()) {
+      return './images/sleep.json';
+    }
+    if (this.game.isExploded()) {
+      return './images/x_eyes.json';
+    }
+    if (this.game.isComplete()) {
+      return './images/sunglasses_face.json';
+    }
+    if (!this.game.isStarted()) {
+      return './images/smile.json';
+    }
+    if (this.bodyElement.classList.contains('fate-failed')) {
+      return './images/dizzy_face.json';
+    }
+    if (this.fateMode === 'HELL') {
+      return './images/imp_smile.json';
+    }
+    if (this.fateMode === 'HEAVEN') {
+      return './images/halo.json';
+    }
+    if (this.bodyElement.classList.contains('guess-estimated')) {
+      return './images/dizzy_face.json';
+    }
+    if (this.bodyElement.classList.contains('guess-unlikely')) {
+      return './images/rage.json';
+    }
+    if (this.bodyElement.classList.contains('guess-likely')) {
+      return './images/raised_eyebrow.json';
+    }
+    if (this.bodyElement.classList.contains('hard')) {
+      return './images/thinking_face.json';
+    }
+    return './images/slightly_happy.json';
+  }
+
+  private syncResetEmojiAnimation() {
+    const path = this.getResetLottiePath();
+    if (!path) {
+      if (this.resetLottie) {
+        this.resetLottie.destroy();
+        this.resetLottie = undefined;
+      }
+      this.resetLottiePath = undefined;
+      this.resetButton.classList.remove('lottie-active');
+      this.resetButton.replaceChildren();
+      return;
+    }
+    if (path === this.resetLottiePath) {
+      return;
+    }
+    if (this.resetLottie) {
+      this.resetLottie.destroy();
+      this.resetLottie = undefined;
+    }
+    this.resetLottiePath = path;
+    const container = this.win.document.createElement('div');
+    container.className = 'lottie-emoji';
+    this.resetButton.replaceChildren(container);
+    this.resetButton.classList.add('lottie-active');
+    const lottiePlayer =
+      (lottie as unknown as {default?: LottiePlayer}).default ??
+      (lottie as unknown as LottiePlayer);
+    this.resetLottie = lottiePlayer.loadAnimation({
+      container,
+      renderer: 'svg',
+      loop: true,
+      autoplay: true,
+      path,
+    });
+  }
+
+  private syncStaticEmojiAnimations() {
+    for (const anim of this.staticLottieAnimations) {
+      anim.destroy();
+    }
+    this.staticLottieAnimations = [];
+    for (const el of this.win.document.querySelectorAll('.lottie-active')) {
+      if (el !== this.resetButton) {
+        el.classList.remove('lottie-active');
+        el.replaceChildren();
+      }
+    }
+    if (!this.enableEmojiAnimationsElement.checked) {
+      return;
+    }
+    const emojiMap: Array<[string, string]> = [
+      ['.heaven_icon', './images/halo.json'],
+      ['.normal_icon', './images/slightly_happy.json'],
+      ['.hell_icon', './images/imp_smile.json'],
+    ];
+    if (emojiMap.length === 0) {
+      return;
+    }
+    const lottiePlayer =
+      (lottie as unknown as {default?: LottiePlayer}).default ??
+      (lottie as unknown as LottiePlayer);
+    for (const [selector, path] of emojiMap) {
+      for (const el of this.win.document.querySelectorAll(selector)) {
+        const container = this.win.document.createElement('span');
+        container.className = 'lottie-emoji';
+        container.style.display = 'block';
+        el.replaceChildren(container);
+        el.classList.add('lottie-active');
+        this.staticLottieAnimations.push(
+          lottiePlayer.loadAnimation({
+            container,
+            renderer: 'svg',
+            loop: true,
+            autoplay: true,
+            path,
+          }),
+        );
+      }
     }
   }
 
@@ -2476,6 +2614,7 @@ interface ConfigState {
   mobileLongPressMs?: number;
   boardZoom?: number;
   multiWorkerHunt?: boolean;
+  emojiAnimations?: boolean;
   hints?: HintsConfig;
   boardCriteria?: BoardCriteriaConfig;
 }
@@ -2815,6 +2954,9 @@ function getDocumentElements(win: Window) {
   const enableHintFaceElement = window.document.getElementById(
     'enable_hint_face',
   ) as HTMLInputElement;
+  const enableEmojiAnimationsElement = window.document.getElementById(
+    'enable_emoji_animations',
+  ) as HTMLInputElement;
   const menuHelpButton = window.document.getElementById(
     'menu_help_button',
   ) as HTMLButtonElement;
@@ -2944,6 +3086,7 @@ function getDocumentElements(win: Window) {
     [enableInferencesElement],
     [enableProbabilitiesElement],
     [enableHintFaceElement],
+    [enableEmojiAnimationsElement],
     [menuHelpButton],
   ]);
 
@@ -3006,6 +3149,7 @@ function getDocumentElements(win: Window) {
     enableInferencesElement,
     enableProbabilitiesElement,
     enableHintFaceElement,
+    enableEmojiAnimationsElement,
     menuHelpButton,
     pauseButton,
     helpButton,

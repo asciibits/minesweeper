@@ -22,7 +22,8 @@
       {
         "imports": {
           "@randomorg/core": "../lib/vendor/randomorg-core.js",
-          "minesweeper_solver_wasm": "../lib/vendor/minesweeper_solver_wasm/minesweeper_solver_wasm.js"
+          "minesweeper_solver_wasm": "../lib/vendor/minesweeper_solver_wasm/minesweeper_solver_wasm.js",
+          "lottie-web": "../lib/vendor/lottie.js"
         }
       }
     </script>
@@ -697,12 +698,15 @@
             />
             <label for="enable_probabilities" class="switch"></label>
           </div>
+        </fieldset>
+        <fieldset class="hints_config emoji_config">
+          <legend>Emoji</legend>
           <div
             class="no_guess_row hint_face_row"
             title="Update the reset emoji based on the easiest available move"
           >
             <label for="enable_hint_face" class="switch_label"
-              >Hint emoji</label
+              >Expressive</label
             >
             <input
               type="checkbox"
@@ -711,6 +715,21 @@
               tabindex="-1"
             />
             <label for="enable_hint_face" class="switch"></label>
+          </div>
+          <div
+            class="no_guess_row hint_face_row"
+            title="Animate the reset button emoji when supported"
+          >
+            <label for="enable_emoji_animations" class="switch_label"
+              >Animate</label
+            >
+            <input
+              type="checkbox"
+              id="enable_emoji_animations"
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label for="enable_emoji_animations" class="switch"></label>
           </div>
         </fieldset>
         <div class="menu_link menu_links_row">
