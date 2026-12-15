@@ -968,7 +968,7 @@ body.complete #reset {
   background-image: url('./images/sunglasses_face.svg');
 }
 
-body.hunting #reset {
+body.hunting-ui #reset {
   background-image: url('./images/nerd_face.svg');
 }
 
@@ -990,6 +990,11 @@ body:not(.paused) #reset:active {
   grid-template-columns: repeat(var(--board-width, 1), var(--cell-size));
   border-width: 0.4rem;
   margin: 0.7rem;
+}
+
+body.hunting-ui .minefield {
+  filter: blur(3px);
+  transition: filter 0.25s ease;
 }
 
 body.mobile_controls .minefield {
@@ -1371,6 +1376,21 @@ body.mobile_controls #header #reset {
 
 .hunt_thought_bubble[hidden] {
   display: none;
+}
+
+@keyframes huntBubbleIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-0.3rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+body.hunting-ui .hunt_thought_bubble:not([hidden]) {
+  animation: huntBubbleIn 0.2s ease forwards;
 }
 
 .hunt_thought_bubble::before,
