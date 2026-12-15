@@ -496,9 +496,11 @@ input[type='checkbox']:focus-visible + .switch::after {
 
 .board {
   margin: auto auto 0;
-  flex-shrink: 0;
-  display: grid;
-  grid-template-columns: min-content;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
   background-color: var(--board-background-color);
   border-width: 0.4rem;
   user-select: none;
@@ -828,42 +830,21 @@ input:invalid {
   border-style: solid;
 }
 
-#header {
-  grid-column: 1;
-  grid-row: 2;
-  position: sticky;
-  top: 0.7rem;
-  left: 0.7rem;
+.header_row {
+  position: relative;
   z-index: 2;
-  justify-self: start;
-  width: calc(100% - 1.4rem);
-  max-width: calc(100cqw - 3.2rem);
+  flex-shrink: 0;
+  width: 100%;
+  padding: 0.7rem;
+  background-color: var(--board-background-color);
+}
+
+#header {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
+  width: 100%;
   border-width: 0.4rem;
-  margin: 0.7rem 0.7rem 0 0.7rem;
   background-color: var(--board-background-color);
-}
-
-#header::before {
-  content: '';
-  position: absolute;
-  inset: -1.1rem;
-  z-index: -1;
-  pointer-events: none;
-  background-color: var(--board-background-color);
-}
-
-#header::after {
-  content: '';
-  position: absolute;
-  inset: -0.4rem;
-  z-index: 0;
-  pointer-events: none;
-  border-width: 0.4rem;
-  border-style: solid;
-  border-color: var(--board-border-dark) var(--board-border-light)
-    var(--board-border-light) var(--board-border-dark);
 }
 
 .header_part {
@@ -903,7 +884,7 @@ input:invalid {
   pointer-events: auto;
 }
 
-@container (max-width: 24rem) {
+@media (max-width: 24rem) {
   #header .digital_display {
     margin: 0.25rem;
     padding: 0 0.3rem;
@@ -990,14 +971,24 @@ body:not(.paused) #reset:active {
     var(--board-border-light) var(--board-border-dark);
 }
 
+.minefield_scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: grid;
+  grid-template-columns: min-content;
+}
+
 .minefield {
   --cell-size: calc(2rem * var(--board-zoom, 1));
   display: grid;
   grid-column: 1;
-  grid-row: 3;
   grid-template-columns: repeat(var(--board-width, 1), var(--cell-size));
   border-width: 0.4rem;
-  margin: 0.7rem;
+  margin: 0 0.7rem 0.7rem 0.7rem;
 }
 
 body.hunting-ui .minefield {
@@ -1295,14 +1286,11 @@ body.hunting * {
 .board_container {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   width: 100%;
   height: 100%;
-  overflow: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  container-type: inline-size;
-  padding: 0 0.5rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  padding: 0 0 calc(1rem + env(safe-area-inset-bottom, 0px));
 }
 
 body.paused .board,
@@ -1311,11 +1299,7 @@ body.paused .board_footer {
 }
 
 body.mobile_controls .board_container {
-  padding: 0.75rem 0.5rem calc(4.5rem + env(safe-area-inset-bottom, 0px));
-}
-
-body.mobile_controls #header {
-  top: 1.85rem;
+  padding: 0 0 calc(4.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 body.mobile_controls #header .digital_display {

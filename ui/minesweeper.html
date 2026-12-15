@@ -1173,42 +1173,50 @@
         class="board border_out blank"
         oncontextmenu="return false;"
       >
-        <div id="header" class="border_in">
-          <div class="header_part left_justify">
-            <div id="mines_remaining" class="digital_display border_in">
-              <div id="mines_remaining_1">0</div>
-              <div id="mines_remaining_2">0</div>
-              <div id="mines_remaining_3">0</div>
+        <div class="header_row">
+          <div id="header" class="border_in">
+            <div class="header_part left_justify">
+              <div id="mines_remaining" class="digital_display border_in">
+                <div id="mines_remaining_1">0</div>
+                <div id="mines_remaining_2">0</div>
+                <div id="mines_remaining_3">0</div>
+              </div>
             </div>
-          </div>
-          <div class="header_part center_justify">
-            <button id="reset" class="border_out"></button>
-            <div
-              id="hunt_thought_bubble"
-              class="hunt_thought_bubble"
-              aria-live="polite"
-              hidden
-            >
-              <div id="hunt_bubble_main" class="hunt_bubble_main"></div>
-              <div id="hunt_bubble_best" class="hunt_bubble_best" hidden></div>
-              <button
-                id="stop_hunt"
-                class="persistent_button hunt_action"
+            <div class="header_part center_justify">
+              <button id="reset" class="border_out"></button>
+              <div
+                id="hunt_thought_bubble"
+                class="hunt_thought_bubble"
+                aria-live="polite"
                 hidden
               >
-                Cancel
-              </button>
+                <div id="hunt_bubble_main" class="hunt_bubble_main"></div>
+                <div
+                  id="hunt_bubble_best"
+                  class="hunt_bubble_best"
+                  hidden
+                ></div>
+                <button
+                  id="stop_hunt"
+                  class="persistent_button hunt_action"
+                  hidden
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
-          </div>
-          <div class="header_part right_justify">
-            <div id="timer" class="digital_display border_in">
-              <div id="timer_1">0</div>
-              <div id="timer_2">0</div>
-              <div id="timer_3">0</div>
+            <div class="header_part right_justify">
+              <div id="timer" class="digital_display border_in">
+                <div id="timer_1">0</div>
+                <div id="timer_2">0</div>
+                <div id="timer_3">0</div>
+              </div>
             </div>
           </div>
         </div>
-        <div id="minefield" class="minefield border_in"></div>
+        <div class="minefield_scroll">
+          <div id="minefield" class="minefield border_in"></div>
+        </div>
       </div>
       <div class="board_footer">
         <div id="board_stats" class="board_stats"></div>
