@@ -247,6 +247,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.cancelHuntElement.addEventListener('click', () => {
       this.huntWorker.cancelPending();
       this.bodyElement.classList.remove('hunting');
+      this.syncResetEmojiAnimation();
       this.cancelHuntElement.hidden = true;
       this.useHardestElement.hidden = true;
       this.updateBoardStats();
@@ -1973,6 +1974,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (!this.enableEmojiAnimationsElement.checked) {
       return undefined;
     }
+    if (this.bodyElement.classList.contains('hunting')) {
+      return './images/nerd_face.json';
+    }
     if (this.isPaused()) {
       return './images/sleep.json';
     }
@@ -2487,6 +2491,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     } else if (!cell.isFlagged && allowOpen) {
       this.huntStartedAt = Date.now();
       this.bodyElement.classList.add('hunting');
+      this.syncResetEmojiAnimation();
       void Promise.resolve(this.game.openCell(pos))
         .catch(err => {
           if (!(err instanceof Error && err.message === 'Hunt cancelled')) {
@@ -2495,6 +2500,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         })
         .finally(() => {
           this.bodyElement.classList.remove('hunting');
+          this.syncResetEmojiAnimation();
           this.cancelHuntElement.hidden = true;
           this.useHardestElement.hidden = true;
           this.updateBoardStats();

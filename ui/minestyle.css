@@ -905,6 +905,10 @@ body.complete #reset {
   background-image: url('./images/sunglasses_face.svg');
 }
 
+body.hunting #reset {
+  background-image: url('./images/nerd_face.svg');
+}
+
 body.paused #reset,
 body.paused .minefield .cell {
   pointer-events: none;
