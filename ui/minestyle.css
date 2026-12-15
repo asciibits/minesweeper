@@ -837,6 +837,7 @@ input:invalid {
   flex-shrink: 0;
   width: 100%;
   padding: 0.7rem;
+  border-width: 0.4rem 0.4rem 0 0.4rem;
   background-color: var(--board-background-color);
 }
 
@@ -993,6 +994,20 @@ body.panning * {
   cursor: grabbing !important;
 }
 
+body.mobile_controls .minefield_scroll {
+  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.minefield_frame {
+  grid-column: 1;
+  min-width: 100%;
+  display: flex;
+  justify-content: center;
+  background-color: var(--board-background-color);
+  border-width: 0 0.4rem 0.4rem 0.4rem;
+  padding: 0 0.7rem 0.7rem 0.7rem;
+}
+
 .minefield {
   --cell-size: calc(2rem * var(--board-zoom, 1));
   display: grid;
@@ -1000,6 +1015,11 @@ body.panning * {
   grid-template-columns: repeat(var(--board-width, 1), var(--cell-size));
   border-width: 0.4rem;
   margin: 0 0.7rem 0.7rem 0.7rem;
+}
+
+.minefield_frame .minefield {
+  margin: 0;
+  width: max-content;
 }
 
 body.hunting-ui .minefield {
@@ -1379,7 +1399,13 @@ body.hunting * {
   padding: 0 0 calc(1.2rem + env(safe-area-inset-bottom, 0px));
 }
 
-.board_container:has(.board_stats:not(:empty)) {
+.board_container .board {
+  background-color: transparent;
+  border-width: 0;
+}
+
+.board_container:has(.board_stats:not(:empty)),
+body.mobile_controls .board_container {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
@@ -1403,11 +1429,11 @@ body.mobile_controls #header #reset {
 .board_footer {
   grid-column: 1;
   width: 0;
-  min-width: calc(100% - 1.4rem);
+  min-width: 100%;
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  margin: -0.35rem 0.7rem 0.5rem 0.7rem;
+  margin: 0.35rem 0 0 0;
 }
 
 .board_footer:has(.board_stats:empty) {
@@ -1420,7 +1446,7 @@ body.mobile_controls #header #reset {
     -apple-system,
     sans-serif;
   font-size: 0.8rem;
-  color: var(--text-color);
+  color: var(--text-subdued);
   text-align: left;
 }
 
@@ -2110,7 +2136,7 @@ body:not(.in_progress) .share_button_wrapper {
 .mobile_controls_bar {
   display: none;
   position: fixed;
-  bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(0.65rem + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 3;

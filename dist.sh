@@ -58,6 +58,12 @@ SVGS_TO_MINIFY=(
   ui/images/x_eyes.svg
 )
 
+HTMLS_TO_MINIFY=(
+  ui/minesweeper.html
+  ui/help.html
+  ui/board_builder.html
+)
+
 npx esbuild "${TS_TO_BUNDLE[@]}" --bundle --splitting --minify --format=esm --alias:xmlhttprequest=./src/util/xmlhttprequest_shim.ts --alias:lottie-web=lottie-web/build/player/lottie_canvas --outdir=docs
 npx esbuild ./src/ui/sw.ts --bundle --minify --format=esm --outfile=docs/sw.js
 npx esbuild "${CSS_TO_MINIFY[@]}" --minify --outfile=./docs/minestyle.css
@@ -68,7 +74,9 @@ cp "${IMAGES_TO_COPY[@]}" docs/images/
 npx svgo -i "${SVGS_TO_MINIFY[@]}" -o docs/images/
 
 # minify all html files
-npx html-minifier --preset comprehensive --input-dir=./ui --output-dir=./docs
+# npx html-minifier --preset comprehensive --input-dir=./ui --output-dir=./docs
+# Minifier not working at earlier version - just copy
+cp "${HTMLS_TO_MINIFY[@]}" docs/
 mv docs/minesweeper.html docs/index.html
 
 # Fix up paths for prod

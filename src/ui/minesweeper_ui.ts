@@ -3281,7 +3281,9 @@ function getDocumentElements(win: Window) {
   const mineFieldBoard = win.document.getElementById(
     'minefield',
   ) as HTMLElement;
-  const minefieldScrollElement = mineFieldBoard.parentElement as HTMLElement;
+  const minefieldScrollElement =
+    (mineFieldBoard.closest('.minefield_scroll') as HTMLElement | null) ??
+    (mineFieldBoard.parentElement as HTMLElement);
   const minefieldBoardWrapper = win.document.getElementById(
     'minefield_board',
   ) as HTMLElement;

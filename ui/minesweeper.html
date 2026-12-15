@@ -1194,10 +1194,10 @@
     <div class="board_container">
       <div
         id="minefield_board"
-        class="board border_out blank"
+        class="board blank"
         oncontextmenu="return false;"
       >
-        <div class="header_row">
+        <div class="header_row border_out">
           <div id="header" class="border_in">
             <div class="header_part left_justify">
               <div id="mines_remaining" class="digital_display border_in">
@@ -1239,7 +1239,9 @@
           </div>
         </div>
         <div class="minefield_scroll">
-          <div id="minefield" class="minefield border_in"></div>
+          <div class="minefield_frame border_out">
+            <div id="minefield" class="minefield border_in"></div>
+          </div>
           <div class="board_footer">
             <div id="board_stats" class="board_stats"></div>
           </div>
