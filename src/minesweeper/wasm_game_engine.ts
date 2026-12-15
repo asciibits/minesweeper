@@ -247,16 +247,11 @@ export class WasmGameEngine implements GameEngine {
       return undefined;
     }
     const bbbv = this.wasmGame.bbbv();
-    let difficultyScore = this.huntedDifficultyScore;
-    if (difficultyScore === undefined) {
-      const stats = this.wasmGame.inference_stats();
-      try {
-        difficultyScore = stats.difficulty_score(this.width * this.height);
-      } finally {
-        stats.free();
-      }
-    }
-    return {bbbv, difficultyScore, huntStats: this.huntStats};
+    return {
+      bbbv,
+      difficultyScore: this.huntedDifficultyScore,
+      huntStats: this.huntStats,
+    };
   }
 
   getHint(): Position | undefined {

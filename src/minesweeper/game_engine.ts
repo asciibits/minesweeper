@@ -79,7 +79,7 @@ export interface BoardCriteriaConfig {
 /** Summary statistics for an active/materialized board. */
 export interface BoardStats {
   bbbv: number;
-  difficultyScore: number;
+  difficultyScore?: number;
   huntStats?: {
     attempts: number;
     durationMs: number;

@@ -2502,14 +2502,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.boardStatsElement.textContent = '';
       return;
     }
-    let text = `Difficulty: ${stats.difficultyScore.toFixed(2)} · 3BV: ${stats.bbbv}`;
+    const parts: string[] = [];
+    if (stats.difficultyScore !== undefined) {
+      parts.push(`Difficulty: ${stats.difficultyScore.toFixed(2)}`);
+    }
+    parts.push(`3BV: ${stats.bbbv}`);
     if (stats.huntStats) {
       const {attempts, durationMs} = stats.huntStats;
       const elapsedSec = Math.max(durationMs / 1000, 0.001);
       const rate = Math.round(attempts / elapsedSec);
-      text += ` · Scanned ${attempts} boards in ${elapsedSec.toFixed(1)}s (${rate}/s)`;
+      parts.push(
+        `Scanned ${attempts} boards in ${elapsedSec.toFixed(1)}s (${rate}/s)`,
+      );
     }
-    this.boardStatsElement.textContent = text;
+    this.boardStatsElement.textContent = parts.join(' · ');
   }
   private isPaused() {
     return this.bodyElement.classList.contains('paused');
