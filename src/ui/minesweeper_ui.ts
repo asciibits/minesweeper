@@ -91,6 +91,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly huntEstimateElement: HTMLElement;
   private readonly resetCriteriaElement: HTMLButtonElement;
   private readonly boardStatsElement: HTMLElement;
+  private readonly huntThoughtBubbleElement: HTMLElement;
+  private readonly huntBubbleMainElement: HTMLElement;
+  private readonly huntBubbleBestElement: HTMLElement;
   private readonly stopHuntElement: HTMLButtonElement;
   private readonly tooltipElement: HTMLElement;
   private tooltipTimer?: ReturnType<typeof setTimeout>;
@@ -179,11 +182,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
           0.001,
         );
         const rate = Math.round(progress.attempts / elapsedSec);
-        const scorePart =
-          progress.bestScore !== undefined
-            ? ` · Best difficulty: ${progress.bestScore.toFixed(2)}`
-            : '';
-        this.boardStatsElement.textContent = `Searching... ${progress.attempts} boards (${rate}/s)${scorePart}`;
+        this.huntBubbleMainElement.textContent = `${progress.attempts} boards · ${elapsedSec.toFixed(1)}s (${rate}/s)`;
+        if (progress.bestScore !== undefined) {
+          this.huntBubbleBestElement.textContent = `Max difficulty: ${progress.bestScore.toFixed(2)}`;
+          this.huntBubbleBestElement.hidden = false;
+        } else {
+          this.huntBubbleBestElement.hidden = true;
+        }
+        this.huntThoughtBubbleElement.hidden = false;
         this.stopHuntElement.hidden = false;
         this.stopHuntElement.textContent = progress.hasBestBoard
           ? 'Stop & Play Best'
@@ -247,6 +253,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
     });
     this.boardStatsElement = elements.boardStatsElement;
+    this.huntThoughtBubbleElement = elements.huntThoughtBubbleElement;
+    this.huntBubbleMainElement = elements.huntBubbleMainElement;
+    this.huntBubbleBestElement = elements.huntBubbleBestElement;
     this.stopHuntElement = elements.stopHuntElement;
     this.stopHuntElement.addEventListener('click', () => {
       if (this.huntWorker.useBestSoFar()) {
@@ -255,6 +264,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.huntWorker.cancelPending();
       this.bodyElement.classList.remove('hunting');
       this.syncResetEmojiAnimation();
+      this.huntThoughtBubbleElement.hidden = true;
       this.stopHuntElement.hidden = true;
       this.updateBoardStats();
     });
@@ -1416,6 +1426,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     } else {
       this.huntWorker.cancelPending();
       this.bodyElement.classList.remove('hunting');
+      this.huntThoughtBubbleElement.hidden = true;
       this.stopHuntElement.hidden = true;
       const {width, height, mines, initialClick, boardCriteria} =
         this.getBoardConfig();
@@ -2563,6 +2574,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         .finally(() => {
           this.bodyElement.classList.remove('hunting');
           this.syncResetEmojiAnimation();
+          this.huntThoughtBubbleElement.hidden = true;
           this.stopHuntElement.hidden = true;
           this.updateBoardStats();
         });
@@ -3118,6 +3130,15 @@ function getDocumentElements(win: Window) {
   const boardStatsElement = win.document.getElementById(
     'board_stats',
   ) as HTMLElement;
+  const huntThoughtBubbleElement = win.document.getElementById(
+    'hunt_thought_bubble',
+  ) as HTMLElement;
+  const huntBubbleMainElement = win.document.getElementById(
+    'hunt_bubble_main',
+  ) as HTMLElement;
+  const huntBubbleBestElement = win.document.getElementById(
+    'hunt_bubble_best',
+  ) as HTMLElement;
   const stopHuntElement = win.document.getElementById(
     'stop_hunt',
   ) as HTMLButtonElement;
@@ -3183,6 +3204,9 @@ function getDocumentElements(win: Window) {
     huntEstimateElement,
     resetCriteriaElement,
     boardStatsElement,
+    huntThoughtBubbleElement,
+    huntBubbleMainElement,
+    huntBubbleBestElement,
     stopHuntElement,
     expertPreset,
     intermediatePreset,

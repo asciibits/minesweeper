@@ -1171,45 +1171,30 @@ export class HuntProgress {
     /**
      * Candidate boards evaluated so far.
      */
-    attempts: number;
+    readonly attempts: number;
     /**
      * Best difficulty score among qualifying boards found so far (`hunt_hardest*`), or
      * `undefined`.
      */
-    get best_score(): number | undefined;
-    /**
-     * Best difficulty score among qualifying boards found so far (`hunt_hardest*`), or
-     * `undefined`.
-     */
-    set best_score(value: number | null | undefined);
+    readonly best_score: number | undefined;
     /**
      * Difficulty score of the best candidate seen so far (either qualifying or closest
      * guess-compliant near-miss), or `undefined`.
      */
-    get best_so_far_score(): number | undefined;
-    /**
-     * Difficulty score of the best candidate seen so far (either qualifying or closest
-     * guess-compliant near-miss), or `undefined`.
-     */
-    set best_so_far_score(value: number | null | undefined);
+    readonly best_so_far_score: number | undefined;
     /**
      * Monotonic criteria closeness of [`Self::best_so_far`] (`0.0` when qualifying, smaller
      * `> 0.0` values are closer near-misses), or `undefined`.
      */
-    get criteria_distance(): number | undefined;
-    /**
-     * Monotonic criteria closeness of [`Self::best_so_far`] (`0.0` when qualifying, smaller
-     * `> 0.0` values are closer near-misses), or `undefined`.
-     */
-    set criteria_distance(value: number | null | undefined);
+    readonly criteria_distance: number | undefined;
     /**
      * Returns `true` when [`Self::best_so_far`] improved since the previous `on_progress` call.
      */
-    has_new_best: boolean;
+    readonly has_new_best: boolean;
     /**
      * Deterministic solver work units consumed so far.
      */
-    work_used: number;
+    readonly work_used: number;
 }
 
 /**
@@ -1856,12 +1841,6 @@ export interface InitOutput {
     readonly __wbg_point_free: (a: number, b: number) => void;
     readonly __wbg_set_dimensions_height: (a: number, b: number) => void;
     readonly __wbg_set_dimensions_width: (a: number, b: number) => void;
-    readonly __wbg_set_huntprogress_attempts: (a: number, b: number) => void;
-    readonly __wbg_set_huntprogress_best_score: (a: number, b: number, c: number) => void;
-    readonly __wbg_set_huntprogress_best_so_far_score: (a: number, b: number, c: number) => void;
-    readonly __wbg_set_huntprogress_criteria_distance: (a: number, b: number, c: number) => void;
-    readonly __wbg_set_huntprogress_has_new_best: (a: number, b: number) => void;
-    readonly __wbg_set_huntprogress_work_used: (a: number, b: number) => void;
     readonly __wbg_set_point_x: (a: number, b: number) => void;
     readonly __wbg_set_point_y: (a: number, b: number) => void;
     readonly __wbg_solvelimits_free: (a: number, b: number) => void;

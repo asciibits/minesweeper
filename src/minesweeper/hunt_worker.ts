@@ -60,6 +60,7 @@ export class HuntWorker {
     attemptsByWorker: number[];
     bestBoard?: HuntResult;
     bestBoardCriteriaDistance?: number;
+    lastProgressEmitAt: number;
     errors: number;
   };
 
@@ -98,6 +99,7 @@ export class HuntWorker {
           (sum, n) => sum + n,
           0,
         );
+        const hadBestBoard = this.pending.bestBoard !== undefined;
         if (msg.mineMap && msg.bestScore !== undefined) {
           const incomingDist = msg.criteriaDistance ?? Infinity;
           const currentDist =
@@ -115,13 +117,21 @@ export class HuntWorker {
             this.pending.bestBoardCriteriaDistance = incomingDist;
           }
         }
-        this.pending.onProgress?.({
-          attempts: totalAttempts,
-          bestScore: this.pending.bestBoard?.difficultyScore ?? msg.bestScore,
-          criteriaDistance:
-            this.pending.bestBoardCriteriaDistance ?? msg.criteriaDistance,
-          hasBestBoard: this.pending.bestBoard !== undefined,
-        });
+        const hasBestBoard = this.pending.bestBoard !== undefined;
+        const now = performance.now();
+        if (
+          (!hadBestBoard && hasBestBoard) ||
+          now - this.pending.lastProgressEmitAt >= 100
+        ) {
+          this.pending.lastProgressEmitAt = now;
+          this.pending.onProgress?.({
+            attempts: totalAttempts,
+            bestScore: this.pending.bestBoard?.difficultyScore ?? msg.bestScore,
+            criteriaDistance:
+              this.pending.bestBoardCriteriaDistance ?? msg.criteriaDistance,
+            hasBestBoard,
+          });
+        }
         return;
       }
 
@@ -178,6 +188,7 @@ export class HuntWorker {
         reject,
         onProgress,
         attemptsByWorker: new Array<number>(this.workerCount).fill(0),
+        lastProgressEmitAt: 0,
         errors: 0,
       };
       const payload: HuntWorkerRequest = {...request, requestId};

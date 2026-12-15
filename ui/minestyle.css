@@ -816,6 +816,10 @@ input:invalid {
   pointer-events: none;
 }
 
+.header_part.center_justify {
+  position: relative;
+}
+
 .header_part.left_justify {
   justify-content: left;
 }
@@ -1297,13 +1301,79 @@ body.mobile_controls .board_footer {
 }
 
 .hunt_action {
-  order: -1;
   width: auto;
+  margin-top: 0.2rem;
   padding: 0.15rem 0.55rem;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
+  pointer-events: auto;
+  cursor: pointer !important;
 }
 
 .hunt_action[hidden] {
+  display: none;
+}
+
+.hunt_thought_bubble {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 1rem;
+  border: 1.5px solid var(--board-border-dark);
+  background-color: var(--background-color);
+  color: var(--text-color);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.hunt_thought_bubble[hidden] {
+  display: none;
+}
+
+.hunt_thought_bubble::before,
+.hunt_thought_bubble::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  border: 1.5px solid var(--board-border-dark);
+  background-color: var(--background-color);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.hunt_thought_bubble::before {
+  width: 10px;
+  height: 10px;
+  top: -8px;
+  left: calc(50% + 6px);
+}
+
+.hunt_thought_bubble::after {
+  width: 6px;
+  height: 6px;
+  top: -15px;
+  left: calc(50% + 13px);
+}
+
+.hunt_bubble_best {
+  color: var(--text-highlight);
+  font-weight: 600;
+}
+
+.hunt_bubble_best[hidden] {
   display: none;
 }
 

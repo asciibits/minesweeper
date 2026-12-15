@@ -2885,51 +2885,6 @@ export class HuntProgress {
         const ret = wasm.huntprogress_take_best_so_far(this.__wbg_ptr);
         return ret === 0 ? undefined : HuntedBoard.__wrap(ret);
     }
-    /**
-     * Candidate boards evaluated so far.
-     * @param {number} arg0
-     */
-    set attempts(arg0) {
-        wasm.__wbg_set_huntprogress_attempts(this.__wbg_ptr, arg0);
-    }
-    /**
-     * Best difficulty score among qualifying boards found so far (`hunt_hardest*`), or
-     * `undefined`.
-     * @param {number | null} [arg0]
-     */
-    set best_score(arg0) {
-        wasm.__wbg_set_huntprogress_best_score(this.__wbg_ptr, !isLikeNone(arg0), isLikeNone(arg0) ? 0 : arg0);
-    }
-    /**
-     * Difficulty score of the best candidate seen so far (either qualifying or closest
-     * guess-compliant near-miss), or `undefined`.
-     * @param {number | null} [arg0]
-     */
-    set best_so_far_score(arg0) {
-        wasm.__wbg_set_huntprogress_best_so_far_score(this.__wbg_ptr, !isLikeNone(arg0), isLikeNone(arg0) ? 0 : arg0);
-    }
-    /**
-     * Monotonic criteria closeness of [`Self::best_so_far`] (`0.0` when qualifying, smaller
-     * `> 0.0` values are closer near-misses), or `undefined`.
-     * @param {number | null} [arg0]
-     */
-    set criteria_distance(arg0) {
-        wasm.__wbg_set_huntprogress_criteria_distance(this.__wbg_ptr, !isLikeNone(arg0), isLikeNone(arg0) ? 0 : arg0);
-    }
-    /**
-     * Returns `true` when [`Self::best_so_far`] improved since the previous `on_progress` call.
-     * @param {boolean} arg0
-     */
-    set has_new_best(arg0) {
-        wasm.__wbg_set_huntprogress_has_new_best(this.__wbg_ptr, arg0);
-    }
-    /**
-     * Deterministic solver work units consumed so far.
-     * @param {number} arg0
-     */
-    set work_used(arg0) {
-        wasm.__wbg_set_huntprogress_work_used(this.__wbg_ptr, arg0);
-    }
 }
 if (Symbol.dispose) HuntProgress.prototype[Symbol.dispose] = HuntProgress.prototype.free;
 
