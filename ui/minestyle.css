@@ -568,9 +568,6 @@ fieldset legend {
   padding: 0.75rem;
   opacity: 0;
   transform: translateY(-0.4rem);
-  overflow: hidden;
-  padding: 0 0.75rem;
-  opacity: 0;
   font-family:
     system-ui,
     -apple-system,
