@@ -504,101 +504,111 @@
         </fieldset>
         <fieldset class="play_style" role="presentation">
           <legend>Play style</legend>
-          <label
-            for="allow_undo"
-            class="switch_label"
-            title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
-          >
-            Back-button undo
-          </label>
-          <input
-            type="checkbox"
-            id="allow_undo"
-            checked
-            class="switch_control"
-            tabindex="-1"
-          />
-          <label
-            for="allow_undo"
-            class="switch"
-            title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
-          ></label>
-          <label
-            for="single_click_chord"
-            class="switch_label"
-            title="Chord open cells with a single primary click instead of pressing both buttons"
-          >
-            Single-click chord
-          </label>
-          <input
-            type="checkbox"
-            id="single_click_chord"
-            class="switch_control"
-            tabindex="-1"
-          />
-          <label
-            for="single_click_chord"
-            class="switch"
-            title="Chord open cells with a single primary click instead of pressing both buttons"
-          ></label>
-          <label
-            for="allow_flag_chord"
-            class="switch_label"
-            title="Allow the secondary (flag) button to chord when clicked on an open cell"
-          >
-            Right-click chord
-          </label>
-          <input
-            type="checkbox"
-            id="allow_flag_chord"
-            class="switch_control"
-            tabindex="-1"
-          />
-          <label
-            for="allow_flag_chord"
-            class="switch"
-            title="Allow the secondary (flag) button to chord when clicked on an open cell"
-          ></label>
-          <label
-            for="open_on_press"
-            class="switch_label"
-            title="Open cells immediately on mouse press rather than waiting for release"
-          >
-            Open on press
-          </label>
-          <input
-            type="checkbox"
-            id="open_on_press"
-            checked
-            class="switch_control"
-            tabindex="-1"
-          />
-          <label
-            for="open_on_press"
-            class="switch"
-            title="Open cells immediately on mouse press rather than waiting for release"
-          ></label>
+          <div class="no_guess_row">
+            <label
+              for="allow_undo"
+              class="switch_label"
+              title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
+            >
+              Back-button undo
+            </label>
+            <input
+              type="checkbox"
+              id="allow_undo"
+              checked
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label
+              for="allow_undo"
+              class="switch"
+              title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
+            ></label>
+          </div>
+          <div class="no_guess_row">
+            <label
+              for="single_click_chord"
+              class="switch_label"
+              title="Chord open cells with a single primary click instead of pressing both buttons"
+            >
+              Single-click chord
+            </label>
+            <input
+              type="checkbox"
+              id="single_click_chord"
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label
+              for="single_click_chord"
+              class="switch"
+              title="Chord open cells with a single primary click instead of pressing both buttons"
+            ></label>
+          </div>
+          <div class="no_guess_row">
+            <label
+              for="allow_flag_chord"
+              class="switch_label"
+              title="Allow the secondary (flag) button to chord when clicked on an open cell"
+            >
+              Right-click chord
+            </label>
+            <input
+              type="checkbox"
+              id="allow_flag_chord"
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label
+              for="allow_flag_chord"
+              class="switch"
+              title="Allow the secondary (flag) button to chord when clicked on an open cell"
+            ></label>
+          </div>
+          <div class="no_guess_row">
+            <label
+              for="open_on_press"
+              class="switch_label"
+              title="Open cells immediately on mouse press rather than waiting for release"
+            >
+              Open on press
+            </label>
+            <input
+              type="checkbox"
+              id="open_on_press"
+              checked
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label
+              for="open_on_press"
+              class="switch"
+              title="Open cells immediately on mouse press rather than waiting for release"
+            ></label>
+          </div>
         </fieldset>
         <fieldset class="touch_controls_config">
           <legend>Touch Controls</legend>
-          <label
-            for="mobile_controls"
-            class="switch_label"
-            title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
-          >
-            Enabled
-          </label>
-          <input
-            type="checkbox"
-            id="mobile_controls"
-            class="switch_control"
-            tabindex="-1"
-          />
-          <label
-            for="mobile_controls"
-            class="switch"
-            title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
-          ></label>
+          <div class="no_guess_row">
+            <label
+              for="mobile_controls"
+              class="switch_label"
+              title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
+            >
+              Enabled
+            </label>
+            <input
+              type="checkbox"
+              id="mobile_controls"
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label
+              for="mobile_controls"
+              class="switch"
+              title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
+            ></label>
+          </div>
           <div class="touch_side_row touch_dependent_row" id="touch_side_row">
             <span>Touch bar side</span>
             <div class="radio_group touch_side_group">

@@ -266,12 +266,15 @@ body {
   flex-wrap: wrap;
   background: var(--background-color);
   margin: 0;
-  overflow: hidden;
-  width: 100%;
-  height: 100%;
   color: var(--text-color);
   font-family: 'Open Sans', sans-serif;
   touch-action: manipulation;
+}
+
+body:has(.board_container) {
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
 }
 
 .color_palette {
@@ -334,12 +337,20 @@ input:active + .radio_group_item .fate_item,
   background-image: var(--emoji-hell);
 }
 
+.radio_group {
+  position: relative;
+}
+
 .radio_group input[type='radio'],
 .switch_control {
   height: 0;
   width: 0;
   position: absolute;
-  left: -9999px;
+  top: 50%;
+  right: 0;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .system_icon {
@@ -495,6 +506,7 @@ input[type='checkbox']:focus-visible + .switch::after {
 }
 
 fieldset {
+  position: relative;
   display: grid;
   align-items: center;
   gap: 0.7rem;
@@ -820,8 +832,8 @@ input:invalid {
   grid-column: 1;
   grid-row: 2;
   position: sticky;
-  top: 1.1rem;
-  left: 1.6rem;
+  top: 0.7rem;
+  left: 0.7rem;
   z-index: 2;
   justify-self: start;
   width: calc(100% - 1.4rem);
@@ -836,13 +848,9 @@ input:invalid {
 #header::before {
   content: '';
   position: absolute;
-  inset: -1.5rem calc(-1.5rem + 1px) -1.1rem calc(-1.5rem + 1px);
+  inset: -1.1rem;
   z-index: -1;
   pointer-events: none;
-  border-width: 0.4rem 0.4rem 0 0.4rem;
-  border-style: solid;
-  border-color: var(--board-border-light) var(--board-border-dark)
-    var(--board-border-dark) var(--board-border-light);
   background-color: var(--board-background-color);
 }
 
@@ -1126,7 +1134,15 @@ body.hunting * {
   grid-template-columns: auto min-content;
 }
 
-.no_guess_row,
+.no_guess_row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  position: relative;
+}
+
 .difficulty_levels,
 .difficulty_level_row {
   display: contents;
@@ -1434,7 +1450,11 @@ body.hunting-ui .hunt_thought_bubble:not([hidden]) {
 }
 
 .hint_row {
-  display: contents;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  position: relative;
 }
 
 .hint_face_row .switch {
@@ -2121,6 +2141,14 @@ body.mobile_controls.touch_left .mobile_controls_bar {
     max-height 0.2s ease,
     opacity 0.2s ease,
     margin-top 0.2s ease;
+}
+
+.touch_controls_config {
+  transition: row-gap 0.2s ease;
+}
+
+body:not(.mobile_controls) .touch_controls_config {
+  row-gap: 0;
 }
 
 body:not(.mobile_controls) .touch_dependent_row {

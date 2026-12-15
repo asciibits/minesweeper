@@ -162,6 +162,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private resetLottiePath?: string;
   private readonly lottieDataCache = new Map<string, unknown>();
   private readonly lottieDataPending = new Map<string, Promise<unknown>>();
+  private staticLottieEnabled?: boolean;
   private staticLottieAnimations: Array<{
     anim: AnimationItem;
     el: Element;
@@ -236,7 +237,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
     });
     this.resetCriteriaElement.addEventListener('click', () => {
-      this.noGuessElement.checked = false;
+      this.noGuessElement.checked = true;
       this.wrBbbvElement.checked = true;
       this.difficultyMinElement.value = '0';
       this.difficultyMaxElement.value = String(MAX_DIFFICULTY_SCORE);
@@ -2121,6 +2122,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private syncStaticEmojiAnimations() {
+    const enabled = this.enableEmojiAnimationsElement.checked;
+    if (enabled === this.staticLottieEnabled) {
+      return;
+    }
+    this.staticLottieEnabled = enabled;
     for (const {anim} of this.staticLottieAnimations) {
       anim.destroy();
     }
@@ -2131,7 +2137,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         el.replaceChildren();
       }
     }
-    if (!this.enableEmojiAnimationsElement.checked) {
+    if (!enabled) {
       return;
     }
     const emojiMap: Array<[string, string]> = [
@@ -2146,24 +2152,29 @@ class MinesweeperUi implements EncodeBoardIdListener {
       (lottie as unknown as {default?: LottiePlayer}).default ??
       (lottie as unknown as LottiePlayer);
     for (const [selector, path] of emojiMap) {
-      for (const el of this.win.document.querySelectorAll(selector)) {
-        const container = this.win.document.createElement('span');
-        container.className = 'lottie-emoji';
-        container.style.display = 'block';
-        el.replaceChildren(container);
-        el.classList.add('lottie-active');
-        const anim = lottiePlayer.loadAnimation({
-          container,
-          renderer: 'canvas',
-          loop: true,
-          autoplay: false,
-          path,
-        });
-        anim.setSubframe(false);
-        this.staticLottieAnimations.push({anim, el});
-      }
+      void this.loadLottieData(path).then(animationData => {
+        if (this.staticLottieEnabled !== true) {
+          return;
+        }
+        for (const el of this.win.document.querySelectorAll(selector)) {
+          const container = this.win.document.createElement('span');
+          container.className = 'lottie-emoji';
+          container.style.display = 'block';
+          el.replaceChildren(container);
+          el.classList.add('lottie-active');
+          const anim = lottiePlayer.loadAnimation({
+            container,
+            renderer: 'canvas',
+            loop: true,
+            autoplay: false,
+            animationData,
+          });
+          anim.setSubframe(false);
+          this.staticLottieAnimations.push({anim, el});
+        }
+        this.syncStaticEmojiVisibility();
+      });
     }
-    this.syncStaticEmojiVisibility();
   }
 
   private isActiveHintModifier(key: HintModifierKey): boolean {
