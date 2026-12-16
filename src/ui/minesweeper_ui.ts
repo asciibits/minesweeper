@@ -35,6 +35,26 @@ import {
   ViewCell,
 } from '../minesweeper/minesweeper_storage.js';
 
+/** Default delay between automated moves (ms). */
+const DEFAULT_AUTO_PLAY_DELAY_MS = 250;
+const MAX_AUTO_PLAY_DELAY_MS = 5000;
+/** Default Solve Level for Play Until when no Difficulty Level is REQUIRED. */
+const DEFAULT_AUTO_PLAY_LEVEL = 4;
+const AUTO_PLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, Infinity] as const;
+const AUTO_PLAY_SPEED_LABELS = ['0.25x', '0.5x', '1x', '2x', '4x', '∞'] as const;
+const NORMAL_AUTO_PLAY_SPEED_INDEX = 2;
+
+function getDefaultAutoPlayLevel(
+  levelRules?: Record<number, DifficultyLevelRule>,
+): number {
+  for (let level = 2; level <= 8; level++) {
+    if (levelRules?.[level] === 'REQUIRED') {
+      return level;
+    }
+  }
+  return DEFAULT_AUTO_PLAY_LEVEL;
+}
+
 /** Initialize the UI */
 export async function initUi(win: Window) {
   await initWasm();
@@ -134,6 +154,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly enableProbabilitiesElement: HTMLInputElement;
   private readonly enableHintFaceElement: HTMLInputElement;
   private readonly enableEmojiAnimationsElement: HTMLInputElement;
+  private readonly enableAutoPlayElement: HTMLInputElement;
+  private readonly autoPlayDelayMsElement: HTMLInputElement;
+  private readonly autoPlayNextButton: HTMLButtonElement;
+  private readonly autoPlaySpeedGroup: HTMLElement;
+  private readonly autoPlaySlowerButton: HTMLButtonElement;
+  private readonly autoPlaySpeedResetButton: HTMLButtonElement;
+  private readonly autoPlayFasterButton: HTMLButtonElement;
+  private readonly autoPlayUntilButton: HTMLButtonElement;
+  private readonly autoPlayLevelSelect: HTMLSelectElement;
   private readonly mineFieldBoard: HTMLElement;
   private readonly minefieldScrollElement: HTMLElement;
   private readonly minefieldBoardWrapper: HTMLElement;
@@ -169,6 +198,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private mobileFlagMode = false;
   private mobileHintsActive = false;
   private boardZoom = 1;
+  private autoPlayMode?: 'NEXT' | 'UNTIL';
+  private autoPlayTimer?: ReturnType<typeof setTimeout>;
+  private autoPlayScrollRaf?: number;
+  private autoPlayHighlightElem?: HTMLButtonElement;
+  private autoPlayMoves = 0;
+  private autoPlaySpeedIndex = NORMAL_AUTO_PLAY_SPEED_INDEX;
+  private autoPlayPendingStep?: {
+    pos: Position;
+    targetLevel: number;
+    startedAt: number;
+  };
+  private activeGameDefaultAutoPlayLevel = DEFAULT_AUTO_PLAY_LEVEL;
+  private autoPlayLevelOverridden = false;
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
   private hasOpenOverlay: () => boolean;
@@ -321,6 +363,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.enableProbabilitiesElement = elements.enableProbabilitiesElement;
     this.enableHintFaceElement = elements.enableHintFaceElement;
     this.enableEmojiAnimationsElement = elements.enableEmojiAnimationsElement;
+    this.enableAutoPlayElement = elements.enableAutoPlayElement;
+    this.autoPlayDelayMsElement = elements.autoPlayDelayMsElement;
+    this.autoPlayNextButton = elements.autoPlayNextButton;
+    this.autoPlaySpeedGroup = elements.autoPlaySpeedGroup;
+    this.autoPlaySlowerButton = elements.autoPlaySlowerButton;
+    this.autoPlaySpeedResetButton = elements.autoPlaySpeedResetButton;
+    this.autoPlayFasterButton = elements.autoPlayFasterButton;
+    this.autoPlayUntilButton = elements.autoPlayUntilButton;
+    this.autoPlayLevelSelect = elements.autoPlayLevelSelect;
     this.mobileControlsElement = elements.mobileControlsElement;
     this.mobileSideLeft = elements.mobileSideLeft;
     this.mobileSideRight = elements.mobileSideRight;
@@ -474,6 +525,34 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.saveState();
       });
     }
+    this.enableAutoPlayElement.addEventListener('change', () => {
+      this.setAutoPlayEnabled(this.enableAutoPlayElement.checked);
+      this.saveState();
+    });
+    this.autoPlayDelayMsElement.addEventListener('change', () => {
+      this.setAutoPlayDelayMs(this.autoPlayDelayMsElement.valueAsNumber);
+      this.saveState();
+    });
+    this.autoPlayNextButton.addEventListener('click', () =>
+      this.playNextAutoStep(),
+    );
+    this.autoPlaySlowerButton.addEventListener('click', () =>
+      this.setAutoPlaySpeedIndex(this.autoPlaySpeedIndex - 1),
+    );
+    this.autoPlaySpeedResetButton.addEventListener('click', () =>
+      this.setAutoPlaySpeedIndex(NORMAL_AUTO_PLAY_SPEED_INDEX),
+    );
+    this.autoPlayFasterButton.addEventListener('click', () =>
+      this.setAutoPlaySpeedIndex(this.autoPlaySpeedIndex + 1),
+    );
+    this.autoPlayUntilButton.addEventListener('click', () =>
+      this.toggleAutoPlayUntil(),
+    );
+    this.autoPlayLevelSelect.addEventListener('change', () => {
+      this.autoPlayLevelOverridden =
+        Number(this.autoPlayLevelSelect.value) !==
+        this.activeGameDefaultAutoPlayLevel;
+    });
 
     this.win.addEventListener('keydown', e => this.handleHintKeyEvent(e, true));
     this.win.addEventListener('keyup', e => this.handleHintKeyEvent(e, false));
@@ -670,7 +749,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
         elements.helpButton.contains(target) ||
         elements.shareButton.contains(target) ||
         elements.pauseButton.contains(target) ||
-        elements.mobileControlsBar.contains(target)
+        elements.mobileControlsBar.contains(target) ||
+        elements.autoPlayBar.contains(target)
       ) {
         return;
       }
@@ -833,6 +913,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.requestBoardEncode(e.attributes);
         break;
       case BoardEventType.COMPLETE:
+        this.stopAutoPlay();
         this.updateResetFace();
         // use settimeout to allow the event queu to flush before rendering
         // the "complete" state. This allows the board_id to be properly set
@@ -848,6 +929,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // this.resetButton.innerText = '🤔';
         break;
       case BoardEventType.EXPLODE:
+        this.stopAutoPlay();
         this.updateResetFace();
         // use settimeout to allow the event queu to flush before rendering
         // the "explode" state. This allows the board_id to be properly set
@@ -894,10 +976,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // this.resetButton.innerText = '🤔';
         this.bodyElement.classList.add('in_progress');
         this.updateBoardStats();
+        this.syncOverScroll();
         break;
       case BoardEventType.CELLS_OPENED:
         this.requestBoardEncode(e.attributes);
-        this.updateResetFace();
+        if (this.autoPlayMode !== 'UNTIL') {
+          this.updateResetFace();
+        }
         this.syncMobileHintOverlays();
         break;
       case BoardEventType.FATE_FAILED:
@@ -1578,9 +1663,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
     viewState?: string,
     elapsedTime?: string,
   ): void {
+    this.stopAutoPlay(true);
     this.pausedByOverlay = false;
     this.bodyElement.classList.remove('paused');
     if (boardIdOrState) {
+      this.syncAutoPlayDefaultForNewGame(undefined);
       let state: KnownBoardState;
       if (typeof boardIdOrState === 'string') {
         state = decodeBoardState({
@@ -1597,6 +1684,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.clearHuntState();
       const {width, height, mines, initialClick, boardCriteria} =
         this.getBoardConfig();
+      this.syncAutoPlayDefaultForNewGame(boardCriteria?.levelRules);
       this.game.reset({width, height, mines, initialClick, boardCriteria});
     }
   }
@@ -1722,6 +1810,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
         hintFaceEnabled: this.enableHintFaceElement.checked,
       },
       emojiAnimations: this.enableEmojiAnimationsElement.checked,
+      autoPlayEnabled: this.enableAutoPlayElement.checked,
+      autoPlayDelayMs: this.getAutoPlayDelayMs(),
       boardCriteria: {
         noGuess: this.noGuessElement.checked,
         wrMinBbbv: this.wrBbbvElement.checked,
@@ -1776,6 +1866,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.enableEmojiAnimationsElement.checked =
       configState?.emojiAnimations ?? true;
     this.syncStaticEmojiAnimations();
+    this.setAutoPlayEnabled(configState?.autoPlayEnabled ?? false);
+    this.setAutoPlayDelayMs(
+      configState?.autoPlayDelayMs ?? DEFAULT_AUTO_PLAY_DELAY_MS,
+    );
     this.multiWorkerHuntElement.checked = configState?.multiWorkerHunt ?? true;
     this.huntWorker.setWorkerCount(
       this.multiWorkerHuntElement.checked ? undefined : 1,
@@ -2206,6 +2300,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (this.bodyElement.classList.contains('fate-failed')) {
       return './images/dizzy_face.json';
     }
+    if (this.bodyElement.classList.contains('auto-playing')) {
+      return './images/cowboy.json';
+    }
     if (this.fateMode === 'HELL') {
       return './images/imp_smile.json';
     }
@@ -2229,6 +2326,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private preloadResources(): Promise<void> {
     const emojiNames = [
+      'cowboy',
       'dizzy_face',
       'halo',
       'imp_smile',
@@ -2608,6 +2706,359 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.mobileLongPressMsElement.value = String(clamped);
   }
 
+  private setAutoPlayEnabled(enabled: boolean) {
+    this.enableAutoPlayElement.checked = enabled;
+    this.bodyElement.classList.toggle('auto_play_enabled', enabled);
+    if (!enabled) {
+      this.stopAutoPlay();
+    }
+    this.syncOverScroll();
+  }
+
+  private getAutoPlayDelayMs(): number {
+    const raw = this.autoPlayDelayMsElement.valueAsNumber;
+    if (isNaN(raw)) return DEFAULT_AUTO_PLAY_DELAY_MS;
+    return Math.min(Math.max(Math.round(raw), 0), MAX_AUTO_PLAY_DELAY_MS);
+  }
+
+  private setAutoPlayDelayMs(ms: number) {
+    const clamped = isNaN(ms)
+      ? DEFAULT_AUTO_PLAY_DELAY_MS
+      : Math.min(Math.max(Math.round(ms), 0), MAX_AUTO_PLAY_DELAY_MS);
+    this.autoPlayDelayMsElement.value = String(clamped);
+  }
+
+  private syncAutoPlayDefaultForNewGame(
+    levelRules?: Record<number, DifficultyLevelRule>,
+  ) {
+    const nextDefault = getDefaultAutoPlayLevel(levelRules);
+    if (
+      !this.autoPlayLevelOverridden ||
+      nextDefault !== this.activeGameDefaultAutoPlayLevel
+    ) {
+      this.autoPlayLevelSelect.value = String(nextDefault);
+      this.autoPlayLevelOverridden = false;
+    }
+    this.activeGameDefaultAutoPlayLevel = nextDefault;
+  }
+
+  private getEffectiveAutoPlayUntilDelayMs(): number {
+    const speed = AUTO_PLAY_SPEEDS[this.autoPlaySpeedIndex];
+    if (!Number.isFinite(speed)) {
+      return 0;
+    }
+    return Math.round(this.getAutoPlayDelayMs() / speed);
+  }
+
+  private setAutoPlaySpeedIndex(nextIndex: number) {
+    this.autoPlaySpeedIndex = Math.min(
+      Math.max(nextIndex, 0),
+      AUTO_PLAY_SPEEDS.length - 1,
+    );
+    this.syncAutoPlayControls();
+    if (this.autoPlayMode !== 'UNTIL' || !this.autoPlayPendingStep) {
+      return;
+    }
+    if (this.autoPlayTimer !== undefined) {
+      clearTimeout(this.autoPlayTimer);
+      this.autoPlayTimer = undefined;
+    }
+    const newDelay = this.getEffectiveAutoPlayUntilDelayMs();
+    if (newDelay === 0) {
+      this.flushAutoPlayUntilInMemory();
+      return;
+    }
+    const elapsed = performance.now() - this.autoPlayPendingStep.startedAt;
+    const remaining = Math.max(0, Math.round(newDelay - elapsed));
+    this.autoPlayTimer = setTimeout(
+      () => this.executePendingAutoPlayUntilStep(),
+      remaining,
+    );
+  }
+
+  private syncAutoPlayControls() {
+    const runningUntil = this.autoPlayMode === 'UNTIL';
+    const busy = this.autoPlayMode !== undefined;
+    this.autoPlayNextButton.disabled = busy;
+    this.autoPlayNextButton.hidden = runningUntil;
+    this.autoPlaySpeedGroup.hidden = !runningUntil;
+    this.autoPlaySlowerButton.disabled = this.autoPlaySpeedIndex <= 0;
+    this.autoPlayFasterButton.disabled =
+      this.autoPlaySpeedIndex >= AUTO_PLAY_SPEEDS.length - 1;
+    this.autoPlaySpeedResetButton.textContent =
+      AUTO_PLAY_SPEED_LABELS[this.autoPlaySpeedIndex];
+    this.autoPlaySpeedResetButton.setAttribute(
+      'aria-pressed',
+      String(this.autoPlaySpeedIndex !== NORMAL_AUTO_PLAY_SPEED_INDEX),
+    );
+    this.autoPlayLevelSelect.disabled = runningUntil;
+    this.autoPlayUntilButton.textContent = runningUntil ? 'Stop' : 'Play Until';
+    this.autoPlayUntilButton.setAttribute('aria-pressed', String(runningUntil));
+  }
+
+  private setAutoPlayHighlight(pos?: Position) {
+    if (this.autoPlayHighlightElem) {
+      this.autoPlayHighlightElem.classList.remove('auto_play_target');
+      this.autoPlayHighlightElem = undefined;
+    }
+    if (pos) {
+      const elem = this.getCellElement(pos);
+      if (elem) {
+        elem.classList.add('auto_play_target');
+        this.autoPlayHighlightElem = elem;
+      }
+    }
+  }
+
+  private cancelAutoPlayScroll() {
+    if (this.autoPlayScrollRaf !== undefined) {
+      this.win.cancelAnimationFrame(this.autoPlayScrollRaf);
+      this.autoPlayScrollRaf = undefined;
+    }
+  }
+
+  private scrollCellIntoViewIfNeeded(elem: HTMLButtonElement, delayMs: number) {
+    this.cancelAutoPlayScroll();
+    const container = this.minefieldScrollElement;
+    const containerRect = container.getBoundingClientRect();
+    const cellRect = elem.getBoundingClientRect();
+    const visLeft = containerRect.left;
+    const visTop = containerRect.top;
+    const visRight = visLeft + container.clientWidth;
+    const visBottom = visTop + container.clientHeight;
+    if (
+      cellRect.left >= visLeft &&
+      cellRect.right <= visRight &&
+      cellRect.top >= visTop &&
+      cellRect.bottom <= visBottom
+    ) {
+      return;
+    }
+
+    const deltaX =
+      cellRect.left +
+      cellRect.width / 2 -
+      (visLeft + container.clientWidth / 2);
+    const deltaY =
+      cellRect.top +
+      cellRect.height / 2 -
+      (visTop + container.clientHeight / 2);
+    const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+    const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+    const startLeft = container.scrollLeft;
+    const startTop = container.scrollTop;
+    const targetLeft = Math.min(Math.max(0, startLeft + deltaX), maxLeft);
+    const targetTop = Math.min(Math.max(0, startTop + deltaY), maxTop);
+    if (
+      Math.abs(targetLeft - startLeft) < 1 &&
+      Math.abs(targetTop - startTop) < 1
+    ) {
+      return;
+    }
+
+    const durationMs = Math.min(120, Math.max(40, Math.floor(delayMs * 0.55)));
+    const startTime = performance.now();
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(elapsed / durationMs, 1);
+      const eased = 1 - (1 - t) ** 3;
+      container.scrollLeft = startLeft + (targetLeft - startLeft) * eased;
+      container.scrollTop = startTop + (targetTop - startTop) * eased;
+      if (t < 1) {
+        this.autoPlayScrollRaf = this.win.requestAnimationFrame(step);
+      } else {
+        this.autoPlayScrollRaf = undefined;
+      }
+    };
+    this.autoPlayScrollRaf = this.win.requestAnimationFrame(step);
+  }
+
+  private playNextAutoStep() {
+    if (
+      !this.game.isStarted() ||
+      this.game.isComplete() ||
+      this.game.isExploded() ||
+      this.isPaused() ||
+      this.autoPlayMode !== undefined
+    ) {
+      return;
+    }
+    const hint = this.game.getEasiestHint();
+    if (!hint) {
+      return;
+    }
+    const delay = this.getAutoPlayDelayMs();
+    if (delay === 0) {
+      this.game.openAutoPlayCell(hint.position);
+      return;
+    }
+    this.autoPlayMode = 'NEXT';
+    this.bodyElement.classList.add('auto-playing');
+    this.syncResetEmojiAnimation();
+    this.syncAutoPlayControls();
+    this.setAutoPlayHighlight(hint.position);
+    const elem = this.getCellElement(hint.position);
+    if (elem) {
+      this.scrollCellIntoViewIfNeeded(elem, delay);
+    }
+    this.autoPlayTimer = setTimeout(() => {
+      this.autoPlayTimer = undefined;
+      this.cancelAutoPlayScroll();
+      this.setAutoPlayHighlight(undefined);
+      this.autoPlayMode = undefined;
+      this.bodyElement.classList.remove('auto-playing');
+      this.syncAutoPlayControls();
+      this.game.openAutoPlayCell(hint.position);
+      this.updateResetFace();
+    }, delay);
+  }
+
+  private toggleAutoPlayUntil() {
+    if (this.autoPlayMode === 'UNTIL') {
+      this.stopAutoPlay();
+      return;
+    }
+    if (
+      this.autoPlayMode !== undefined ||
+      !this.game.isStarted() ||
+      this.game.isComplete() ||
+      this.game.isExploded() ||
+      this.isPaused()
+    ) {
+      return;
+    }
+    const targetLevel =
+      Number(this.autoPlayLevelSelect.value) || DEFAULT_AUTO_PLAY_LEVEL;
+    const delay = this.getEffectiveAutoPlayUntilDelayMs();
+    if (delay === 0) {
+      this.game.autoPlayUntil(targetLevel);
+      if (this.autoPlaySpeedIndex > NORMAL_AUTO_PLAY_SPEED_INDEX) {
+        this.autoPlaySpeedIndex = NORMAL_AUTO_PLAY_SPEED_INDEX;
+      }
+      return;
+    }
+    const firstHint = this.game.getEasiestHint();
+    if (
+      !firstHint ||
+      !firstHint.isLogical ||
+      firstHint.level === undefined ||
+      firstHint.level >= targetLevel
+    ) {
+      return;
+    }
+    this.autoPlayMode = 'UNTIL';
+    this.autoPlayMoves = 0;
+    this.bodyElement.classList.add('auto-playing');
+    this.syncResetEmojiAnimation();
+    this.syncAutoPlayControls();
+    this.scheduleAutoPlayUntilStep(firstHint.position, targetLevel);
+  }
+
+  private scheduleAutoPlayUntilStep(pos: Position, targetLevel: number) {
+    const delayMs = this.getEffectiveAutoPlayUntilDelayMs();
+    this.autoPlayPendingStep = {
+      pos,
+      targetLevel,
+      startedAt: performance.now(),
+    };
+    if (delayMs === 0) {
+      this.flushAutoPlayUntilInMemory();
+      return;
+    }
+    this.setAutoPlayHighlight(pos);
+    const elem = this.getCellElement(pos);
+    if (elem) {
+      this.scrollCellIntoViewIfNeeded(elem, delayMs);
+    }
+    this.autoPlayTimer = setTimeout(
+      () => this.executePendingAutoPlayUntilStep(),
+      delayMs,
+    );
+  }
+
+  private executePendingAutoPlayUntilStep() {
+    this.autoPlayTimer = undefined;
+    const pending = this.autoPlayPendingStep;
+    this.autoPlayPendingStep = undefined;
+    if (this.autoPlayMode !== 'UNTIL' || !pending) {
+      return;
+    }
+    this.cancelAutoPlayScroll();
+    this.setAutoPlayHighlight(undefined);
+    this.autoPlayMoves++;
+    this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+    if (
+      this.autoPlayMode !== 'UNTIL' ||
+      !this.game.isStarted() ||
+      this.game.isComplete() ||
+      this.game.isExploded()
+    ) {
+      this.stopAutoPlay(true);
+      return;
+    }
+    const nextHint = this.game.getEasiestHint();
+    if (
+      !nextHint ||
+      !nextHint.isLogical ||
+      nextHint.level === undefined ||
+      nextHint.level >= pending.targetLevel
+    ) {
+      this.stopAutoPlay();
+      return;
+    }
+    this.scheduleAutoPlayUntilStep(nextHint.position, pending.targetLevel);
+  }
+
+  private flushAutoPlayUntilInMemory() {
+    const pending = this.autoPlayPendingStep;
+    this.autoPlayPendingStep = undefined;
+    this.cancelAutoPlayScroll();
+    this.setAutoPlayHighlight(undefined);
+    if (pending) {
+      this.autoPlayMoves++;
+      this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+      if (
+        this.autoPlayMode === 'UNTIL' &&
+        this.game.isStarted() &&
+        !this.game.isComplete() &&
+        !this.game.isExploded()
+      ) {
+        this.autoPlayMoves += this.game.autoPlayUntil(pending.targetLevel, {
+          AUTO_PLAYING: true,
+        });
+      }
+    }
+    if (this.autoPlayMode === 'UNTIL') {
+      this.stopAutoPlay();
+    }
+  }
+
+  private stopAutoPlay(skipEncode = false) {
+    const hadMode = this.autoPlayMode !== undefined;
+    const wasUntil = this.autoPlayMode === 'UNTIL';
+    const moves = this.autoPlayMoves;
+    if (this.autoPlayTimer !== undefined) {
+      clearTimeout(this.autoPlayTimer);
+      this.autoPlayTimer = undefined;
+    }
+    this.autoPlayPendingStep = undefined;
+    this.cancelAutoPlayScroll();
+    this.setAutoPlayHighlight(undefined);
+    this.autoPlayMode = undefined;
+    this.autoPlayMoves = 0;
+    if (wasUntil && this.autoPlaySpeedIndex > NORMAL_AUTO_PLAY_SPEED_INDEX) {
+      this.autoPlaySpeedIndex = NORMAL_AUTO_PLAY_SPEED_INDEX;
+    }
+    this.bodyElement.classList.remove('auto-playing');
+    if (hadMode) {
+      this.syncAutoPlayControls();
+      this.updateResetFace();
+      if (!skipEncode && moves > 0 && this.game.isStarted()) {
+        this.requestBoardEncode();
+      }
+    }
+  }
+
   private setMobileFlagMode(flagMode: boolean) {
     this.mobileFlagMode = flagMode;
     this.mobileFlagModeButton.setAttribute('aria-pressed', String(flagMode));
@@ -2814,9 +3265,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private requestBoardEncode(attributes?: Record<string, unknown>) {
-    if (!attributes?.['DECODING'] && !attributes?.['EXPOSING']) {
-      this.boardIdWorker.requestEncode(this.game.getBoardState());
+    if (attributes?.['DECODING'] || attributes?.['EXPOSING']) {
+      return;
     }
+    if (attributes?.['AUTO_PLAYING']) {
+      return;
+    }
+    this.boardIdWorker.requestEncode(this.game.getBoardState());
   }
 
   private updateMinesRemaining() {
@@ -2856,6 +3311,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private pauseGame() {
+    this.stopAutoPlay();
     if (
       this.game.isStarted() &&
       !this.game.isComplete() &&
@@ -2897,6 +3353,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private processClick(pos: Position, allowChord = false, allowOpen = true) {
+    this.stopAutoPlay();
     if (this.previousActiveCell) {
       this.previousActiveCell.tabIndex = -1;
     }
@@ -2937,6 +3394,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private processFlag(pos: Position) {
+    this.stopAutoPlay();
     if (this.previousActiveCell) {
       this.previousActiveCell.tabIndex = -1;
     }
@@ -2954,6 +3412,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const boardIdWorker = new BoardIdWorker();
 
     this.win.addEventListener('popstate', () => {
+      this.stopAutoPlay(true);
       const url = new URL(location.href);
       const boardId = url.searchParams.get('board_id');
       const viewState = url.searchParams.get('view_state') ?? undefined;
@@ -3051,6 +3510,8 @@ interface ConfigState {
   boardZoom?: number;
   multiWorkerHunt?: boolean;
   emojiAnimations?: boolean;
+  autoPlayEnabled?: boolean;
+  autoPlayDelayMs?: number;
   hints?: HintsConfig;
   boardCriteria?: BoardCriteriaConfig;
 }
@@ -3396,6 +3857,36 @@ function getDocumentElements(win: Window) {
   const enableEmojiAnimationsElement = window.document.getElementById(
     'enable_emoji_animations',
   ) as HTMLInputElement;
+  const enableAutoPlayElement = window.document.getElementById(
+    'enable_auto_play',
+  ) as HTMLInputElement;
+  const autoPlayDelayMsElement = window.document.getElementById(
+    'auto_play_delay_ms',
+  ) as HTMLInputElement;
+  const autoPlayBar = window.document.getElementById(
+    'auto_play_bar',
+  ) as HTMLElement;
+  const autoPlayNextButton = window.document.getElementById(
+    'auto_play_next',
+  ) as HTMLButtonElement;
+  const autoPlaySpeedGroup = window.document.getElementById(
+    'auto_play_speed',
+  ) as HTMLElement;
+  const autoPlaySlowerButton = window.document.getElementById(
+    'auto_play_slower',
+  ) as HTMLButtonElement;
+  const autoPlaySpeedResetButton = window.document.getElementById(
+    'auto_play_speed_reset',
+  ) as HTMLButtonElement;
+  const autoPlayFasterButton = window.document.getElementById(
+    'auto_play_faster',
+  ) as HTMLButtonElement;
+  const autoPlayUntilButton = window.document.getElementById(
+    'auto_play_until',
+  ) as HTMLButtonElement;
+  const autoPlayLevelSelect = window.document.getElementById(
+    'auto_play_level',
+  ) as HTMLSelectElement;
   const menuHelpButton = window.document.getElementById(
     'menu_help_button',
   ) as HTMLButtonElement;
@@ -3544,6 +4035,8 @@ function getDocumentElements(win: Window) {
     [enableSingleHintElement],
     [enableInferencesElement],
     [enableProbabilitiesElement],
+    [enableAutoPlayElement],
+    [autoPlayDelayMsElement],
     [enableHintFaceElement],
     [enableEmojiAnimationsElement],
     [menuHelpButton],
@@ -3615,6 +4108,16 @@ function getDocumentElements(win: Window) {
     enableProbabilitiesElement,
     enableHintFaceElement,
     enableEmojiAnimationsElement,
+    enableAutoPlayElement,
+    autoPlayDelayMsElement,
+    autoPlayBar,
+    autoPlayNextButton,
+    autoPlaySpeedGroup,
+    autoPlaySlowerButton,
+    autoPlaySpeedResetButton,
+    autoPlayFasterButton,
+    autoPlayUntilButton,
+    autoPlayLevelSelect,
     menuHelpButton,
     pauseButton,
     helpButton,

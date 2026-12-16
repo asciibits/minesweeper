@@ -17,6 +17,7 @@ import {
   CellEventType,
   CellVisibleState,
   CellProbabilityInfo,
+  EasiestHintInfo,
   FateMode,
   GameBoardListener,
   GameCellEvent,
@@ -255,6 +256,29 @@ export class WasmGameEngine implements GameEngine {
   }
 
   getHint(): Position | undefined {
+    return this.readEasiestHint(false)?.position;
+  }
+
+  getHintStatus(): HintStatus | undefined {
+    const info = this.readEasiestHint(true);
+    if (!info) {
+      return undefined;
+    }
+    return {
+      isLogical: info.isLogical,
+      level: info.level,
+      probability: info.probability,
+      isEstimated: info.isEstimated,
+    };
+  }
+
+  getEasiestHint(): EasiestHintInfo | undefined {
+    return this.readEasiestHint(false);
+  }
+
+  private readEasiestHint(
+    includeProbabilityEstimate: boolean,
+  ): EasiestHintInfo | undefined {
     if (!this.wasmGame || this.exploded || this.complete) {
       return undefined;
     }
@@ -264,44 +288,25 @@ export class WasmGameEngine implements GameEngine {
     }
     const pt = hint.point();
     try {
-      return {x: pt.x, y: pt.y};
-    } finally {
-      pt.free();
-      hint.free();
-    }
-  }
-
-  getHintStatus(): HintStatus | undefined {
-    if (!this.wasmGame || this.exploded || this.complete) {
-      return undefined;
-    }
-    const hint = this.wasmGame.easiest_hint_with_timeout(150);
-    if (!hint) {
-      return undefined;
-    }
-    try {
       const isLogical = hint.is_logical();
       let isEstimated: boolean | undefined = undefined;
-      if (!isLogical) {
-        const pt = hint.point();
+      if (!isLogical && includeProbabilityEstimate) {
+        const prob = this.wasmGame.cell_probability(pt);
         try {
-          const prob = this.wasmGame.cell_probability(pt);
-          try {
-            isEstimated = !prob.is_exact();
-          } finally {
-            prob.free();
-          }
+          isEstimated = !prob.is_exact();
         } finally {
-          pt.free();
+          prob.free();
         }
       }
       return {
+        position: {x: pt.x, y: pt.y},
         isLogical,
         level: hint.level(),
         probability: hint.probability(),
         isEstimated,
       };
     } finally {
+      pt.free();
       hint.free();
     }
   }
@@ -377,7 +382,10 @@ export class WasmGameEngine implements GameEngine {
     return this.cellStateAt(this.indexOf(pos), pos);
   }
 
-  openCell(pos: Position): void | Promise<void> {
+  openCell(
+    pos: Position,
+    attributes?: Record<string, unknown>,
+  ): void | Promise<void> {
     const idx = this.indexOf(pos);
     if (this.opened[idx] || this.flagged[idx]) {
       return;
@@ -392,7 +400,52 @@ export class WasmGameEngine implements GameEngine {
       }
       this.materializeGame(pos);
     }
-    this.openPoints([pos]);
+    this.openPoints([pos], attributes);
+  }
+
+  openAutoPlayCell(pos: Position, attributes?: Record<string, unknown>): void {
+    const idx = this.indexOf(pos);
+    if (!this.wasmGame || this.exploded || this.complete || this.opened[idx]) {
+      return;
+    }
+    if (this.flagged[idx]) {
+      this.setCellFlagged(pos, false, attributes);
+    }
+    this.openPoints([pos], attributes);
+  }
+
+  autoPlayUntil(
+    targetLevel: number,
+    attributes?: Record<string, unknown>,
+  ): number {
+    if (!this.wasmGame || !this.started || this.exploded || this.complete) {
+      return 0;
+    }
+    let moves = 0;
+    const maxMoves = this.width * this.height;
+    while (moves < maxMoves && !this.wasmGame.is_won()) {
+      const hint = this.wasmGame.easiest_hint_with_timeout(150);
+      if (!hint) {
+        break;
+      }
+      const isLogical = hint.is_logical();
+      const level = hint.level();
+      if (!isLogical || level === undefined || level >= targetLevel) {
+        hint.free();
+        break;
+      }
+      const pt = hint.point();
+      const x = pt.x;
+      const y = pt.y;
+      pt.free();
+      hint.free();
+      this.wasmGame.expand_point(x, y);
+      moves++;
+    }
+    if (moves > 0) {
+      this.syncFromWasm(attributes);
+    }
+    return moves;
   }
 
   private async huntAndOpen(
@@ -829,13 +882,16 @@ export class WasmGameEngine implements GameEngine {
     }
   }
 
-  private openPoints(points: Position[]): void {
+  private openPoints(
+    points: Position[],
+    attributes?: Record<string, unknown>,
+  ): void {
     if (!this.wasmGame || points.length === 0) {
       return;
     }
     this.applyFate(points);
     this.wasmGame.expand_points(points.map(p => new Point(p.x, p.y)));
-    this.syncFromWasm();
+    this.syncFromWasm(attributes);
   }
 
   private applyFate(points: Position[]): void {

@@ -23,6 +23,7 @@ FILES_TO_COPY=(
 
 IMAGES_TO_COPY=(
   ui/images/apple-touch-icon.png
+  ui/images/cowboy.json
   ui/images/dizzy_face.json
   ui/images/halo.json
   ui/images/icon.svg
@@ -42,6 +43,7 @@ IMAGES_TO_COPY=(
 )
 
 SVGS_TO_MINIFY=(
+  ui/images/cowboy.svg
   ui/images/dizzy_face.svg
   ui/images/flag.svg
   ui/images/halo.svg

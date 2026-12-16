@@ -213,4 +213,67 @@ describe('WasmGameEngine', () => {
     expect(engine.getCellState({x: 3, y: 0}).isOpened).toBeTrue();
     expect(engine.getCellState({x: 3, y: 0}).value).toBe(0);
   });
+
+  it('autoPlayUntil solves logical moves in memory and stops on target level or guess', () => {
+    // 4x1 board with 1 mine at (2,0): opening (0,0)=0 flood-fills (1,0)=1, which flags (2,0) via Basic
+    // and leaves (3,0) deduced safe at EndgameMineCount (level 3).
+    const engine = new WasmGameEngine();
+    engine.applyBoardState({
+      width: 4,
+      height: 1,
+      cellData: [
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.CLOSED},
+      ],
+    });
+
+    const hint = engine.getEasiestHint();
+    expect(hint?.isLogical).toBeTrue();
+    expect(hint?.level).toBe(3);
+
+    // Stopping at EndgameMineCount (>= 3) should leave the move unplayed.
+    expect(engine.autoPlayUntil(3)).toBe(0);
+    expect(engine.isComplete()).toBeFalse();
+
+    // Allowing EndgameMineCount (stop at Triple Linear >= 4) opens (3,0) and wins.
+    const moves = engine.autoPlayUntil(4);
+    expect(moves).toBe(1);
+    expect(engine.isComplete()).toBeTrue();
+  });
+
+  it('autoPlayUntil stops cleanly before a guess and openAutoPlayCell clears wrong flags', () => {
+    // 4x1 board with mines at (0,0) and (3,0) and (1,0) opened: next move is a 50/50 guess.
+    const guessEngine = new WasmGameEngine();
+    guessEngine.applyBoardState({
+      width: 4,
+      height: 1,
+      cellData: [
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.CLOSED},
+        {isMine: true, openState: OpenState.CLOSED},
+      ],
+    });
+    const guessHint = guessEngine.getEasiestHint();
+    expect(guessHint?.isLogical).toBeFalse();
+    expect(guessEngine.autoPlayUntil(9)).toBe(0);
+    expect(guessEngine.isExploded()).toBeFalse();
+
+    // Wrong flag on a safe cell is cleared by openAutoPlayCell.
+    const flagEngine = new WasmGameEngine();
+    flagEngine.applyBoardState({
+      width: 3,
+      height: 1,
+      cellData: [
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.FLAGGED},
+      ],
+    });
+    flagEngine.openAutoPlayCell({x: 2, y: 0});
+    expect(flagEngine.getCellState({x: 2, y: 0}).isFlagged).toBeFalse();
+    expect(flagEngine.getCellState({x: 2, y: 0}).isOpened).toBeTrue();
+  });
 });

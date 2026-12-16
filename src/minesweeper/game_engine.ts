@@ -94,6 +94,11 @@ export interface HintStatus {
   isEstimated?: boolean;
 }
 
+/** Easiest available hint including its target cell coordinate. */
+export interface EasiestHintInfo extends HintStatus {
+  position: Position;
+}
+
 /** Probability and exactness for an unopened cell. */
 export interface CellProbabilityInfo {
   probability: number;
@@ -155,6 +160,7 @@ export interface GameEngine {
   getBoardStats(): BoardStats | undefined;
   getHint(): Position | undefined;
   getHintStatus(): HintStatus | undefined;
+  getEasiestHint(): EasiestHintInfo | undefined;
   getInferences(): SolverInferences;
   getProbabilities(): (CellProbabilityInfo | undefined)[];
   isStarted(): boolean;
@@ -162,7 +168,15 @@ export interface GameEngine {
   isExploded(): boolean;
 
   getCellState(pos: Position): GameCellState;
-  openCell(pos: Position): void | Promise<void>;
+  openCell(
+    pos: Position,
+    attributes?: Record<string, unknown>,
+  ): void | Promise<void>;
+  openAutoPlayCell(pos: Position, attributes?: Record<string, unknown>): void;
+  autoPlayUntil(
+    targetLevel: number,
+    attributes?: Record<string, unknown>,
+  ): number;
   chordCell(pos: Position): void;
   setCellFlagged(pos: Position, flagged: boolean): void;
   pressCellOrChord(

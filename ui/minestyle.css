@@ -531,7 +531,8 @@ fieldset legend {
 }
 
 .play_style,
-.touch_controls_config {
+.touch_controls_config,
+.auto_play_config {
   margin-top: 0.8rem;
   grid-template-columns: auto min-content;
 }
@@ -943,6 +944,10 @@ body.in_progress.guess-unlikely #reset {
   background-image: url('./images/rage.svg');
 }
 
+body.in_progress.auto-playing #reset {
+  background-image: url('./images/cowboy.svg');
+}
+
 body.in_progress.paused #reset {
   background-image: url('./images/sleep.svg');
 }
@@ -999,6 +1004,16 @@ body.mobile_controls .minefield_scroll {
   padding-bottom: calc(3.4rem + env(safe-area-inset-bottom, 0px));
 }
 
+body.auto_play_enabled.in_progress:not(.complete):not(.explode)
+  .minefield_scroll {
+  padding-bottom: calc(3.4rem + env(safe-area-inset-bottom, 0px));
+}
+
+body.mobile_controls.auto_play_enabled.in_progress:not(.complete):not(.explode)
+  .minefield_scroll {
+  padding-bottom: calc(6.8rem + env(safe-area-inset-bottom, 0px));
+}
+
 .minefield_scroll.over_scroll_x {
   padding-inline: var(--overscroll-x, 50vw);
 }
@@ -1008,10 +1023,20 @@ body.mobile_controls .minefield_scroll {
   padding-bottom: var(--overscroll-y, 50vh);
 }
 
-body.mobile_controls .minefield_scroll.over_scroll_y {
+body.mobile_controls .minefield_scroll.over_scroll_y,
+body.auto_play_enabled.in_progress:not(.complete):not(.explode)
+  .minefield_scroll.over_scroll_y {
   padding-bottom: max(
     var(--overscroll-y, 50vh),
     3.4rem + env(safe-area-inset-bottom, 0px)
+  );
+}
+
+body.mobile_controls.auto_play_enabled.in_progress:not(.complete):not(.explode)
+  .minefield_scroll.over_scroll_y {
+  padding-bottom: max(
+    var(--overscroll-y, 50vh),
+    6.8rem + env(safe-area-inset-bottom, 0px)
   );
 }
 
@@ -1600,7 +1625,8 @@ body.hunting-ui .hunt_thought_bubble:not([hidden]) {
   position: relative;
 }
 
-.minefield .cell.hint_safe {
+.minefield .cell.hint_safe,
+.minefield .cell.auto_play_target {
   background-color: rgba(46, 160, 67, 0.45);
 }
 
@@ -2162,7 +2188,8 @@ body:not(.in_progress) .share_button_wrapper {
   white-space: pre;
 }
 
-.mobile_controls_bar {
+.mobile_controls_bar,
+.auto_play_bar {
   display: none;
   position: fixed;
   bottom: calc(0.65rem + env(safe-area-inset-bottom, 0px));
@@ -2184,6 +2211,128 @@ body:not(.in_progress) .share_button_wrapper {
     system-ui,
     -apple-system,
     sans-serif;
+}
+
+body.auto_play_enabled.in_progress:not(.complete):not(.explode) .auto_play_bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 1.3rem);
+}
+
+body.mobile_controls.auto_play_enabled.in_progress:not(.complete):not(.explode)
+  .auto_play_bar {
+  bottom: calc(4.1rem + env(safe-area-inset-bottom, 0px));
+  left: auto;
+  right: 0.65rem;
+  transform: none;
+}
+
+body.mobile_controls.touch_left.auto_play_enabled.in_progress:not(
+    .complete
+  ):not(.explode)
+  .auto_play_bar {
+  left: 0.65rem;
+  right: auto;
+}
+
+.auto_play_config {
+  margin-top: 0.8rem;
+  transition: row-gap 0.2s ease;
+}
+
+body:not(.auto_play_enabled) .auto_play_config {
+  row-gap: 0;
+}
+
+.auto_play_dependent_row {
+  max-height: 3rem;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    max-height 0.2s ease,
+    opacity 0.2s ease,
+    margin-top 0.2s ease;
+}
+
+body:not(.auto_play_enabled) .auto_play_dependent_row {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0;
+  pointer-events: none;
+}
+
+.auto_play_until_group {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.auto_play_speed {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.auto_play_btn[hidden],
+.auto_play_speed[hidden] {
+  display: none;
+}
+
+.auto_play_speed_btn,
+.auto_play_speed_value {
+  height: 2rem;
+  border-radius: 999px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.auto_play_speed_btn {
+  width: 2rem;
+  padding: 0;
+  font-size: 1rem;
+}
+
+.auto_play_speed_value {
+  width: auto;
+  min-width: 2.8rem;
+  padding: 0 0.5rem;
+  font-size: 0.85rem;
+}
+
+.auto_play_speed_btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.auto_play_speed_value[aria-pressed='true'] {
+  background-color: var(--select-color);
+  border-color: var(--text-highlight);
+  color: var(--text-highlight);
+}
+
+.auto_play_level {
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.4rem 0.55rem;
+  border: 0.1rem solid var(--text-subdued);
+  border-radius: 999px;
+  background-color: var(--background-color);
+  color: var(--text-color);
+  cursor: pointer;
+  outline: none;
+}
+
+.auto_play_level:hover:not(:disabled),
+.auto_play_level:focus:not(:disabled) {
+  border-color: var(--text-highlight);
+  color: var(--text-highlight);
+}
+
+.auto_play_level:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 body.mobile_controls .mobile_controls_bar {
@@ -2286,7 +2435,8 @@ body:not(.mobile_controls) .touch_dependent_row {
   pointer-events: none;
 }
 
-.mobile_control_btn {
+.mobile_control_btn,
+.auto_play_btn {
   width: auto;
   padding: 0.45rem 0.8rem;
   border-radius: 999px;
@@ -2300,13 +2450,15 @@ body:not(.mobile_controls) .touch_dependent_row {
   text-align: center;
 }
 
-.mobile_control_btn[aria-pressed='true'] {
+.mobile_control_btn[aria-pressed='true'],
+.auto_play_btn[aria-pressed='true'] {
   background-color: var(--select-color);
   border-color: var(--text-highlight);
   color: var(--text-highlight);
 }
 
-.mobile_control_btn:disabled {
+.mobile_control_btn:disabled,
+.auto_play_btn:disabled {
   opacity: 0.45;
   cursor: default;
 }

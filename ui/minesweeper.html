@@ -773,6 +773,41 @@
             <label for="enable_probabilities" class="switch"></label>
           </div>
         </fieldset>
+        <fieldset class="auto_play_config">
+          <legend>Auto Play</legend>
+          <div
+            class="no_guess_row"
+            title="Show Auto Play controls on live boards to step through or auto-solve logical moves"
+          >
+            <label for="enable_auto_play" class="switch_label">Enabled</label>
+            <input
+              type="checkbox"
+              id="enable_auto_play"
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label for="enable_auto_play" class="switch"></label>
+          </div>
+          <div
+            class="touch_delay_row auto_play_dependent_row"
+            title="Delay between automated moves in milliseconds (0 plays instantly in memory)"
+          >
+            <label for="auto_play_delay_ms">Move delay</label>
+            <div class="touch_delay_box">
+              <input
+                type="number"
+                id="auto_play_delay_ms"
+                min="0"
+                max="5000"
+                step="50"
+                value="250"
+                size="4"
+                tabindex="-1"
+              />
+              <span class="input_unit" aria-hidden="true">ms</span>
+            </div>
+          </div>
+        </fieldset>
         <fieldset class="hints_config emoji_config">
           <legend>Emoji</legend>
           <div
@@ -1127,6 +1162,34 @@
             </li>
           </ul>
 
+          <h4>Auto Play</h4>
+          <ul>
+            <li>
+              <strong>Enabled:</strong> Shows <em>Play Next</em> and
+              <em>Play Until</em> controls during an active game to advance past
+              routine logic without flagging mines.
+            </li>
+            <li>
+              <strong>Play Next:</strong> Highlights and opens the single
+              easiest available move.
+            </li>
+            <li>
+              <strong>Play Until:</strong> Automatically advances until the next
+              move requires at least the selected Solve Level (defaults to the
+              lowest <em>Required</em> difficulty level, or
+              <em>Triple Linear</em>), a guess, or completion. While running,
+              use the <code>&laquo;</code> / <code>1x</code> /
+              <code>&raquo;</code> speed control to slow down (sticky across
+              runs) or speed up up to instant (<code>&infin;</code>; resets to
+              <code>1x</code> when stopped).
+            </li>
+            <li>
+              <strong>Move delay:</strong> Delay between animated steps (default
+              <code>250 ms</code>). Setting <code>0 ms</code> resolves all moves
+              in memory without animation and displays the resulting state.
+            </li>
+          </ul>
+
           <h4>Emoji</h4>
           <ul>
             <li>
@@ -1278,6 +1341,82 @@
         >
           +
         </button>
+      </div>
+    </div>
+    <div
+      id="auto_play_bar"
+      class="auto_play_bar"
+      role="toolbar"
+      aria-label="Auto Play controls"
+    >
+      <button
+        type="button"
+        id="auto_play_next"
+        class="persistent_button auto_play_btn"
+        title="Highlight and open the easiest available move"
+      >
+        Play Next
+      </button>
+      <div
+        id="auto_play_speed"
+        class="auto_play_speed"
+        role="group"
+        aria-label="Auto Play speed"
+        hidden
+      >
+        <button
+          type="button"
+          id="auto_play_slower"
+          class="persistent_button auto_play_speed_btn"
+          title="Slow down auto play"
+          aria-label="Slow down auto play"
+        >
+          &laquo;
+        </button>
+        <button
+          type="button"
+          id="auto_play_speed_reset"
+          class="persistent_button auto_play_speed_value"
+          aria-pressed="false"
+          title="Reset auto play speed to 1x"
+          aria-label="Reset auto play speed to 1x"
+        >
+          1x
+        </button>
+        <button
+          type="button"
+          id="auto_play_faster"
+          class="persistent_button auto_play_speed_btn"
+          title="Speed up auto play (fast-forward up to instant)"
+          aria-label="Speed up auto play"
+        >
+          &raquo;
+        </button>
+      </div>
+      <div class="auto_play_until_group">
+        <button
+          type="button"
+          id="auto_play_until"
+          class="persistent_button auto_play_btn"
+          title="Play moves automatically until the next move requires the selected solve level or higher"
+        >
+          Play Until
+        </button>
+        <select
+          id="auto_play_level"
+          class="auto_play_level"
+          aria-label="Target solve level for Play Until"
+          title="Stop when the next move requires at least this solve level"
+        >
+          <option value="2">Pair</option>
+          <option value="3">Endgame Mine Count</option>
+          <option value="4" selected>Triple Linear</option>
+          <option value="5">Triple Coupled</option>
+          <option value="6">Bifurcation</option>
+          <option value="7">Mine Count</option>
+          <option value="8">Complex</option>
+          <option value="9">Guess / Complete</option>
+        </select>
       </div>
     </div>
   </body>
