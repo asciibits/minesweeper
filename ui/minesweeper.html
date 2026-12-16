@@ -792,7 +792,7 @@
           </div>
           <div
             class="no_guess_row hint_face_row"
-            title="Animate the reset button emoji when supported"
+            title="Animate the reset button emoji when supported (uses increased CPU)"
           >
             <label for="enable_emoji_animations" class="switch_label"
               >Animate</label
@@ -1016,28 +1016,24 @@
             <li>
               <strong>Difficulty Score:</strong> Filters boards by solver
               difficulty score (0&ndash;25: Easy &le; 2.0, Medium &le; 6.0, Hard
-              &le; 10.0, Very Hard &le; 16.0, Insane &ge; 16.0; typical Expert
-              median 3.53, p90 7.04, p99 10.79).
+              &le; 10.0, Very Hard &le; 16.0, Insane &ge; 16.0).
             </li>
             <li>
               <strong>Difficulty Levels:</strong> Set each deduction type
               (<em>Pair</em>, <em>Endgame Mine Count</em>,
               <em>Triple Linear</em>, <em>Triple Coupled</em>,
               <em>Bifurcation</em>, <em>Mine Count</em>, <em>Complex</em>) to
-              <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em>.
+              <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em>. See
+              <a href="./help.html#solving-strategies"
+                >Full Help &rarr; Solve Levels</a
+              >
+              for more details.
             </li>
             <li>
-              <strong>Est. search &amp; Reset:</strong> Shows the estimated
-              generation time for the active criteria; <em>Reset</em> restores
-              all criteria to defaults. Because criteria are estimated
-              independently, it tends to overestimate when multiple correlated
-              terms are combined (such as a high difficulty score with required
-              advanced solve levels) and underestimate when anti-correlated
-              terms are combined (such as a low maximum difficulty with required
-              advanced solve levels). During a long search, you can
-              <em>Stop &amp; Play Best</em> (or <em>Cancel</em> before a
-              candidate is found).
+              <strong>Est. search:</strong> Shows the estimated generation time
+              for the active criteria.
             </li>
+            <li><strong>Reset:</strong> Restores all criteria to defaults.</li>
           </ul>
         </section>
 
@@ -1129,11 +1125,19 @@
               estimated probability used when the board is too large or complex
               to compute exact values in time (very rare in normal play).
             </li>
+          </ul>
+
+          <h4>Emoji</h4>
+          <ul>
             <li>
-              <strong>Hint emoji:</strong> Updates the reset face during play
+              <strong>Expressive:</strong> Updates the reset face during play
               based on the easiest available move: smiling (Basic/Pair logic),
               thinking (harder logic), raised eyebrow (&le;30% mine guess),
               angry (&gt;30% mine guess), or dizzy (estimated probability).
+            </li>
+            <li>
+              <strong>Animate:</strong> Animates the reset and menu emojis when
+              supported (uses increased CPU).
             </li>
           </ul>
         </section>
