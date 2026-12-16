@@ -232,14 +232,16 @@ describe('WasmGameEngine', () => {
     const hint = engine.getEasiestHint();
     expect(hint?.isLogical).toBeTrue();
     expect(hint?.level).toBe(3);
+    expect(hint?.mines).toEqual([{x: 2, y: 0}]);
 
     // Stopping at EndgameMineCount (>= 3) should leave the move unplayed.
     expect(engine.autoPlayUntil(3)).toBe(0);
     expect(engine.isComplete()).toBeFalse();
 
-    // Allowing EndgameMineCount (stop at Triple Linear >= 4) opens (3,0) and wins.
+    // Allowing EndgameMineCount (stop at Triple Linear >= 4) flags (2,0), opens (3,0), and wins.
     const moves = engine.autoPlayUntil(4);
     expect(moves).toBe(1);
+    expect(engine.getCellState({x: 2, y: 0}).isFlagged).toBeTrue();
     expect(engine.isComplete()).toBeTrue();
   });
 

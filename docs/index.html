@@ -800,7 +800,7 @@
                 min="0"
                 max="5000"
                 step="50"
-                value="250"
+                value="200"
                 size="4"
                 tabindex="-1"
               />
@@ -1167,7 +1167,8 @@
             <li>
               <strong>Enabled:</strong> Shows <em>Play Next</em> and
               <em>Play Until</em> controls during an active game to advance past
-              routine logic without flagging mines.
+              routine logic (highlighting and flagging associated mines in red
+              before opening safe cells in green).
             </li>
             <li>
               <strong>Play Next:</strong> Highlights and opens the single
@@ -1185,7 +1186,7 @@
             </li>
             <li>
               <strong>Move delay:</strong> Delay between animated steps (default
-              <code>250 ms</code>). Setting <code>0 ms</code> resolves all moves
+              <code>200 ms</code>). Setting <code>0 ms</code> resolves all moves
               in memory without animation and displays the resulting state.
             </li>
           </ul>

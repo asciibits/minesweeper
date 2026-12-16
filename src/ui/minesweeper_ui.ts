@@ -36,12 +36,19 @@ import {
 } from '../minesweeper/minesweeper_storage.js';
 
 /** Default delay between automated moves (ms). */
-const DEFAULT_AUTO_PLAY_DELAY_MS = 250;
+const DEFAULT_AUTO_PLAY_DELAY_MS = 200;
 const MAX_AUTO_PLAY_DELAY_MS = 5000;
 /** Default Solve Level for Play Until when no Difficulty Level is REQUIRED. */
 const DEFAULT_AUTO_PLAY_LEVEL = 4;
 const AUTO_PLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, Infinity] as const;
-const AUTO_PLAY_SPEED_LABELS = ['0.25x', '0.5x', '1x', '2x', '4x', '∞'] as const;
+const AUTO_PLAY_SPEED_LABELS = [
+  '0.25x',
+  '0.5x',
+  '1x',
+  '2x',
+  '4x',
+  '∞',
+] as const;
 const NORMAL_AUTO_PLAY_SPEED_INDEX = 2;
 
 function getDefaultAutoPlayLevel(
@@ -201,11 +208,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private autoPlayMode?: 'NEXT' | 'UNTIL';
   private autoPlayTimer?: ReturnType<typeof setTimeout>;
   private autoPlayScrollRaf?: number;
-  private autoPlayHighlightElem?: HTMLButtonElement;
+  private autoPlayHighlightElems: HTMLButtonElement[] = [];
   private autoPlayMoves = 0;
   private autoPlaySpeedIndex = NORMAL_AUTO_PLAY_SPEED_INDEX;
   private autoPlayPendingStep?: {
     pos: Position;
+    mines: Position[];
+    phase: 'MINES' | 'SAFE';
     targetLevel: number;
     startedAt: number;
   };
@@ -2796,16 +2805,28 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.autoPlayUntilButton.setAttribute('aria-pressed', String(runningUntil));
   }
 
-  private setAutoPlayHighlight(pos?: Position) {
-    if (this.autoPlayHighlightElem) {
-      this.autoPlayHighlightElem.classList.remove('auto_play_target');
-      this.autoPlayHighlightElem = undefined;
+  private setAutoPlayHighlights(
+    safePos?: Position,
+    minePositions?: Position[],
+  ) {
+    for (const elem of this.autoPlayHighlightElems) {
+      elem.classList.remove('auto_play_target', 'auto_play_mine');
     }
-    if (pos) {
-      const elem = this.getCellElement(pos);
+    this.autoPlayHighlightElems = [];
+    if (safePos) {
+      const elem = this.getCellElement(safePos);
       if (elem) {
         elem.classList.add('auto_play_target');
-        this.autoPlayHighlightElem = elem;
+        this.autoPlayHighlightElems.push(elem);
+      }
+    }
+    if (minePositions) {
+      for (const mPos of minePositions) {
+        const elem = this.getCellElement(mPos);
+        if (elem) {
+          elem.classList.add('auto_play_mine');
+          this.autoPlayHighlightElems.push(elem);
+        }
       }
     }
   }
@@ -2887,30 +2908,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (!hint) {
       return;
     }
-    const delay = this.getAutoPlayDelayMs();
-    if (delay === 0) {
-      this.game.openAutoPlayCell(hint.position);
-      return;
+    const unflaggedMines = (hint.mines ?? []).filter(
+      m => !this.game.getCellState(m).isFlagged,
+    );
+    for (const m of unflaggedMines) {
+      this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
     }
-    this.autoPlayMode = 'NEXT';
-    this.bodyElement.classList.add('auto-playing');
-    this.syncResetEmojiAnimation();
-    this.syncAutoPlayControls();
-    this.setAutoPlayHighlight(hint.position);
+    this.game.openAutoPlayCell(hint.position);
     const elem = this.getCellElement(hint.position);
     if (elem) {
-      this.scrollCellIntoViewIfNeeded(elem, delay);
+      this.scrollCellIntoViewIfNeeded(elem, DEFAULT_AUTO_PLAY_DELAY_MS);
     }
-    this.autoPlayTimer = setTimeout(() => {
-      this.autoPlayTimer = undefined;
-      this.cancelAutoPlayScroll();
-      this.setAutoPlayHighlight(undefined);
-      this.autoPlayMode = undefined;
-      this.bodyElement.classList.remove('auto-playing');
-      this.syncAutoPlayControls();
-      this.game.openAutoPlayCell(hint.position);
-      this.updateResetFace();
-    }, delay);
   }
 
   private toggleAutoPlayUntil() {
@@ -2951,13 +2959,23 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.bodyElement.classList.add('auto-playing');
     this.syncResetEmojiAnimation();
     this.syncAutoPlayControls();
-    this.scheduleAutoPlayUntilStep(firstHint.position, targetLevel);
+    const firstMines = (firstHint.mines ?? []).filter(
+      m => !this.game.getCellState(m).isFlagged,
+    );
+    this.scheduleAutoPlayUntilStep(firstHint.position, firstMines, targetLevel);
   }
 
-  private scheduleAutoPlayUntilStep(pos: Position, targetLevel: number) {
+  private scheduleAutoPlayUntilStep(
+    pos: Position,
+    mines: Position[],
+    targetLevel: number,
+  ) {
     const delayMs = this.getEffectiveAutoPlayUntilDelayMs();
+    const phase = mines.length > 0 ? 'MINES' : 'SAFE';
     this.autoPlayPendingStep = {
       pos,
+      mines,
+      phase,
       targetLevel,
       startedAt: performance.now(),
     };
@@ -2965,10 +2983,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.flushAutoPlayUntilInMemory();
       return;
     }
-    this.setAutoPlayHighlight(pos);
-    const elem = this.getCellElement(pos);
-    if (elem) {
-      this.scrollCellIntoViewIfNeeded(elem, delayMs);
+    if (phase === 'MINES') {
+      const nextMine = mines[0];
+      this.setAutoPlayHighlights(undefined, [nextMine]);
+      const mineElem = this.getCellElement(nextMine);
+      if (mineElem) {
+        this.scrollCellIntoViewIfNeeded(mineElem, delayMs);
+      }
+    } else {
+      this.setAutoPlayHighlights(pos);
+      const elem = this.getCellElement(pos);
+      if (elem) {
+        this.scrollCellIntoViewIfNeeded(elem, delayMs);
+      }
     }
     this.autoPlayTimer = setTimeout(
       () => this.executePendingAutoPlayUntilStep(),
@@ -2984,7 +3011,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
       return;
     }
     this.cancelAutoPlayScroll();
-    this.setAutoPlayHighlight(undefined);
+    this.setAutoPlayHighlights(undefined);
+    if (pending.phase === 'MINES') {
+      this.game.setCellFlagged(pending.mines[0], true, {AUTO_PLAYING: true});
+      this.scheduleAutoPlayUntilStep(
+        pending.pos,
+        pending.mines.slice(1),
+        pending.targetLevel,
+      );
+      return;
+    }
     this.autoPlayMoves++;
     this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
     if (
@@ -3006,15 +3042,27 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.stopAutoPlay();
       return;
     }
-    this.scheduleAutoPlayUntilStep(nextHint.position, pending.targetLevel);
+    const nextMines = (nextHint.mines ?? []).filter(
+      m => !this.game.getCellState(m).isFlagged,
+    );
+    this.scheduleAutoPlayUntilStep(
+      nextHint.position,
+      nextMines,
+      pending.targetLevel,
+    );
   }
 
   private flushAutoPlayUntilInMemory() {
     const pending = this.autoPlayPendingStep;
     this.autoPlayPendingStep = undefined;
     this.cancelAutoPlayScroll();
-    this.setAutoPlayHighlight(undefined);
+    this.setAutoPlayHighlights(undefined);
     if (pending) {
+      if (pending.phase === 'MINES') {
+        for (const m of pending.mines) {
+          this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
+        }
+      }
       this.autoPlayMoves++;
       this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
       if (
@@ -3043,7 +3091,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     this.autoPlayPendingStep = undefined;
     this.cancelAutoPlayScroll();
-    this.setAutoPlayHighlight(undefined);
+    this.setAutoPlayHighlights(undefined);
     this.autoPlayMode = undefined;
     this.autoPlayMoves = 0;
     if (wasUntil && this.autoPlaySpeedIndex > NORMAL_AUTO_PLAY_SPEED_INDEX) {
@@ -3421,6 +3469,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       } else {
         if (this.allowUndoElement.checked) {
           this.game.clearCellStates();
+          this.updateResetFace();
+          this.syncMobileHintOverlays();
         } else {
           this.rebuildMineField();
         }
@@ -3438,6 +3488,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
             decodedTiming.startTime,
           );
         }
+        this.updateResetFace();
+        this.syncMobileHintOverlays();
       },
     });
     boardIdWorker.addEncodeListener(this);

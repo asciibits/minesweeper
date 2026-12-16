@@ -273,7 +273,36 @@ export class WasmGameEngine implements GameEngine {
   }
 
   getEasiestHint(): EasiestHintInfo | undefined {
-    return this.readEasiestHint(false);
+    if (!this.wasmGame || this.exploded || this.complete) {
+      return undefined;
+    }
+    const hint = this.wasmGame.easiest_hint_with_mines_and_timeout(150);
+    if (!hint) {
+      return undefined;
+    }
+    const pt = hint.point();
+    const minePts = hint.mines();
+    try {
+      const mines = minePts
+        .map(mp => {
+          try {
+            return {x: mp.x, y: mp.y};
+          } finally {
+            mp.free();
+          }
+        })
+        .filter(m => Math.abs(m.x - pt.x) <= 1 && Math.abs(m.y - pt.y) <= 1);
+      return {
+        position: {x: pt.x, y: pt.y},
+        isLogical: hint.is_logical(),
+        level: hint.level(),
+        probability: hint.probability(),
+        mines,
+      };
+    } finally {
+      pt.free();
+      hint.free();
+    }
   }
 
   private readEasiestHint(
@@ -422,9 +451,10 @@ export class WasmGameEngine implements GameEngine {
       return 0;
     }
     let moves = 0;
+    const newlyFlagged: Position[] = [];
     const maxMoves = this.width * this.height;
     while (moves < maxMoves && !this.wasmGame.is_won()) {
-      const hint = this.wasmGame.easiest_hint_with_timeout(150);
+      const hint = this.wasmGame.easiest_hint_with_mines_and_timeout(150);
       if (!hint) {
         break;
       }
@@ -438,9 +468,36 @@ export class WasmGameEngine implements GameEngine {
       const x = pt.x;
       const y = pt.y;
       pt.free();
+      const minePts = hint.mines();
+      for (const mp of minePts) {
+        try {
+          const mPos = {x: mp.x, y: mp.y};
+          if (Math.abs(mPos.x - x) > 1 || Math.abs(mPos.y - y) > 1) {
+            continue;
+          }
+          const mIdx = this.indexOf(mPos);
+          if (!this.opened[mIdx] && !this.flagged[mIdx]) {
+            this.flagged[mIdx] = true;
+            this.flagCount++;
+            this.values[mIdx] = CellVisibleState.FLAG;
+            newlyFlagged.push(mPos);
+          }
+        } finally {
+          mp.free();
+        }
+      }
       hint.free();
       this.wasmGame.expand_point(x, y);
       moves++;
+    }
+    if (newlyFlagged.length > 0) {
+      for (const mPos of newlyFlagged) {
+        const mIdx = this.indexOf(mPos);
+        if (this.flagged[mIdx]) {
+          this.emitCellEvent(mIdx, mPos, CellEventType.FLAG, attributes);
+        }
+      }
+      this.emitBoardEvent(BoardEventType.MINE_COUNT_CHANGED, attributes);
     }
     if (moves > 0) {
       this.syncFromWasm(attributes);

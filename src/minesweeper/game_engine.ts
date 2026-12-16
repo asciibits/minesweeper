@@ -97,6 +97,7 @@ export interface HintStatus {
 /** Easiest available hint including its target cell coordinate. */
 export interface EasiestHintInfo extends HintStatus {
   position: Position;
+  mines?: Position[];
 }
 
 /** Probability and exactness for an unopened cell. */
@@ -178,7 +179,11 @@ export interface GameEngine {
     attributes?: Record<string, unknown>,
   ): number;
   chordCell(pos: Position): void;
-  setCellFlagged(pos: Position, flagged: boolean): void;
+  setCellFlagged(
+    pos: Position,
+    flagged: boolean,
+    attributes?: Record<string, unknown>,
+  ): void;
   pressCellOrChord(
     pos: Position,
     pressed?: boolean,

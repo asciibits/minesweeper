@@ -1000,17 +1000,12 @@ body.panning * {
   cursor: grabbing !important;
 }
 
-body.mobile_controls .minefield_scroll {
+body.mobile_controls .minefield_scroll,
+body.auto_play_enabled .minefield_scroll {
   padding-bottom: calc(3.4rem + env(safe-area-inset-bottom, 0px));
 }
 
-body.auto_play_enabled.in_progress:not(.complete):not(.explode)
-  .minefield_scroll {
-  padding-bottom: calc(3.4rem + env(safe-area-inset-bottom, 0px));
-}
-
-body.mobile_controls.auto_play_enabled.in_progress:not(.complete):not(.explode)
-  .minefield_scroll {
+body.mobile_controls.auto_play_enabled .minefield_scroll {
   padding-bottom: calc(6.8rem + env(safe-area-inset-bottom, 0px));
 }
 
@@ -1024,16 +1019,14 @@ body.mobile_controls.auto_play_enabled.in_progress:not(.complete):not(.explode)
 }
 
 body.mobile_controls .minefield_scroll.over_scroll_y,
-body.auto_play_enabled.in_progress:not(.complete):not(.explode)
-  .minefield_scroll.over_scroll_y {
+body.auto_play_enabled .minefield_scroll.over_scroll_y {
   padding-bottom: max(
     var(--overscroll-y, 50vh),
     3.4rem + env(safe-area-inset-bottom, 0px)
   );
 }
 
-body.mobile_controls.auto_play_enabled.in_progress:not(.complete):not(.explode)
-  .minefield_scroll.over_scroll_y {
+body.mobile_controls.auto_play_enabled .minefield_scroll.over_scroll_y {
   padding-bottom: max(
     var(--overscroll-y, 50vh),
     6.8rem + env(safe-area-inset-bottom, 0px)
@@ -1449,17 +1442,12 @@ body.hunting * {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  padding: 0 0 calc(1.2rem + env(safe-area-inset-bottom, 0px));
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
 }
 
 .board_container .board {
   background-color: transparent;
   border-width: 0;
-}
-
-.board_container:has(.board_stats:not(:empty)),
-body.mobile_controls .board_container {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 body.paused .board {
@@ -1491,7 +1479,11 @@ body.mobile_controls #header #reset {
 }
 
 .board_footer:has(.board_stats:empty) {
-  display: none;
+  visibility: hidden;
+}
+
+.board_stats:empty::before {
+  content: '\00a0';
 }
 
 .board_stats {
@@ -1630,7 +1622,8 @@ body.hunting-ui .hunt_thought_bubble:not([hidden]) {
   background-color: rgba(46, 160, 67, 0.45);
 }
 
-.minefield .cell.hint_mine {
+.minefield .cell.hint_mine,
+.minefield .cell.auto_play_mine {
   background-color: rgba(248, 81, 73, 0.45);
 }
 

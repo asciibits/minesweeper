@@ -1377,6 +1377,82 @@ export class EasiestHint {
 if (Symbol.dispose) EasiestHint.prototype[Symbol.dispose] = EasiestHint.prototype.free;
 
 /**
+ * `EasiestHint` paired with associated mines deduced at or below the hinted cell's difficulty
+ * level.
+ */
+export class EasiestHintWithMines {
+    static __wrap(ptr) {
+        const obj = Object.create(EasiestHintWithMines.prototype);
+        obj.__wbg_ptr = ptr;
+        EasiestHintWithMinesFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        EasiestHintWithMinesFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_easiesthintwithmines_free(ptr, 0);
+    }
+    /**
+     * Underlying `EasiestHint`.
+     * @returns {EasiestHint}
+     */
+    hint() {
+        const ret = wasm.easiesthintwithmines_hint(this.__wbg_ptr);
+        return EasiestHint.__wrap(ret);
+    }
+    /**
+     * Returns `true` if this hint is backed by a logical deduction.
+     * @returns {boolean}
+     */
+    is_logical() {
+        const ret = wasm.easiesthintwithmines_is_logical(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell, or `undefined` when
+     * `Game.easiest_hint_with_mines()` fell back to a probability-based guess.
+     * @returns {DifficultyLevel | undefined}
+     */
+    level() {
+        const ret = wasm.easiesthintwithmines_level(this.__wbg_ptr);
+        return ret === 0 ? undefined : ret;
+    }
+    /**
+     * Associated mines deduced at or below the hinted cell's difficulty level.
+     * @returns {Point[]}
+     */
+    mines() {
+        const ret = wasm.easiesthintwithmines_mines(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Coordinate of the deduced cell to open.
+     * @returns {Point}
+     */
+    point() {
+        const ret = wasm.easiesthintwithmines_point(this.__wbg_ptr);
+        return Point.__wrap(ret);
+    }
+    /**
+     * Mine probability of the cell when `Game.easiest_hint_with_mines()` fell back to a
+     * probabilistic guess, or `undefined` for logical deductions.
+     * @returns {number | undefined}
+     */
+    probability() {
+        const ret = wasm.easiesthintwithmines_probability(this.__wbg_ptr);
+        return ret[0] === 0 ? undefined : ret[1];
+    }
+}
+if (Symbol.dispose) EasiestHintWithMines.prototype[Symbol.dispose] = EasiestHintWithMines.prototype.free;
+
+/**
  * An un-inferred unknown cell on the active frontier paired with its [`CellProbability`].
  */
 export class FrontierCell {
@@ -1602,6 +1678,39 @@ export class Game {
     easiest_hint() {
         const ret = wasm.game_easiest_hint(this.__wbg_ptr);
         return ret === 0 ? undefined : EasiestHint.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint`, also returning associated mines deduced at or below the hinted
+     * cell's difficulty level (`ConnectedComponent` scope).
+     * @returns {EasiestHintWithMines | undefined}
+     */
+    easiest_hint_with_mines() {
+        const ret = wasm.game_easiest_hint_with_mines(this.__wbg_ptr);
+        return ret === 0 ? undefined : EasiestHintWithMines.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint_with_mines`, governed by `options` and `scope`.
+     * @param {SolveOptions} options
+     * @param {HintMineScope} scope
+     * @returns {EasiestHintWithMines | undefined}
+     */
+    easiest_hint_with_mines_and_options(options, scope) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.game_easiest_hint_with_mines_and_options(this.__wbg_ptr, options.__wbg_ptr, scope);
+        return ret === 0 ? undefined : EasiestHintWithMines.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint_with_mines`, bounding both logical search and probabilistic fallback
+     * to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @returns {EasiestHintWithMines | undefined}
+     */
+    easiest_hint_with_mines_and_timeout(timeout_ms) {
+        const ret = wasm.game_easiest_hint_with_mines_and_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : EasiestHintWithMines.__wrap(ret[0]);
     }
     /**
      * Like `easiest_hint`, governed by `options`.
@@ -2312,6 +2421,23 @@ export class Game {
 if (Symbol.dispose) Game.prototype[Symbol.dispose] = Game.prototype.free;
 
 /**
+ * Controls which inferred mines (`<=` the hinted cell's difficulty level) are returned by
+ * `easiest_hint_with_mines_and_options`.
+ * @enum {0 | 1}
+ */
+export const HintMineScope = Object.freeze({
+    /**
+     * Only inferred mines in the same clue-connected frontier component as the hinted cell
+     * (falling back to all inferred mines for `EndgameMineCount` / `MineCount`).
+     */
+    ConnectedComponent: 0, "0": "ConnectedComponent",
+    /**
+     * All mines inferred across the board at or below the hinted cell's difficulty level.
+     */
+    AllAtOrBelowLevel: 1, "1": "AllAtOrBelowLevel",
+});
+
+/**
  * Criteria controlling which boards [`BoardHunter`] accepts.
  */
 export class HuntCriteria {
@@ -2471,14 +2597,6 @@ export class HuntCriteria {
         return HuntCriteria.__wrap(ret);
     }
     /**
-     * Returns the configured [`HuntStrategy`].
-     * @returns {HuntStrategy}
-     */
-    strategy() {
-        const ret = wasm.huntcriteria_strategy(this.__wbg_ptr);
-        return ret;
-    }
-    /**
      * A `no_guess` config rejecting any deductions beyond [`DifficultyLevel::Basic`].
      * @returns {HuntCriteria}
      */
@@ -2551,13 +2669,6 @@ export class HuntCriteria {
      */
     with_random_zero_region() {
         wasm.huntcriteria_with_random_zero_region(this.__wbg_ptr);
-    }
-    /**
-     * Configures the [`HuntStrategy`] used when a candidate stalls on a guess.
-     * @param {HuntStrategy} strategy
-     */
-    with_strategy(strategy) {
-        wasm.huntcriteria_with_strategy(this.__wbg_ptr, strategy);
     }
     /**
      * Leaves starting mine placement unconstrained (`start()` on [`HuntedBoard`] will be
@@ -2887,21 +2998,6 @@ export class HuntProgress {
     }
 }
 if (Symbol.dispose) HuntProgress.prototype[Symbol.dispose] = HuntProgress.prototype.free;
-
-/**
- * Strategy used by [`BoardHunter`] when a candidate board stalls on a guess.
- * @enum {0 | 1}
- */
-export const HuntStrategy = Object.freeze({
-    /**
-     * Discard any stalled candidate and sample a fresh random board.
-     */
-    UniformRejection: 0, "0": "UniformRejection",
-    /**
-     * Relocate a frontier mine to an unrevealed exterior safe cell when stalled >= 70% solved.
-     */
-    GuidedRepair: 1, "1": "GuidedRepair",
-});
 
 /**
  * Qualifying board returned by [`BoardHunter`].
@@ -3507,6 +3603,38 @@ export class MineField {
     easiest_hint() {
         const ret = wasm.minefield_easiest_hint(this.__wbg_ptr);
         return ret === 0 ? undefined : EasiestHint.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint`, also returning associated mines deduced at or below the hinted
+     * cell's difficulty level (`ConnectedComponent` scope).
+     * @returns {EasiestHintWithMines | undefined}
+     */
+    easiest_hint_with_mines() {
+        const ret = wasm.minefield_easiest_hint_with_mines(this.__wbg_ptr);
+        return ret === 0 ? undefined : EasiestHintWithMines.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint_with_mines`, governed by `options` and `scope`.
+     * @param {SolveOptions} options
+     * @param {HintMineScope} scope
+     * @returns {EasiestHintWithMines | undefined}
+     */
+    easiest_hint_with_mines_and_options(options, scope) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.minefield_easiest_hint_with_mines_and_options(this.__wbg_ptr, options.__wbg_ptr, scope);
+        return ret === 0 ? undefined : EasiestHintWithMines.__wrap(ret);
+    }
+    /**
+     * Like `easiest_hint_with_mines`, bounding search to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @returns {EasiestHintWithMines | undefined}
+     */
+    easiest_hint_with_mines_and_timeout(timeout_ms) {
+        const ret = wasm.minefield_easiest_hint_with_mines_and_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : EasiestHintWithMines.__wrap(ret[0]);
     }
     /**
      * Like `easiest_hint`, governed by `options`.
@@ -4381,6 +4509,9 @@ const DimensionsFinalization = (typeof FinalizationRegistry === 'undefined')
 const EasiestHintFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_easiesthint_free(ptr, 1));
+const EasiestHintWithMinesFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_easiesthintwithmines_free(ptr, 1));
 const FrontierCellFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_frontiercell_free(ptr, 1));
