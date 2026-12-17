@@ -278,4 +278,33 @@ describe('WasmGameEngine', () => {
     expect(flagEngine.getCellState({x: 2, y: 0}).isFlagged).toBeFalse();
     expect(flagEngine.getCellState({x: 2, y: 0}).isOpened).toBeTrue();
   });
+
+  it('resets started, clock, and stats when applyBoardState reverts to unstarted', () => {
+    const engine = new WasmGameEngine();
+    engine.applyBoardState({
+      width: 3,
+      height: 1,
+      elapsedTime: 2500,
+      cellData: [
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.CLOSED},
+      ],
+    });
+    expect(engine.isStarted()).toBeTrue();
+    expect(engine.getBoardStats()).toBeDefined();
+
+    engine.applyBoardState({
+      width: 3,
+      height: 1,
+      cellData: [
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.CLOSED},
+      ],
+    });
+    expect(engine.isStarted()).toBeFalse();
+    expect(engine.getTimeElapsed()).toBe(0);
+    expect(engine.getBoardStats()).toBeUndefined();
+  });
 });

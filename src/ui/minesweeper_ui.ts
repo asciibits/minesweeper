@@ -62,6 +62,13 @@ function getDefaultAutoPlayLevel(
   return DEFAULT_AUTO_PLAY_LEVEL;
 }
 
+function parseStartParam(raw: string | null): Position | undefined {
+  if (!raw) return undefined;
+  const match = /^(\d+),(\d+)$/.exec(raw.trim());
+  if (!match) return undefined;
+  return {x: Number(match[1]), y: Number(match[2])};
+}
+
 /** Initialize the UI */
 export async function initUi(win: Window) {
   await initWasm();
@@ -71,13 +78,28 @@ export async function initUi(win: Window) {
   const boardId = url.searchParams.get('board_id');
   const view = url.searchParams.get('view');
   const timing = url.searchParams.get('timing') ?? undefined;
+  const startPos = parseStartParam(url.searchParams.get('start'));
   if (boardId) {
     const viewState = url.searchParams.get('view_state') ?? undefined;
-    ui = new MinesweeperUi(win, boardId, viewState, undefined, timing);
+    ui = new MinesweeperUi(
+      win,
+      boardId,
+      viewState,
+      undefined,
+      timing,
+      startPos,
+    );
   } else if (view) {
-    ui = new MinesweeperUi(win, undefined, undefined, view, timing);
+    ui = new MinesweeperUi(win, undefined, undefined, view, timing, startPos);
   } else {
-    ui = new MinesweeperUi(win);
+    ui = new MinesweeperUi(
+      win,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      startPos,
+    );
   }
 
   // for debugging in the UI, make the board available to the console
@@ -220,6 +242,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   };
   private activeGameDefaultAutoPlayLevel = DEFAULT_AUTO_PLAY_LEVEL;
   private autoPlayLevelOverridden = false;
+  private startHintPos?: Position;
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
   private hasOpenOverlay: () => boolean;
@@ -242,7 +265,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     viewState?: string,
     view?: string,
     timing?: string,
+    startPos?: Position,
   ) {
+    this.startHintPos = startPos;
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
     this.game = new WasmGameEngine(req =>
@@ -676,7 +701,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
         if (mode === 'board') {
           url.searchParams.delete('view_state');
           url.searchParams.delete('timing');
+          const startPos = this.game.getFirstClick() ?? this.startHintPos;
+          if (startPos) {
+            url.searchParams.set('start', `${startPos.x},${startPos.y}`);
+          } else {
+            url.searchParams.delete('start');
+          }
         } else if (mode === 'state') {
+          url.searchParams.delete('start');
           if (!this.game.isComplete() && !this.game.isExploded()) {
             url.searchParams.delete('timing');
           }
@@ -684,6 +716,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           url.searchParams.delete('board_id');
           url.searchParams.delete('view_state');
           url.searchParams.delete('timing');
+          url.searchParams.delete('start');
           const boardState = this.game.getBoardState();
           const mineCount = boardState.cellData.filter(c => c.isMine).length;
           const cells: ViewCell[] = [];
@@ -975,7 +1008,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.bodyElement.classList.remove('complete');
           this.bodyElement.classList.remove('fate-failed');
           clearTimeout(this.fateFailedTimer);
+          this.startHintPos = undefined;
           this.updateBoardId();
+        } else {
+          this.applyStartHint();
         }
         void this.resourcesReady.then(() => {
           this.minefieldBoardWrapper.classList.remove('blank');
@@ -983,6 +1019,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         break;
       case BoardEventType.FIRST_MOVE:
         // this.resetButton.innerText = '🤔';
+        this.clearStartHint();
         this.bodyElement.classList.add('in_progress');
         this.updateBoardStats();
         this.syncOverScroll();
@@ -1648,6 +1685,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     url.searchParams.delete('elapsed_time');
     url.searchParams.delete('start_time');
+    url.searchParams.delete('start');
     if (initialSearch === url.search) {
       // nothing to do
       return;
@@ -3229,6 +3267,29 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.mineFieldBoard.addEventListener('touchcancel', endPinch);
   }
 
+  private applyStartHint() {
+    if (!this.startHintPos || this.game.isStarted()) {
+      return;
+    }
+    const {x, y} = this.startHintPos;
+    if (
+      x < 0 ||
+      y < 0 ||
+      x >= this.game.getWidth() ||
+      y >= this.game.getHeight()
+    ) {
+      return;
+    }
+    this.getCellElement(this.startHintPos)?.classList.add('start_hint');
+  }
+
+  private clearStartHint() {
+    this.startHintPos = undefined;
+    for (const elem of this.cellElements) {
+      elem.classList.remove('start_hint');
+    }
+  }
+
   private clearHintOverlays() {
     for (const elem of this.cellElements) {
       elem.classList.remove('hint_safe', 'hint_mine', 'hint_wrong');
@@ -3464,16 +3525,31 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const url = new URL(location.href);
       const boardId = url.searchParams.get('board_id');
       const viewState = url.searchParams.get('view_state') ?? undefined;
+      const view = url.searchParams.get('view') ?? undefined;
+      this.startHintPos = parseStartParam(url.searchParams.get('start'));
       if (boardId) {
         boardIdWorker.requestDecode({boardId, viewState});
-      } else {
-        if (this.allowUndoElement.checked) {
-          this.game.clearCellStates();
+      } else if (view) {
+        try {
+          this.game.applyViewBoardState(decodeView(view), {DECODING: true});
+          this.bodyElement.classList.toggle(
+            'in_progress',
+            this.game.isStarted(),
+          );
+          this.bodyElement.classList.toggle('complete', this.game.isComplete());
+          this.bodyElement.classList.toggle('explode', this.game.isExploded());
+          this.bodyElement.classList.remove('fate-failed', 'paused');
+          this.updateMinesRemaining();
+          this.updateTimer();
+          this.updateBoardStats();
           this.updateResetFace();
           this.syncMobileHintOverlays();
-        } else {
+        } catch (e) {
+          console.error('Failed to load view from URL:', e);
           this.rebuildMineField();
         }
+      } else {
+        this.rebuildMineField();
       }
     });
 
@@ -3487,6 +3563,25 @@ class MinesweeperUi implements EncodeBoardIdListener {
             decodedTiming.accumulatedElapsedTime,
             decodedTiming.startTime,
           );
+        }
+        this.bodyElement.classList.toggle('in_progress', this.game.isStarted());
+        this.bodyElement.classList.toggle('complete', this.game.isComplete());
+        this.bodyElement.classList.toggle('explode', this.game.isExploded());
+        const isPausedState =
+          decodedTiming !== undefined &&
+          decodedTiming.startTime === undefined &&
+          this.game.isStarted() &&
+          !this.game.isComplete() &&
+          !this.game.isExploded();
+        this.bodyElement.classList.toggle('paused', isPausedState);
+        this.bodyElement.classList.remove('fate-failed');
+        this.updateMinesRemaining();
+        this.updateTimer();
+        this.updateBoardStats();
+        if (!this.game.isStarted()) {
+          this.applyStartHint();
+        } else {
+          this.clearStartHint();
         }
         this.updateResetFace();
         this.syncMobileHintOverlays();

@@ -161,6 +161,7 @@ export class WasmGameEngine implements GameEngine {
   private mineCount = 0;
   private initialClick = OpeningRestrictions.ZERO;
   private boardCriteria?: BoardCriteriaConfig;
+  private firstClick?: Position;
   private huntedDifficultyScore?: number;
   private huntStats?: {attempts: number; durationMs: number};
 
@@ -244,7 +245,7 @@ export class WasmGameEngine implements GameEngine {
   }
 
   getBoardStats(): BoardStats | undefined {
-    if (!this.wasmGame) {
+    if (!this.wasmGame || !this.started) {
       return undefined;
     }
     const bbbv = this.wasmGame.bbbv();
@@ -253,6 +254,10 @@ export class WasmGameEngine implements GameEngine {
       difficultyScore: this.huntedDifficultyScore,
       huntStats: this.huntStats,
     };
+  }
+
+  getFirstClick(): Position | undefined {
+    return this.firstClick;
   }
 
   getHint(): Position | undefined {
@@ -420,6 +425,7 @@ export class WasmGameEngine implements GameEngine {
       return;
     }
     if (!this.wasmGame) {
+      this.firstClick = {x: pos.x, y: pos.y};
       if (
         this.huntBoard &&
         hasActiveBoardCriteria(this.boardCriteria, this.width * this.height) &&
@@ -428,6 +434,8 @@ export class WasmGameEngine implements GameEngine {
         return this.huntAndOpen(pos, this.boardCriteria);
       }
       this.materializeGame(pos);
+    } else if (!this.started && !this.firstClick) {
+      this.firstClick = {x: pos.x, y: pos.y};
     }
     this.openPoints([pos], attributes);
   }
@@ -748,11 +756,16 @@ export class WasmGameEngine implements GameEngine {
 
     const toHide: Point[] = [];
     const toExpose: Point[] = [];
+    let hasOpenedSafe = false;
     for (let y = 0; y < state.height; y++) {
       for (let x = 0; x < state.width; x++) {
         const idx = y * state.width + x;
-        const target = state.cellData[idx].openState;
+        const cell = state.cellData[idx];
+        const target = cell.openState;
         if (target === OpenState.OPENED) {
+          if (!cell.isMine) {
+            hasOpenedSafe = true;
+          }
           if (this.flagged[idx]) {
             this.setCellFlagged({x, y}, false, attributes);
           }
@@ -781,7 +794,13 @@ export class WasmGameEngine implements GameEngine {
     }
 
     this.syncFromWasm(attributes);
-    if (needsReset && state.elapsedTime) {
+    if (!hasOpenedSafe) {
+      this.started = false;
+      this.firstClick = undefined;
+      this.stopClock();
+      this.accumulatedElapsedMs = 0;
+      this.emitBoardEvent(BoardEventType.TIME_ELAPSED, attributes);
+    } else if (needsReset && state.elapsedTime) {
       this.accumulatedElapsedMs = state.elapsedTime;
     }
     if (this.complete || this.exploded) {
@@ -888,6 +907,7 @@ export class WasmGameEngine implements GameEngine {
     this.complete = false;
     this.accumulatedElapsedMs = 0;
     this.clockStartedAt = undefined;
+    this.firstClick = undefined;
     this.huntedDifficultyScore = undefined;
     this.huntStats = undefined;
   }

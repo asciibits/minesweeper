@@ -1618,7 +1618,8 @@ body.hunting-ui .hunt_thought_bubble:not([hidden]) {
 }
 
 .minefield .cell.hint_safe,
-.minefield .cell.auto_play_target {
+.minefield .cell.auto_play_target,
+.minefield .cell.start_hint {
   background-color: rgba(46, 160, 67, 0.45);
 }
 

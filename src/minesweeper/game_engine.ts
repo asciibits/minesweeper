@@ -159,6 +159,7 @@ export interface GameEngine {
   resume(): void;
   setFateMode(fate: FateMode): void;
   getBoardStats(): BoardStats | undefined;
+  getFirstClick(): Position | undefined;
   getHint(): Position | undefined;
   getHintStatus(): HintStatus | undefined;
   getEasiestHint(): EasiestHintInfo | undefined;
