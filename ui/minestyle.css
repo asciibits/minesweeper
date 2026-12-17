@@ -1386,7 +1386,8 @@ body.hunting * {
   justify-self: start;
 }
 
-.difficulty_level_row select {
+.difficulty_level_row select,
+.auto_play_config select {
   font-family: inherit;
   font-size: 0.8rem;
   padding: 0.25rem 0.45rem;
@@ -1400,12 +1401,15 @@ body.hunting * {
 }
 
 .difficulty_level_row select:hover,
-.difficulty_level_row select:focus {
+.difficulty_level_row select:focus,
+.auto_play_config select:hover,
+.auto_play_config select:focus {
   color: var(--text-highlight);
   border-color: var(--text-highlight);
 }
 
-.difficulty_level_row select option {
+.difficulty_level_row select option,
+.auto_play_config select option {
   background-color: var(--background-color);
   color: var(--text-color);
 }

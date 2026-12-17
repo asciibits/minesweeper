@@ -2,14 +2,21 @@ import {
   BoardConfig,
   BoardHunter,
   Cell,
+  ChordStrategy,
   DifficultyLevel,
   Dimensions,
+  Hint,
+  HintOptions,
   HuntCriteria,
+  LevelGranularity,
   MineField,
   Point,
+  SolveOptions,
   Game as WasmGame,
 } from 'minesweeper_solver_wasm';
 import {
+  AutoPlayChordStrategy,
+  AutoPlayConfig,
   BoardCriteriaConfig,
   BoardEvent,
   BoardEventType,
@@ -43,6 +50,41 @@ const CLOCK_INTERVAL_MS = 200;
 
 export function maxBbbvForCells(cellCount: number): number {
   return Math.floor(cellCount * 0.75);
+}
+
+export function toWasmChordStrategy(
+  strategy: AutoPlayChordStrategy,
+): ChordStrategy {
+  switch (strategy) {
+    case 'LOCAL':
+      return ChordStrategy.Local;
+    case 'SKILLED':
+      return ChordStrategy.Skilled;
+    case 'AGGRESSIVE':
+      return ChordStrategy.Aggressive;
+    case 'NONE':
+    default:
+      return ChordStrategy.None;
+  }
+}
+
+export function buildHintOptions(
+  config?: Partial<AutoPlayConfig>,
+): HintOptions {
+  const options = new HintOptions();
+  const chordStrategy = toWasmChordStrategy(config?.chordStrategy ?? 'NONE');
+  options.with_chord_strategy(chordStrategy);
+  const includeMines =
+    config?.flagLevel === 'NO_FLAGS'
+      ? false
+      : (config?.includeRelatedMines ?? false);
+  options.with_mines(includeMines);
+  const solveOptions = new SolveOptions();
+  solveOptions.with_max_duration_ms(150);
+  solveOptions.with_level_granularity(LevelGranularity.Detailed);
+  options.with_solve_options(solveOptions);
+  solveOptions.free();
+  return options;
 }
 
 export function buildHuntCriteria(
@@ -261,14 +303,71 @@ export class WasmGameEngine implements GameEngine {
   }
 
   getHintStatus(): HintStatus | undefined {
-    return this.readEasiestHint(true);
-  }
-
-  getPlayerHint(): PlayerHintInfo | undefined {
     if (!this.wasmGame || this.exploded || this.complete) {
       return undefined;
     }
-    const hint = this.wasmGame.player_hint_with_timeout(150);
+    const opt = HintOptions.easiest();
+    const solveOptions = new SolveOptions();
+    solveOptions.with_max_duration_ms(150);
+    solveOptions.with_level_granularity(LevelGranularity.Detailed);
+    opt.with_solve_options(solveOptions);
+    solveOptions.free();
+    let hint: Hint | undefined;
+    try {
+      hint = this.wasmGame.hint_with_options(opt);
+    } finally {
+      opt.free();
+    }
+    if (!hint) {
+      return undefined;
+    }
+    try {
+      const isLogical = hint.is_logical();
+      let isEstimated: boolean | undefined = undefined;
+      if (!isLogical) {
+        const pt = hint.point();
+        try {
+          const prob = this.wasmGame.cell_probability(pt);
+          try {
+            isEstimated = !prob.is_exact();
+          } finally {
+            prob.free();
+          }
+        } finally {
+          pt.free();
+        }
+      }
+      return {
+        isLogical,
+        level: hint.level(),
+        probability: hint.probability(),
+        isEstimated,
+      };
+    } finally {
+      hint.free();
+    }
+  }
+
+  getPlayerHint(autoPlayConfig?: AutoPlayConfig): PlayerHintInfo | undefined {
+    if (!this.wasmGame || this.exploded || this.complete) {
+      return undefined;
+    }
+    const opt = autoPlayConfig
+      ? buildHintOptions(autoPlayConfig)
+      : HintOptions.easiest();
+    if (!autoPlayConfig) {
+      const solveOptions = new SolveOptions();
+      solveOptions.with_max_duration_ms(150);
+      solveOptions.with_level_granularity(LevelGranularity.Detailed);
+      opt.with_solve_options(solveOptions);
+      solveOptions.free();
+    }
+    let hint: Hint | undefined;
+    try {
+      hint = this.wasmGame.hint_with_options(opt);
+    } finally {
+      opt.free();
+    }
     if (!hint) {
       return undefined;
     }
@@ -296,38 +395,23 @@ export class WasmGameEngine implements GameEngine {
     }
   }
 
-  private readEasiestHint(
-    includeProbabilityEstimate: boolean,
-  ): HintStatus | undefined {
+  getDirectBasicMines(): Position[] {
     if (!this.wasmGame || this.exploded || this.complete) {
-      return undefined;
+      return [];
     }
-    const hint = this.wasmGame.easiest_hint_with_timeout(150);
-    if (!hint) {
-      return undefined;
-    }
-    const pt = hint.point();
-    try {
-      const isLogical = hint.is_logical();
-      let isEstimated: boolean | undefined = undefined;
-      if (!isLogical && includeProbabilityEstimate) {
-        const prob = this.wasmGame.cell_probability(pt);
+    const pts = this.wasmGame.direct_basic_mines();
+    return pts
+      .map(pt => {
         try {
-          isEstimated = !prob.is_exact();
+          return {x: pt.x, y: pt.y};
         } finally {
-          prob.free();
+          pt.free();
         }
-      }
-      return {
-        isLogical,
-        level: hint.level(),
-        probability: hint.probability(),
-        isEstimated,
-      };
-    } finally {
-      pt.free();
-      hint.free();
-    }
+      })
+      .filter(pos => {
+        const idx = this.indexOf(pos);
+        return !this.opened[idx] && !this.flagged[idx];
+      });
   }
 
   getInferences(): SolverInferences {
@@ -461,52 +545,54 @@ export class WasmGameEngine implements GameEngine {
 
   autoPlayUntil(
     targetLevel: number,
+    autoPlayConfig?: AutoPlayConfig,
     attributes?: Record<string, unknown>,
   ): number {
     if (!this.wasmGame || !this.started || this.exploded || this.complete) {
       return 0;
     }
+    const config: AutoPlayConfig = autoPlayConfig ?? {
+      chordStrategy: 'NONE',
+      includeRelatedMines: false,
+      flagLevel: 'FULL_FLAGS',
+    };
     let moves = 0;
     const newlyFlagged: Position[] = [];
     const maxMoves = this.width * this.height;
     while (moves < maxMoves && !this.wasmGame.is_won()) {
-      const hint = this.wasmGame.player_hint_with_timeout(150);
+      const hint = this.getPlayerHint(config);
       if (!hint) {
         break;
       }
-      const isLogical = hint.is_logical();
-      const level = hint.level();
+      const isLogical = hint.isLogical;
+      const level = hint.level;
       if (!isLogical || level === undefined || level >= targetLevel) {
-        hint.free();
         break;
       }
-      const isChord = hint.is_chord();
-      const pt = hint.point();
-      const x = pt.x;
-      const y = pt.y;
-      pt.free();
+      const isChord = hint.isChord;
+      const x = hint.position.x;
+      const y = hint.position.y;
       if (isChord) {
-        const minePts = hint.mines();
         const mineKeys = new Set<number>();
-        for (const mp of minePts) {
-          try {
-            const mPos = {x: mp.x, y: mp.y};
-            const mIdx = this.indexOf(mPos);
-            mineKeys.add(mIdx);
+        for (const mPos of hint.mines) {
+          const mIdx = this.indexOf(mPos);
+          mineKeys.add(mIdx);
+          if (config.flagLevel !== 'NO_FLAGS') {
             if (!this.opened[mIdx] && !this.flagged[mIdx]) {
               this.flagged[mIdx] = true;
               this.flagCount++;
               this.values[mIdx] = CellVisibleState.FLAG;
               newlyFlagged.push(mPos);
             }
-          } finally {
-            mp.free();
           }
         }
-        hint.free();
         const toOpen: Point[] = [];
         this.forEachNeighbor({x, y}, (np, ni) => {
-          if (!mineKeys.has(ni) && !this.wasmGame!.is_mine_at(np.x, np.y)) {
+          if (
+            !mineKeys.has(ni) &&
+            !this.wasmGame!.is_mine_at(np.x, np.y) &&
+            !this.opened[ni]
+          ) {
             toOpen.push(new Point(np.x, np.y));
           }
         });
@@ -516,9 +602,32 @@ export class WasmGameEngine implements GameEngine {
         this.wasmGame.expand_points(toOpen);
         moves++;
       } else {
-        hint.free();
+        if (config.flagLevel !== 'NO_FLAGS') {
+          for (const mPos of hint.mines) {
+            const mIdx = this.indexOf(mPos);
+            if (!this.opened[mIdx] && !this.flagged[mIdx]) {
+              this.flagged[mIdx] = true;
+              this.flagCount++;
+              this.values[mIdx] = CellVisibleState.FLAG;
+              newlyFlagged.push(mPos);
+            }
+          }
+        }
         this.wasmGame.expand_point(x, y);
         moves++;
+      }
+
+      if (config.flagLevel === 'FULL_FLAGS') {
+        const basicMines = this.getDirectBasicMines();
+        for (const mPos of basicMines) {
+          const mIdx = this.indexOf(mPos);
+          if (!this.opened[mIdx] && !this.flagged[mIdx]) {
+            this.flagged[mIdx] = true;
+            this.flagCount++;
+            this.values[mIdx] = CellVisibleState.FLAG;
+            newlyFlagged.push(mPos);
+          }
+        }
       }
     }
     if (newlyFlagged.length > 0) {

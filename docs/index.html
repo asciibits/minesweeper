@@ -807,6 +807,52 @@
               <span class="input_unit" aria-hidden="true">ms</span>
             </div>
           </div>
+          <div
+            class="touch_delay_row auto_play_dependent_row"
+            title="Controls whether automated moves prioritize chords: None (openings only), Local (deduction-level chords), Skilled (natural human ordering), or Aggressive (deep chords)"
+          >
+            <label for="auto_play_chord_strategy">Chord Strategy</label>
+            <select
+              id="auto_play_chord_strategy"
+              class="setting_select"
+              tabindex="-1"
+            >
+              <option value="NONE" selected>None</option>
+              <option value="LOCAL">Local</option>
+              <option value="SKILLED">Skilled</option>
+              <option value="AGGRESSIVE">Aggressive</option>
+            </select>
+          </div>
+          <div
+            class="no_guess_row auto_play_dependent_row"
+            title="Include deduced mines participating in safe openings"
+          >
+            <label for="auto_play_include_mines" class="switch_label"
+              >Include related Mines</label
+            >
+            <input
+              type="checkbox"
+              id="auto_play_include_mines"
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label for="auto_play_include_mines" class="switch"></label>
+          </div>
+          <div
+            class="touch_delay_row auto_play_dependent_row"
+            title="Mines to flag during auto play: Full Flags (deduced mines + all direct basic mines), Partial Flags (only move-specific mines), or No Flags (never flag)"
+          >
+            <label for="auto_play_flag_level">Flag Level</label>
+            <select
+              id="auto_play_flag_level"
+              class="setting_select"
+              tabindex="-1"
+            >
+              <option value="FULL_FLAGS" selected>Full Flags</option>
+              <option value="PARTIAL_FLAGS">Partial Flags</option>
+              <option value="NO_FLAGS">No Flags</option>
+            </select>
+          </div>
         </fieldset>
         <fieldset class="hints_config emoji_config">
           <legend>Emoji</legend>
@@ -1189,6 +1235,24 @@
               <strong>Move delay:</strong> Delay between animated steps (default
               <code>200 ms</code>). Setting <code>0 ms</code> resolves all moves
               in memory without animation and displays the resulting state.
+            </li>
+            <li>
+              <strong>Chord Strategy:</strong> Determines how automated moves
+              use chords: <em>None</em> (default, single-cell openings only),
+              <em>Local</em> (deduction-level chords), <em>Skilled</em> (human
+              priority: ready chords, then click-saving Basic/Pair
+              flag-and-chords), or <em>Aggressive</em> (cross-level chords).
+            </li>
+            <li>
+              <strong>Include related Mines:</strong> When opening a single
+              deduced cell, flags any mines participating in that deduction.
+            </li>
+            <li>
+              <strong>Flag Level:</strong> <em>Full Flags</em> (default; flags
+              move mines and all direct basic mines),
+              <em>Partial Flags</em> (flags only move-specific mines), or
+              <em>No Flags</em> (never flags; disabled when Chord Strategy is
+              not None).
             </li>
           </ul>
 

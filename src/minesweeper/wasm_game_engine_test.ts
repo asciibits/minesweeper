@@ -266,17 +266,84 @@ describe('WasmGameEngine', () => {
         {isMine: false, openState: OpenState.CLOSED},
       ],
     });
-    const chordHint = chordEngine.getPlayerHint();
+    // Single hint (HintOptions.easiest) recommends opening safe cell directly without chords.
+    const easiestHint = chordEngine.getPlayerHint();
+    expect(easiestHint?.isLogical).toBeTrue();
+    expect(easiestHint?.isChord).toBeFalse();
+    expect(easiestHint?.position).toEqual({x: 2, y: 0});
+    expect(easiestHint?.mines).toEqual([]);
+
+    // With chord strategy enabled (e.g. LOCAL), it recommends chording (1, 0) after flagging (0, 0).
+    const chordHint = chordEngine.getPlayerHint({
+      chordStrategy: 'LOCAL',
+      includeRelatedMines: true,
+      flagLevel: 'FULL_FLAGS',
+    });
     expect(chordHint?.isLogical).toBeTrue();
     expect(chordHint?.isChord).toBeTrue();
     expect(chordHint?.level).toBe(1);
     expect(chordHint?.position).toEqual({x: 1, y: 0});
     expect(chordHint?.mines).toEqual([{x: 0, y: 0}]);
 
-    expect(chordEngine.autoPlayUntil(2)).toBeGreaterThanOrEqual(1);
+    expect(chordEngine.getDirectBasicMines()).toEqual([{x: 0, y: 0}]);
+
+    expect(
+      chordEngine.autoPlayUntil(2, {
+        chordStrategy: 'LOCAL',
+        includeRelatedMines: true,
+        flagLevel: 'FULL_FLAGS',
+      }),
+    ).toBeGreaterThanOrEqual(1);
     expect(chordEngine.getCellState({x: 0, y: 0}).isFlagged).toBeTrue();
     expect(chordEngine.getCellState({x: 2, y: 0}).isOpened).toBeTrue();
     expect(chordEngine.getCellState({x: 2, y: 1}).isOpened).toBeTrue();
+  });
+
+  it('respects AutoPlayConfig flagLevel options (NO_FLAGS and FULL_FLAGS)', () => {
+    // 4x1 board: (0,0)=0 and (1,0)=1 opened, (2,0) is mine, (3,0) safe.
+    // Basic forces mine at (2,0), and EndgameMineCount (level 3) solves (3,0).
+    const noFlagsEngine = new WasmGameEngine();
+    noFlagsEngine.applyBoardState({
+      width: 4,
+      height: 1,
+      cellData: [
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.CLOSED},
+      ],
+    });
+
+    // With NO_FLAGS, moves are played but no mine is ever flagged.
+    const moves = noFlagsEngine.autoPlayUntil(4, {
+      chordStrategy: 'NONE',
+      includeRelatedMines: false,
+      flagLevel: 'NO_FLAGS',
+    });
+    expect(moves).toBe(1);
+    expect(noFlagsEngine.getCellState({x: 3, y: 0}).isOpened).toBeTrue();
+    expect(noFlagsEngine.getCellState({x: 2, y: 0}).isFlagged).toBeFalse();
+
+    // With FULL_FLAGS, the direct basic mine at (2,0) is flagged.
+    const fullFlagsEngine = new WasmGameEngine();
+    fullFlagsEngine.applyBoardState({
+      width: 4,
+      height: 1,
+      cellData: [
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.CLOSED},
+      ],
+    });
+    const fullMoves = fullFlagsEngine.autoPlayUntil(4, {
+      chordStrategy: 'NONE',
+      includeRelatedMines: false,
+      flagLevel: 'FULL_FLAGS',
+    });
+    expect(fullMoves).toBe(1);
+    expect(fullFlagsEngine.getCellState({x: 3, y: 0}).isOpened).toBeTrue();
+    expect(fullFlagsEngine.getCellState({x: 2, y: 0}).isFlagged).toBeTrue();
   });
 
   it('autoPlayUntil stops cleanly before a guess and auto-play clears wrong flags', () => {

@@ -1,6 +1,9 @@
 import initWasm from 'minesweeper_solver_wasm';
 import lottie, {AnimationItem, LottiePlayer} from 'lottie-web';
 import {
+  AutoPlayChordStrategy,
+  AutoPlayConfig,
+  AutoPlayFlagLevel,
   BoardCriteriaConfig,
   BoardEvent,
   BoardEventType,
@@ -186,6 +189,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly enableEmojiAnimationsElement: HTMLInputElement;
   private readonly enableAutoPlayElement: HTMLInputElement;
   private readonly autoPlayDelayMsElement: HTMLInputElement;
+  private readonly autoPlayChordStrategySelect: HTMLSelectElement;
+  private readonly autoPlayIncludeMinesElement: HTMLInputElement;
+  private readonly autoPlayFlagLevelSelect: HTMLSelectElement;
   private readonly autoPlayNextButton: HTMLButtonElement;
   private readonly autoPlaySpeedGroup: HTMLElement;
   private readonly autoPlaySlowerButton: HTMLButtonElement;
@@ -237,8 +243,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private autoPlayPendingStep?: {
     pos: Position;
     mines: Position[];
+    basicMines?: Position[];
     isChord: boolean;
-    phase: 'MINES' | 'SAFE';
+    phase: 'MINES' | 'ACTION' | 'BASIC_MINES';
     targetLevel: number;
     startedAt: number;
   };
@@ -401,6 +408,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.enableEmojiAnimationsElement = elements.enableEmojiAnimationsElement;
     this.enableAutoPlayElement = elements.enableAutoPlayElement;
     this.autoPlayDelayMsElement = elements.autoPlayDelayMsElement;
+    this.autoPlayChordStrategySelect = elements.autoPlayChordStrategySelect;
+    this.autoPlayIncludeMinesElement = elements.autoPlayIncludeMinesElement;
+    this.autoPlayFlagLevelSelect = elements.autoPlayFlagLevelSelect;
     this.autoPlayNextButton = elements.autoPlayNextButton;
     this.autoPlaySpeedGroup = elements.autoPlaySpeedGroup;
     this.autoPlaySlowerButton = elements.autoPlaySlowerButton;
@@ -567,6 +577,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
     });
     this.autoPlayDelayMsElement.addEventListener('change', () => {
       this.setAutoPlayDelayMs(this.autoPlayDelayMsElement.valueAsNumber);
+      this.saveState();
+    });
+    this.autoPlayChordStrategySelect.addEventListener('change', () => {
+      this.syncAutoPlaySettingsUI();
+      this.saveState();
+    });
+    this.autoPlayIncludeMinesElement.addEventListener('change', () => {
+      this.saveState();
+    });
+    this.autoPlayFlagLevelSelect.addEventListener('change', () => {
+      this.syncAutoPlaySettingsUI();
       this.saveState();
     });
     this.autoPlayNextButton.addEventListener('click', () =>
@@ -1861,6 +1882,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
       emojiAnimations: this.enableEmojiAnimationsElement.checked,
       autoPlayEnabled: this.enableAutoPlayElement.checked,
       autoPlayDelayMs: this.getAutoPlayDelayMs(),
+      autoPlayChordStrategy: this.autoPlayChordStrategySelect
+        .value as AutoPlayChordStrategy,
+      autoPlayIncludeMines: this.autoPlayIncludeMinesElement.checked,
+      autoPlayFlagLevel: this.autoPlayFlagLevelSelect
+        .value as AutoPlayFlagLevel,
       boardCriteria: {
         noGuess: this.noGuessElement.checked,
         wrMinBbbv: this.wrBbbvElement.checked,
@@ -1919,6 +1945,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.setAutoPlayDelayMs(
       configState?.autoPlayDelayMs ?? DEFAULT_AUTO_PLAY_DELAY_MS,
     );
+    this.autoPlayChordStrategySelect.value =
+      configState?.autoPlayChordStrategy ?? 'NONE';
+    this.autoPlayIncludeMinesElement.checked =
+      configState?.autoPlayIncludeMines ?? false;
+    this.autoPlayFlagLevelSelect.value =
+      configState?.autoPlayFlagLevel ?? 'FULL_FLAGS';
+    this.syncAutoPlaySettingsUI();
     this.multiWorkerHuntElement.checked = configState?.multiWorkerHunt ?? true;
     this.huntWorker.setWorkerCount(
       this.multiWorkerHuntElement.checked ? undefined : 1,
@@ -2780,6 +2813,51 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.syncOverScroll();
   }
 
+  private getAutoPlayConfig(): AutoPlayConfig {
+    const chordStrategy =
+      (this.autoPlayChordStrategySelect?.value as AutoPlayChordStrategy) ??
+      'NONE';
+    let flagLevel =
+      (this.autoPlayFlagLevelSelect?.value as AutoPlayFlagLevel) ??
+      'FULL_FLAGS';
+    if (chordStrategy !== 'NONE' && flagLevel === 'NO_FLAGS') {
+      flagLevel = 'PARTIAL_FLAGS';
+    }
+    const includeRelatedMines =
+      flagLevel === 'NO_FLAGS'
+        ? false
+        : (this.autoPlayIncludeMinesElement?.checked ?? false);
+    return {
+      chordStrategy,
+      includeRelatedMines,
+      flagLevel,
+    };
+  }
+
+  private syncAutoPlaySettingsUI() {
+    const chordStrategy = this.autoPlayChordStrategySelect
+      .value as AutoPlayChordStrategy;
+    const noFlagsOption = this.autoPlayFlagLevelSelect.querySelector(
+      'option[value="NO_FLAGS"]',
+    ) as HTMLOptionElement | null;
+    if (chordStrategy !== 'NONE') {
+      if (noFlagsOption) {
+        noFlagsOption.disabled = true;
+      }
+      if (this.autoPlayFlagLevelSelect.value === 'NO_FLAGS') {
+        this.autoPlayFlagLevelSelect.value = 'PARTIAL_FLAGS';
+      }
+    } else if (noFlagsOption) {
+      noFlagsOption.disabled = false;
+    }
+
+    const isNoFlags = this.autoPlayFlagLevelSelect.value === 'NO_FLAGS';
+    this.autoPlayIncludeMinesElement.disabled = isNoFlags;
+    this.autoPlayIncludeMinesElement
+      .closest('.no_guess_row')
+      ?.classList.toggle('disabled', isNoFlags);
+  }
+
   private getAutoPlayDelayMs(): number {
     const raw = this.autoPlayDelayMsElement.valueAsNumber;
     if (isNaN(raw)) return DEFAULT_AUTO_PLAY_DELAY_MS;
@@ -2984,20 +3062,29 @@ class MinesweeperUi implements EncodeBoardIdListener {
     ) {
       return;
     }
-    const hint = this.game.getPlayerHint();
+    const config = this.getAutoPlayConfig();
+    const hint = this.game.getPlayerHint(config);
     if (!hint) {
       return;
     }
-    if (hint.isChord) {
+    if (config.flagLevel !== 'NO_FLAGS') {
       const unflaggedMines = hint.mines.filter(
         m => !this.game.getCellState(m).isFlagged,
       );
       for (const m of unflaggedMines) {
         this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
       }
+    }
+    if (hint.isChord) {
       this.game.chordAutoPlayCell(hint.position);
     } else {
       this.game.openAutoPlayCell(hint.position);
+    }
+    if (config.flagLevel === 'FULL_FLAGS') {
+      const basicMines = this.game.getDirectBasicMines();
+      for (const m of basicMines) {
+        this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
+      }
     }
     const elem = this.getCellElement(hint.position);
     if (elem) {
@@ -3021,15 +3108,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     const targetLevel =
       Number(this.autoPlayLevelSelect.value) || DEFAULT_AUTO_PLAY_LEVEL;
+    const config = this.getAutoPlayConfig();
     const delay = this.getEffectiveAutoPlayUntilDelayMs();
     if (delay === 0) {
-      this.game.autoPlayUntil(targetLevel);
+      this.game.autoPlayUntil(targetLevel, config);
       if (this.autoPlaySpeedIndex > NORMAL_AUTO_PLAY_SPEED_INDEX) {
         this.autoPlaySpeedIndex = NORMAL_AUTO_PLAY_SPEED_INDEX;
       }
       return;
     }
-    const firstHint = this.game.getPlayerHint();
+    const firstHint = this.game.getPlayerHint(config);
     if (
       !firstHint ||
       !firstHint.isLogical ||
@@ -3043,9 +3131,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.bodyElement.classList.add('auto-playing');
     this.syncResetEmojiAnimation();
     this.syncAutoPlayControls();
-    const firstMines = firstHint.isChord
-      ? firstHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
-      : [];
+    const firstMines =
+      config.flagLevel !== 'NO_FLAGS'
+        ? firstHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
+        : [];
     this.scheduleAutoPlayUntilStep(
       firstHint.position,
       firstMines,
@@ -3059,12 +3148,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
     mines: Position[],
     isChord: boolean,
     targetLevel: number,
+    phase: 'MINES' | 'ACTION' | 'BASIC_MINES' = mines.length > 0
+      ? 'MINES'
+      : 'ACTION',
+    basicMines?: Position[],
   ) {
     const delayMs = this.getEffectiveAutoPlayUntilDelayMs();
-    const phase = mines.length > 0 ? 'MINES' : 'SAFE';
     this.autoPlayPendingStep = {
       pos,
       mines,
+      basicMines,
       isChord,
       phase,
       targetLevel,
@@ -3081,11 +3174,18 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (mineElem) {
         this.scrollCellIntoViewIfNeeded(mineElem, delayMs);
       }
-    } else {
+    } else if (phase === 'ACTION') {
       this.setAutoPlayHighlights(pos);
       const elem = this.getCellElement(pos);
       if (elem) {
         this.scrollCellIntoViewIfNeeded(elem, delayMs);
+      }
+    } else if (phase === 'BASIC_MINES' && basicMines && basicMines.length > 0) {
+      const nextMine = basicMines[0];
+      this.setAutoPlayHighlights(undefined, [nextMine]);
+      const mineElem = this.getCellElement(nextMine);
+      if (mineElem) {
+        this.scrollCellIntoViewIfNeeded(mineElem, delayMs);
       }
     }
     this.autoPlayTimer = setTimeout(
@@ -3105,47 +3205,112 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.setAutoPlayHighlights(undefined);
     if (pending.phase === 'MINES') {
       this.game.setCellFlagged(pending.mines[0], true, {AUTO_PLAYING: true});
-      this.scheduleAutoPlayUntilStep(
-        pending.pos,
-        pending.mines.slice(1),
-        pending.isChord,
-        pending.targetLevel,
-      );
+      const remaining = pending.mines.slice(1);
+      if (remaining.length > 0) {
+        this.scheduleAutoPlayUntilStep(
+          pending.pos,
+          remaining,
+          pending.isChord,
+          pending.targetLevel,
+          'MINES',
+        );
+      } else {
+        this.scheduleAutoPlayUntilStep(
+          pending.pos,
+          [],
+          pending.isChord,
+          pending.targetLevel,
+          'ACTION',
+        );
+      }
       return;
     }
-    this.autoPlayMoves++;
-    if (pending.isChord) {
-      this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
-    } else {
-      this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
-    }
-    if (
-      this.autoPlayMode !== 'UNTIL' ||
-      !this.game.isStarted() ||
-      this.game.isComplete() ||
-      this.game.isExploded()
-    ) {
-      this.stopAutoPlay(true);
+    if (pending.phase === 'ACTION') {
+      this.autoPlayMoves++;
+      if (pending.isChord) {
+        this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+      } else {
+        this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+      }
+      if (
+        this.autoPlayMode !== 'UNTIL' ||
+        !this.game.isStarted() ||
+        this.game.isComplete() ||
+        this.game.isExploded()
+      ) {
+        this.stopAutoPlay(true);
+        return;
+      }
+      const config = this.getAutoPlayConfig();
+      if (config.flagLevel === 'FULL_FLAGS') {
+        const basicMines = this.game.getDirectBasicMines();
+        if (basicMines.length > 0) {
+          this.scheduleAutoPlayUntilStep(
+            pending.pos,
+            [],
+            pending.isChord,
+            pending.targetLevel,
+            'BASIC_MINES',
+            basicMines,
+          );
+          return;
+        }
+      }
+      this.advanceToNextAutoPlayStep(pending.targetLevel);
       return;
     }
-    const nextHint = this.game.getPlayerHint();
+    if (pending.phase === 'BASIC_MINES') {
+      const basicMines = pending.basicMines ?? [];
+      if (basicMines.length > 0) {
+        this.game.setCellFlagged(basicMines[0], true, {AUTO_PLAYING: true});
+        const remaining = basicMines.slice(1);
+        if (remaining.length > 0) {
+          this.scheduleAutoPlayUntilStep(
+            pending.pos,
+            [],
+            pending.isChord,
+            pending.targetLevel,
+            'BASIC_MINES',
+            remaining,
+          );
+          return;
+        }
+      }
+      if (
+        this.autoPlayMode !== 'UNTIL' ||
+        !this.game.isStarted() ||
+        this.game.isComplete() ||
+        this.game.isExploded()
+      ) {
+        this.stopAutoPlay(true);
+        return;
+      }
+      this.advanceToNextAutoPlayStep(pending.targetLevel);
+      return;
+    }
+  }
+
+  private advanceToNextAutoPlayStep(targetLevel: number) {
+    const config = this.getAutoPlayConfig();
+    const nextHint = this.game.getPlayerHint(config);
     if (
       !nextHint ||
       !nextHint.isLogical ||
       nextHint.level === undefined ||
-      nextHint.level >= pending.targetLevel
+      nextHint.level >= targetLevel
     ) {
       this.stopAutoPlay();
       return;
     }
-    const nextMines = nextHint.isChord
-      ? nextHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
-      : [];
+    const nextMines =
+      config.flagLevel !== 'NO_FLAGS'
+        ? nextHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
+        : [];
     this.scheduleAutoPlayUntilStep(
       nextHint.position,
       nextMines,
       nextHint.isChord,
-      pending.targetLevel,
+      targetLevel,
     );
   }
 
@@ -3154,17 +3319,43 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.autoPlayPendingStep = undefined;
     this.cancelAutoPlayScroll();
     this.setAutoPlayHighlights(undefined);
+    const config = this.getAutoPlayConfig();
     if (pending) {
       if (pending.phase === 'MINES') {
-        for (const m of pending.mines) {
-          this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
+        if (config.flagLevel !== 'NO_FLAGS') {
+          for (const m of pending.mines) {
+            this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
+          }
         }
-      }
-      this.autoPlayMoves++;
-      if (pending.isChord) {
-        this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
-      } else {
-        this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+        this.autoPlayMoves++;
+        if (pending.isChord) {
+          this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+        } else {
+          this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+        }
+        if (config.flagLevel === 'FULL_FLAGS') {
+          for (const bm of this.game.getDirectBasicMines()) {
+            this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
+          }
+        }
+      } else if (pending.phase === 'ACTION') {
+        this.autoPlayMoves++;
+        if (pending.isChord) {
+          this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+        } else {
+          this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+        }
+        if (config.flagLevel === 'FULL_FLAGS') {
+          for (const bm of this.game.getDirectBasicMines()) {
+            this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
+          }
+        }
+      } else if (pending.phase === 'BASIC_MINES') {
+        if (pending.basicMines) {
+          for (const bm of pending.basicMines) {
+            this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
+          }
+        }
       }
       if (
         this.autoPlayMode === 'UNTIL' &&
@@ -3172,9 +3363,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
         !this.game.isComplete() &&
         !this.game.isExploded()
       ) {
-        this.autoPlayMoves += this.game.autoPlayUntil(pending.targetLevel, {
-          AUTO_PLAYING: true,
-        });
+        this.autoPlayMoves += this.game.autoPlayUntil(
+          pending.targetLevel,
+          config,
+          {AUTO_PLAYING: true},
+        );
       }
     }
     if (this.autoPlayMode === 'UNTIL') {
@@ -3722,6 +3915,9 @@ interface ConfigState {
   emojiAnimations?: boolean;
   autoPlayEnabled?: boolean;
   autoPlayDelayMs?: number;
+  autoPlayChordStrategy?: AutoPlayChordStrategy;
+  autoPlayIncludeMines?: boolean;
+  autoPlayFlagLevel?: AutoPlayFlagLevel;
   hints?: HintsConfig;
   boardCriteria?: BoardCriteriaConfig;
 }
@@ -4073,6 +4269,15 @@ function getDocumentElements(win: Window) {
   const autoPlayDelayMsElement = window.document.getElementById(
     'auto_play_delay_ms',
   ) as HTMLInputElement;
+  const autoPlayChordStrategySelect = window.document.getElementById(
+    'auto_play_chord_strategy',
+  ) as HTMLSelectElement;
+  const autoPlayIncludeMinesElement = window.document.getElementById(
+    'auto_play_include_mines',
+  ) as HTMLInputElement;
+  const autoPlayFlagLevelSelect = window.document.getElementById(
+    'auto_play_flag_level',
+  ) as HTMLSelectElement;
   const autoPlayBar = window.document.getElementById(
     'auto_play_bar',
   ) as HTMLElement;
@@ -4247,6 +4452,9 @@ function getDocumentElements(win: Window) {
     [enableProbabilitiesElement],
     [enableAutoPlayElement],
     [autoPlayDelayMsElement],
+    [autoPlayChordStrategySelect],
+    [autoPlayIncludeMinesElement],
+    [autoPlayFlagLevelSelect],
     [enableHintFaceElement],
     [enableEmojiAnimationsElement],
     [menuHelpButton],
@@ -4320,6 +4528,9 @@ function getDocumentElements(win: Window) {
     enableEmojiAnimationsElement,
     enableAutoPlayElement,
     autoPlayDelayMsElement,
+    autoPlayChordStrategySelect,
+    autoPlayIncludeMinesElement,
+    autoPlayFlagLevelSelect,
     autoPlayBar,
     autoPlayNextButton,
     autoPlaySpeedGroup,

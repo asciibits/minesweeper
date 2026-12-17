@@ -94,9 +94,18 @@ export interface HintStatus {
   isEstimated?: boolean;
 }
 
+export type AutoPlayChordStrategy = 'NONE' | 'LOCAL' | 'SKILLED' | 'AGGRESSIVE';
+export type AutoPlayFlagLevel = 'FULL_FLAGS' | 'PARTIAL_FLAGS' | 'NO_FLAGS';
+
+export interface AutoPlayConfig {
+  chordStrategy: AutoPlayChordStrategy;
+  includeRelatedMines: boolean;
+  flagLevel: AutoPlayFlagLevel;
+}
+
 /**
- * Skilled-player hint: either a single unknown cell to open (`isChord: false`)
- * or an opened cell to chord (`isChord: true`) after flagging `mines`.
+ * Recommended move hint: either a single cell to open (`isChord: false`) or an
+ * opened cell to chord (`isChord: true`) after flagging `mines`.
  */
 export interface PlayerHintInfo extends HintStatus {
   position: Position;
@@ -165,7 +174,8 @@ export interface GameEngine {
   getBoardStats(): BoardStats | undefined;
   getFirstClick(): Position | undefined;
   getHintStatus(): HintStatus | undefined;
-  getPlayerHint(): PlayerHintInfo | undefined;
+  getPlayerHint(autoPlayConfig?: AutoPlayConfig): PlayerHintInfo | undefined;
+  getDirectBasicMines(): Position[];
   getInferences(): SolverInferences;
   getProbabilities(): (CellProbabilityInfo | undefined)[];
   isStarted(): boolean;
@@ -181,6 +191,7 @@ export interface GameEngine {
   chordAutoPlayCell(pos: Position, attributes?: Record<string, unknown>): void;
   autoPlayUntil(
     targetLevel: number,
+    autoPlayConfig?: AutoPlayConfig,
     attributes?: Record<string, unknown>,
   ): number;
   chordCell(pos: Position, attributes?: Record<string, unknown>): void;

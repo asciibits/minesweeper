@@ -1131,6 +1131,32 @@ export class CellValue {
 if (Symbol.dispose) CellValue.prototype[Symbol.dispose] = CellValue.prototype.free;
 
 /**
+ * Controls how `hint_with_options` uses chord recommendations.
+ * @enum {0 | 1 | 2 | 3}
+ */
+export const ChordStrategy = Object.freeze({
+    /**
+     * Never recommend chords; always return a single unknown cell to open.
+     */
+    None: 0, "0": "None",
+    /**
+     * Strictly within the current easiest deduction tier, recommend a chord when
+     * `clicks <= cells_opened` and `cells_opened > 1`.
+     */
+    Local: 1, "1": "Local",
+    /**
+     * Skilled-player ordering: ready chords -> Direct Basic flag+chord -> Direct Pair flag+chord
+     * -> Direct Basic open -> Direct Pair open -> deeper tiers -> probabilistic fallback.
+     */
+    Skilled: 2, "2": "Skilled",
+    /**
+     * Search for qualifying chords across all logical tiers before falling back to single-cell
+     * opens.
+     */
+    Aggressive: 3, "3": "Aggressive",
+});
+
+/**
  * Human-oriented difficulty tier for a Minesweeper deduction.
  * @enum {1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}
  */
@@ -1318,65 +1344,6 @@ export class Dimensions {
 if (Symbol.dispose) Dimensions.prototype[Symbol.dispose] = Dimensions.prototype.free;
 
 /**
- * Safest-to-find logical deduction returned by `MineField.easiest_hint()` and
- * `Game.easiest_hint()`.
- */
-export class EasiestHint {
-    static __wrap(ptr) {
-        const obj = Object.create(EasiestHint.prototype);
-        obj.__wbg_ptr = ptr;
-        EasiestHintFinalization.register(obj, obj.__wbg_ptr, obj);
-        return obj;
-    }
-    __destroy_into_raw() {
-        const ptr = this.__wbg_ptr;
-        this.__wbg_ptr = 0;
-        EasiestHintFinalization.unregister(this);
-        return ptr;
-    }
-    free() {
-        const ptr = this.__destroy_into_raw();
-        wasm.__wbg_easiesthint_free(ptr, 0);
-    }
-    /**
-     * Returns `true` if this hint is backed by a logical deduction, or `false` if it is a
-     * probabilistic fallback guess.
-     * @returns {boolean}
-     */
-    is_logical() {
-        const ret = wasm.easiesthint_is_logical(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
-     * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell, or `undefined` when
-     * `Game.easiest_hint()` fell back to a probability-based guess.
-     * @returns {DifficultyLevel | undefined}
-     */
-    level() {
-        const ret = wasm.easiesthint_level(this.__wbg_ptr);
-        return ret === 0 ? undefined : ret;
-    }
-    /**
-     * Coordinate of the deduced safe cell to open.
-     * @returns {Point}
-     */
-    point() {
-        const ret = wasm.easiesthint_point(this.__wbg_ptr);
-        return Point.__wrap(ret);
-    }
-    /**
-     * Mine probability of the cell when `Game.easiest_hint()` fell back to a probabilistic guess,
-     * or `undefined` for logical deductions.
-     * @returns {number | undefined}
-     */
-    probability() {
-        const ret = wasm.easiesthint_probability(this.__wbg_ptr);
-        return ret[0] === 0 ? undefined : ret[1];
-    }
-}
-if (Symbol.dispose) EasiestHint.prototype[Symbol.dispose] = EasiestHint.prototype.free;
-
-/**
  * An un-inferred unknown cell on the active frontier paired with its [`CellProbability`].
  */
 export class FrontierCell {
@@ -1443,45 +1410,6 @@ export class Game {
     bbbv() {
         const ret = wasm.game_bbbv(this.__wbg_ptr);
         return ret >>> 0;
-    }
-    /**
-     * Calculates probabilities if needed and returns the safest unknown cell coordinate.
-     * @returns {Point | undefined}
-     */
-    best_guess() {
-        const ret = wasm.game_best_guess(this.__wbg_ptr);
-        return ret === 0 ? undefined : Point.__wrap(ret);
-    }
-    /**
-     * Returns the safest unknown cell using only already-available
-     * probabilities/inferences.
-     * @returns {Point | undefined}
-     */
-    best_guess_fast() {
-        const ret = wasm.game_best_guess_fast(this.__wbg_ptr);
-        return ret === 0 ? undefined : Point.__wrap(ret);
-    }
-    /**
-     * Like `best_guess`, governed by `options`.
-     * @param {SolveOptions} options
-     * @returns {Point | undefined}
-     */
-    best_guess_with_options(options) {
-        _assertClass(options, SolveOptions);
-        const ret = wasm.game_best_guess_with_options(this.__wbg_ptr, options.__wbg_ptr);
-        return ret === 0 ? undefined : Point.__wrap(ret);
-    }
-    /**
-     * Like `best_guess`, bounding probability calculation to `timeout_ms` milliseconds.
-     * @param {number} timeout_ms
-     * @returns {Point | undefined}
-     */
-    best_guess_with_timeout(timeout_ms) {
-        const ret = wasm.game_best_guess_with_timeout(this.__wbg_ptr, timeout_ms);
-        if (ret[2]) {
-            throw takeFromExternrefTable0(ret[1]);
-        }
-        return ret[0] === 0 ? undefined : Point.__wrap(ret[0]);
     }
     /**
      * Returns the ground-truth [`CellValue`](crate::CellValue) (`Mine`, `Wall`, or
@@ -1594,37 +1522,15 @@ export class Game {
         return Dimensions.__wrap(ret);
     }
     /**
-     * Returns the easiest logical safe deduction (`level` set), or calculates probabilities and
-     * falls back to the safest non-mine guess (`level` is `undefined`).
-     * Prefer `hint()` when performance is important.
-     * @returns {EasiestHint | undefined}
+     * Returns all currently unflagged mines directly forced by `Basic` logic on visible
+     * clues.
+     * @returns {Point[]}
      */
-    easiest_hint() {
-        const ret = wasm.game_easiest_hint(this.__wbg_ptr);
-        return ret === 0 ? undefined : EasiestHint.__wrap(ret);
-    }
-    /**
-     * Like `easiest_hint`, governed by `options`.
-     * @param {SolveOptions} options
-     * @returns {EasiestHint | undefined}
-     */
-    easiest_hint_with_options(options) {
-        _assertClass(options, SolveOptions);
-        const ret = wasm.game_easiest_hint_with_options(this.__wbg_ptr, options.__wbg_ptr);
-        return ret === 0 ? undefined : EasiestHint.__wrap(ret);
-    }
-    /**
-     * Like `easiest_hint`, bounding both logical search and probabilistic fallback to
-     * `timeout_ms` milliseconds.
-     * @param {number} timeout_ms
-     * @returns {EasiestHint | undefined}
-     */
-    easiest_hint_with_timeout(timeout_ms) {
-        const ret = wasm.game_easiest_hint_with_timeout(this.__wbg_ptr, timeout_ms);
-        if (ret[2]) {
-            throw takeFromExternrefTable0(ret[1]);
-        }
-        return ret[0] === 0 ? undefined : EasiestHint.__wrap(ret[0]);
+    direct_basic_mines() {
+        const ret = wasm.game_direct_basic_mines(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
     }
     /**
      * Ensures `point` contains a mine on the backing `Board`, resampling a consistent replacement
@@ -1948,13 +1854,36 @@ export class Game {
         }
     }
     /**
-     * Returns the safest unknown, non-mine cell using already-available probabilities/inferences.
-     * Prefer this over `hint_easiest()` / `easiest_hint()` when performance is important.
-     * @returns {Point | undefined}
+     * Returns the next recommended `Hint` (defaults to including deduced mines, no
+     * chording, and probabilistic fallback when no logical deduction exists).
+     * @returns {Hint | undefined}
      */
     hint() {
         const ret = wasm.game_hint(this.__wbg_ptr);
-        return ret === 0 ? undefined : Point.__wrap(ret);
+        return ret === 0 ? undefined : Hint.__wrap(ret);
+    }
+    /**
+     * Like `hint`, governed by `options`.
+     * @param {HintOptions} options
+     * @returns {Hint | undefined}
+     */
+    hint_with_options(options) {
+        _assertClass(options, HintOptions);
+        const ret = wasm.game_hint_with_options(this.__wbg_ptr, options.__wbg_ptr);
+        return ret === 0 ? undefined : Hint.__wrap(ret);
+    }
+    /**
+     * Like `hint`, bounding search and probabilistic fallback to `timeout_ms`
+     * milliseconds.
+     * @param {number} timeout_ms
+     * @returns {Hint | undefined}
+     */
+    hint_with_timeout(timeout_ms) {
+        const ret = wasm.game_hint_with_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : Hint.__wrap(ret[0]);
     }
     /**
      * Returns cumulative per-[`DifficultyLevel`](crate::DifficultyLevel) inference
@@ -2109,39 +2038,6 @@ export class Game {
     opened_count() {
         const ret = wasm.game_opened_count(this.__wbg_ptr);
         return ret >>> 0;
-    }
-    /**
-     * Returns the next natural human move for a skilled player, prioritizing ready chords,
-     * click-saving Basic/Pair flag-and-chord sequences, single Basic/Pair openings, and finally
-     * falling back to `easiest_hint`.
-     * @returns {PlayerHint | undefined}
-     */
-    player_hint() {
-        const ret = wasm.game_player_hint(this.__wbg_ptr);
-        return ret === 0 ? undefined : PlayerHint.__wrap(ret);
-    }
-    /**
-     * Like `player_hint`, governed by `options`.
-     * @param {SolveOptions} options
-     * @returns {PlayerHint | undefined}
-     */
-    player_hint_with_options(options) {
-        _assertClass(options, SolveOptions);
-        const ret = wasm.game_player_hint_with_options(this.__wbg_ptr, options.__wbg_ptr);
-        return ret === 0 ? undefined : PlayerHint.__wrap(ret);
-    }
-    /**
-     * Like `player_hint`, bounding both logical search and probabilistic fallback to
-     * `timeout_ms` milliseconds.
-     * @param {number} timeout_ms
-     * @returns {PlayerHint | undefined}
-     */
-    player_hint_with_timeout(timeout_ms) {
-        const ret = wasm.game_player_hint_with_timeout(this.__wbg_ptr, timeout_ms);
-        if (ret[2]) {
-            throw takeFromExternrefTable0(ret[1]);
-        }
-        return ret[0] === 0 ? undefined : PlayerHint.__wrap(ret[0]);
     }
     /**
      * Generates a random [`Game`] guaranteeing `start` is mine-free.
@@ -2343,6 +2239,201 @@ export class Game {
     }
 }
 if (Symbol.dispose) Game.prototype[Symbol.dispose] = Game.prototype.free;
+
+/**
+ * Recommended move returned by `MineField.hint()` and `Game.hint()`.
+ */
+export class Hint {
+    static __wrap(ptr) {
+        const obj = Object.create(Hint.prototype);
+        obj.__wbg_ptr = ptr;
+        HintFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        HintFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_hint_free(ptr, 0);
+    }
+    /**
+     * Returns `true` if this hint recommends flagging `mines()` (if any) and chording `point()`,
+     * or `false` if it recommends flagging `mines()` (if any) and opening `point()`.
+     * @returns {boolean}
+     */
+    is_chord() {
+        const ret = wasm.hint_is_chord(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Returns `true` if this move is backed by a logical deduction, or `false` if it is a
+     * probabilistic fallback guess.
+     * @returns {boolean}
+     */
+    is_logical() {
+        const ret = wasm.hint_is_logical(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Lowest `DifficultyLevel` required for this move, or `undefined` for probabilistic guesses.
+     * @returns {DifficultyLevel | undefined}
+     */
+    level() {
+        const ret = wasm.hint_level(this.__wbg_ptr);
+        return ret === 0 ? undefined : ret;
+    }
+    /**
+     * Mines to mark before executing the action (`Open` or `Chord`).
+     * @returns {Point[]}
+     */
+    mines() {
+        const ret = wasm.hint_mines(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Coordinate of the unknown cell to open (`!is_chord()`), or the already-opened cell to
+     * chord (`is_chord()`).
+     * @returns {Point}
+     */
+    point() {
+        const ret = wasm.hint_point(this.__wbg_ptr);
+        return Point.__wrap(ret);
+    }
+    /**
+     * Mine probability of `point()` for probabilistic guesses, or `undefined` for logical moves.
+     * @returns {number | undefined}
+     */
+    probability() {
+        const ret = wasm.hint_probability(this.__wbg_ptr);
+        return ret[0] === 0 ? undefined : ret[1];
+    }
+}
+if (Symbol.dispose) Hint.prototype[Symbol.dispose] = Hint.prototype.free;
+
+/**
+ * Configuration for `MineField.hint_with_options()` and `Game.hint_with_options()`.
+ */
+export class HintOptions {
+    static __wrap(ptr) {
+        const obj = Object.create(HintOptions.prototype);
+        obj.__wbg_ptr = ptr;
+        HintOptionsFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        HintOptionsFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_hintoptions_free(ptr, 0);
+    }
+    /**
+     * Aggressive cross-level chord optimization (`include_mines = true`,
+     * `ChordStrategy.Aggressive`).
+     * @returns {HintOptions}
+     */
+    static aggressive() {
+        const ret = wasm.hintoptions_aggressive();
+        return HintOptions.__wrap(ret);
+    }
+    /**
+     * Returns the configured `ChordStrategy`.
+     * @returns {ChordStrategy}
+     */
+    get chord_strategy() {
+        const ret = wasm.hintoptions_chord_strategy(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Easiest single-cell opening without mines or chords.
+     * @returns {HintOptions}
+     */
+    static easiest() {
+        const ret = wasm.hintoptions_easiest();
+        return HintOptions.__wrap(ret);
+    }
+    /**
+     * Fully flagged easiest opening (`include_mines = true`, `ChordStrategy.None`).
+     * @returns {HintOptions}
+     */
+    static fully_flagged() {
+        const ret = wasm.hintoptions_fully_flagged();
+        return HintOptions.__wrap(ret);
+    }
+    /**
+     * Returns whether deduced mines participating in `Open` deductions are included.
+     * @returns {boolean}
+     */
+    get include_mines() {
+        const ret = wasm.hintoptions_include_mines(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Level-strict chord mode (`include_mines = true`, `ChordStrategy.Local`).
+     * @returns {HintOptions}
+     */
+    static local_chords() {
+        const ret = wasm.hintoptions_local_chords();
+        return HintOptions.__wrap(ret);
+    }
+    /**
+     * Creates default hint options (`include_mines = true`, `ChordStrategy.None`).
+     */
+    constructor() {
+        const ret = wasm.hintoptions_new();
+        this.__wbg_ptr = ret;
+        HintOptionsFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Skilled-player click-saving mode (`include_mines = true`, `ChordStrategy.Skilled`).
+     * @returns {HintOptions}
+     */
+    static skilled() {
+        const ret = wasm.hintoptions_skilled();
+        return HintOptions.__wrap(ret);
+    }
+    /**
+     * Returns the underlying `SolveOptions`.
+     * @returns {SolveOptions}
+     */
+    get solve_options() {
+        const ret = wasm.hintoptions_solve_options(this.__wbg_ptr);
+        return SolveOptions.__wrap(ret);
+    }
+    /**
+     * Sets the `ChordStrategy` used by `hint_with_options`.
+     * @param {ChordStrategy} chord_strategy
+     */
+    with_chord_strategy(chord_strategy) {
+        wasm.hintoptions_with_chord_strategy(this.__wbg_ptr, chord_strategy);
+    }
+    /**
+     * Controls whether deduced mines participating in an `Open` deduction are included.
+     * @param {boolean} include_mines
+     */
+    with_mines(include_mines) {
+        wasm.hintoptions_with_mines(this.__wbg_ptr, include_mines);
+    }
+    /**
+     * Sets underlying `SolveOptions` (work budget, timeout, and fallback mine density).
+     * @param {SolveOptions} solve_options
+     */
+    with_solve_options(solve_options) {
+        _assertClass(solve_options, SolveOptions);
+        wasm.hintoptions_with_solve_options(this.__wbg_ptr, solve_options.__wbg_ptr);
+    }
+}
+if (Symbol.dispose) HintOptions.prototype[Symbol.dispose] = HintOptions.prototype.free;
 
 /**
  * Criteria controlling which boards [`BoardHunter`] accepts.
@@ -3387,45 +3478,6 @@ export class MineField {
         wasm.__wbg_minefield_free(ptr, 0);
     }
     /**
-     * Calculates probabilities if needed and returns the safest unknown cell coordinate.
-     * @returns {Point | undefined}
-     */
-    best_guess() {
-        const ret = wasm.minefield_best_guess(this.__wbg_ptr);
-        return ret === 0 ? undefined : Point.__wrap(ret);
-    }
-    /**
-     * Returns the safest unknown cell using only already-available
-     * probabilities/inferences.
-     * @returns {Point | undefined}
-     */
-    best_guess_fast() {
-        const ret = wasm.minefield_best_guess_fast(this.__wbg_ptr);
-        return ret === 0 ? undefined : Point.__wrap(ret);
-    }
-    /**
-     * Like `best_guess`, governed by `options`.
-     * @param {SolveOptions} options
-     * @returns {Point | undefined}
-     */
-    best_guess_with_options(options) {
-        _assertClass(options, SolveOptions);
-        const ret = wasm.minefield_best_guess_with_options(this.__wbg_ptr, options.__wbg_ptr);
-        return ret === 0 ? undefined : Point.__wrap(ret);
-    }
-    /**
-     * Like `best_guess`, bounding probability calculation to `timeout_ms` milliseconds.
-     * @param {number} timeout_ms
-     * @returns {Point | undefined}
-     */
-    best_guess_with_timeout(timeout_ms) {
-        const ret = wasm.minefield_best_guess_with_timeout(this.__wbg_ptr, timeout_ms);
-        if (ret[2]) {
-            throw takeFromExternrefTable0(ret[1]);
-        }
-        return ret[0] === 0 ? undefined : Point.__wrap(ret[0]);
-    }
-    /**
      * Computes marginal mine probabilities across all unresolved frontier and exterior
      * cells.
      * @returns {boolean}
@@ -3502,36 +3554,15 @@ export class MineField {
         return Dimensions.__wrap(ret);
     }
     /**
-     * Returns the easiest logical safe deduction (lowest [`DifficultyLevel`] bottleneck)
-     * to emulate real human deduction solving, or `undefined` if a guess is required.
-     * Prefer `Game.hint()` / `best_guess_fast()` when performance is important.
-     * @returns {EasiestHint | undefined}
+     * Returns all currently unflagged mines directly forced by `Basic` logic on visible
+     * clues.
+     * @returns {Point[]}
      */
-    easiest_hint() {
-        const ret = wasm.minefield_easiest_hint(this.__wbg_ptr);
-        return ret === 0 ? undefined : EasiestHint.__wrap(ret);
-    }
-    /**
-     * Like `easiest_hint`, governed by `options`.
-     * @param {SolveOptions} options
-     * @returns {EasiestHint | undefined}
-     */
-    easiest_hint_with_options(options) {
-        _assertClass(options, SolveOptions);
-        const ret = wasm.minefield_easiest_hint_with_options(this.__wbg_ptr, options.__wbg_ptr);
-        return ret === 0 ? undefined : EasiestHint.__wrap(ret);
-    }
-    /**
-     * Like `easiest_hint`, bounding search to `timeout_ms` milliseconds.
-     * @param {number} timeout_ms
-     * @returns {EasiestHint | undefined}
-     */
-    easiest_hint_with_timeout(timeout_ms) {
-        const ret = wasm.minefield_easiest_hint_with_timeout(this.__wbg_ptr, timeout_ms);
-        if (ret[2]) {
-            throw takeFromExternrefTable0(ret[1]);
-        }
-        return ret[0] === 0 ? undefined : EasiestHint.__wrap(ret[0]);
+    direct_basic_mines() {
+        const ret = wasm.minefield_direct_basic_mines(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
     }
     /**
      * Returns all currently `Unknown` exterior cell coordinates.
@@ -3604,6 +3635,38 @@ export class MineField {
     has_inferred_safe_cells() {
         const ret = wasm.minefield_has_inferred_safe_cells(this.__wbg_ptr);
         return ret !== 0;
+    }
+    /**
+     * Returns the next recommended `Hint` (defaults to including deduced mines, no
+     * chording, and probabilistic fallback when no logical deduction exists).
+     * @returns {Hint | undefined}
+     */
+    hint() {
+        const ret = wasm.minefield_hint(this.__wbg_ptr);
+        return ret === 0 ? undefined : Hint.__wrap(ret);
+    }
+    /**
+     * Like `hint`, governed by `options`.
+     * @param {HintOptions} options
+     * @returns {Hint | undefined}
+     */
+    hint_with_options(options) {
+        _assertClass(options, HintOptions);
+        const ret = wasm.minefield_hint_with_options(this.__wbg_ptr, options.__wbg_ptr);
+        return ret === 0 ? undefined : Hint.__wrap(ret);
+    }
+    /**
+     * Like `hint`, bounding search and probabilistic fallback to `timeout_ms`
+     * milliseconds.
+     * @param {number} timeout_ms
+     * @returns {Hint | undefined}
+     */
+    hint_with_timeout(timeout_ms) {
+        const ret = wasm.minefield_hint_with_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : Hint.__wrap(ret[0]);
     }
     /**
      * Returns cumulative per-[`DifficultyLevel`](crate::DifficultyLevel) inference
@@ -3682,38 +3745,6 @@ export class MineField {
     opened_count() {
         const ret = wasm.minefield_opened_count(this.__wbg_ptr);
         return ret >>> 0;
-    }
-    /**
-     * Returns the next natural human move for a skilled player, prioritizing ready chords,
-     * click-saving Basic/Pair flag-and-chord sequences, single Basic/Pair openings, and finally
-     * falling back to `easiest_hint`.
-     * @returns {PlayerHint | undefined}
-     */
-    player_hint() {
-        const ret = wasm.minefield_player_hint(this.__wbg_ptr);
-        return ret === 0 ? undefined : PlayerHint.__wrap(ret);
-    }
-    /**
-     * Like `player_hint`, governed by `options`.
-     * @param {SolveOptions} options
-     * @returns {PlayerHint | undefined}
-     */
-    player_hint_with_options(options) {
-        _assertClass(options, SolveOptions);
-        const ret = wasm.minefield_player_hint_with_options(this.__wbg_ptr, options.__wbg_ptr);
-        return ret === 0 ? undefined : PlayerHint.__wrap(ret);
-    }
-    /**
-     * Like `player_hint`, bounding search to `timeout_ms` milliseconds.
-     * @param {number} timeout_ms
-     * @returns {PlayerHint | undefined}
-     */
-    player_hint_with_timeout(timeout_ms) {
-        const ret = wasm.minefield_player_hint_with_timeout(this.__wbg_ptr, timeout_ms);
-        if (ret[2]) {
-            throw takeFromExternrefTable0(ret[1]);
-        }
-        return ret[0] === 0 ? undefined : PlayerHint.__wrap(ret[0]);
     }
     /**
      * Resets the field to all `Unknown` cells, optionally updating `mine_count`.
@@ -3885,85 +3916,6 @@ export class MineField {
     }
 }
 if (Symbol.dispose) MineField.prototype[Symbol.dispose] = MineField.prototype.free;
-
-/**
- * Skilled-player next move returned by `MineField.player_hint()` and `Game.player_hint()`.
- */
-export class PlayerHint {
-    static __wrap(ptr) {
-        const obj = Object.create(PlayerHint.prototype);
-        obj.__wbg_ptr = ptr;
-        PlayerHintFinalization.register(obj, obj.__wbg_ptr, obj);
-        return obj;
-    }
-    __destroy_into_raw() {
-        const ptr = this.__wbg_ptr;
-        this.__wbg_ptr = 0;
-        PlayerHintFinalization.unregister(this);
-        return ptr;
-    }
-    free() {
-        const ptr = this.__destroy_into_raw();
-        wasm.__wbg_playerhint_free(ptr, 0);
-    }
-    /**
-     * Returns `true` if this hint recommends flagging `mines()` (if any) and chording `point()`,
-     * or `false` if it recommends opening `point()`.
-     * @returns {boolean}
-     */
-    is_chord() {
-        const ret = wasm.playerhint_is_chord(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
-     * Returns `true` if this move is backed by a logical deduction, or `false` if it is a
-     * probabilistic fallback guess.
-     * @returns {boolean}
-     */
-    is_logical() {
-        const ret = wasm.playerhint_is_logical(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
-     * Lowest [`DifficultyLevel`] required for this move, or `undefined` when
-     * `Game.player_hint()` fell back to a probability-based guess.
-     * @returns {DifficultyLevel | undefined}
-     */
-    level() {
-        const ret = wasm.playerhint_level(this.__wbg_ptr);
-        return ret === 0 ? undefined : ret;
-    }
-    /**
-     * Unknown mine cells to mark before chording `point()` when `is_chord()` is `true` (empty
-     * for ready chords and single-cell openings).
-     * @returns {Point[]}
-     */
-    mines() {
-        const ret = wasm.playerhint_mines(this.__wbg_ptr);
-        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
-        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-        return v1;
-    }
-    /**
-     * Coordinate of the unknown cell to open (`!is_chord()`), or the already-opened cell to
-     * chord (`is_chord()`).
-     * @returns {Point}
-     */
-    point() {
-        const ret = wasm.playerhint_point(this.__wbg_ptr);
-        return Point.__wrap(ret);
-    }
-    /**
-     * Mine probability of `point()` when `Game.player_hint()` fell back to a probabilistic
-     * guess, or `undefined` for logical moves.
-     * @returns {number | undefined}
-     */
-    probability() {
-        const ret = wasm.playerhint_probability(this.__wbg_ptr);
-        return ret[0] === 0 ? undefined : ret[1];
-    }
-}
-if (Symbol.dispose) PlayerHint.prototype[Symbol.dispose] = PlayerHint.prototype.free;
 
 /**
  * 2D integer grid coordinate `(x, y)` with `(0, 0)` at the top-left corner.
@@ -4492,15 +4444,18 @@ const CellValueFinalization = (typeof FinalizationRegistry === 'undefined')
 const DimensionsFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_dimensions_free(ptr, 1));
-const EasiestHintFinalization = (typeof FinalizationRegistry === 'undefined')
-    ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_easiesthint_free(ptr, 1));
 const FrontierCellFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_frontiercell_free(ptr, 1));
 const GameFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_game_free(ptr, 1));
+const HintFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_hint_free(ptr, 1));
+const HintOptionsFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_hintoptions_free(ptr, 1));
 const HuntCriteriaFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_huntcriteria_free(ptr, 1));
@@ -4525,9 +4480,6 @@ const InferredValueFinalization = (typeof FinalizationRegistry === 'undefined')
 const MineFieldFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_minefield_free(ptr, 1));
-const PlayerHintFinalization = (typeof FinalizationRegistry === 'undefined')
-    ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_playerhint_free(ptr, 1));
 const PointFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_point_free(ptr, 1));
