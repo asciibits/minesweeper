@@ -1145,7 +1145,8 @@
           <ul>
             <li>
               <strong>Single hint</strong> (<code>Shift</code>): Highlights the
-              easiest logical move (or best guess) in green.
+              next natural move (or best guess) in green, and any mines to flag
+              before chording in red.
             </li>
             <li>
               <strong>All inferences</strong> (<code>Ctrl</code>): Highlights
@@ -1168,11 +1169,11 @@
               <strong>Enabled:</strong> Shows <em>Play Next</em> and
               <em>Play Until</em> controls during an active game to advance past
               routine logic (highlighting and flagging associated mines in red
-              before opening safe cells in green).
+              before opening or chording in green).
             </li>
             <li>
-              <strong>Play Next:</strong> Highlights and opens the single
-              easiest available move.
+              <strong>Play Next:</strong> Immediately plays the next natural
+              move (flagging and chording, or opening a single cell).
             </li>
             <li>
               <strong>Play Until:</strong> Automatically advances until the next
@@ -1354,7 +1355,7 @@
         type="button"
         id="auto_play_next"
         class="persistent_button auto_play_btn"
-        title="Highlight and open the easiest available move"
+        title="Play the next natural move"
       >
         Play Next
       </button>

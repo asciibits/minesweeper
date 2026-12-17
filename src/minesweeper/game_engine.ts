@@ -94,10 +94,14 @@ export interface HintStatus {
   isEstimated?: boolean;
 }
 
-/** Easiest available hint including its target cell coordinate. */
-export interface EasiestHintInfo extends HintStatus {
+/**
+ * Skilled-player hint: either a single unknown cell to open (`isChord: false`)
+ * or an opened cell to chord (`isChord: true`) after flagging `mines`.
+ */
+export interface PlayerHintInfo extends HintStatus {
   position: Position;
-  mines?: Position[];
+  isChord: boolean;
+  mines: Position[];
 }
 
 /** Probability and exactness for an unopened cell. */
@@ -160,9 +164,8 @@ export interface GameEngine {
   setFateMode(fate: FateMode): void;
   getBoardStats(): BoardStats | undefined;
   getFirstClick(): Position | undefined;
-  getHint(): Position | undefined;
   getHintStatus(): HintStatus | undefined;
-  getEasiestHint(): EasiestHintInfo | undefined;
+  getPlayerHint(): PlayerHintInfo | undefined;
   getInferences(): SolverInferences;
   getProbabilities(): (CellProbabilityInfo | undefined)[];
   isStarted(): boolean;
@@ -175,11 +178,12 @@ export interface GameEngine {
     attributes?: Record<string, unknown>,
   ): void | Promise<void>;
   openAutoPlayCell(pos: Position, attributes?: Record<string, unknown>): void;
+  chordAutoPlayCell(pos: Position, attributes?: Record<string, unknown>): void;
   autoPlayUntil(
     targetLevel: number,
     attributes?: Record<string, unknown>,
   ): number;
-  chordCell(pos: Position): void;
+  chordCell(pos: Position, attributes?: Record<string, unknown>): void;
   setCellFlagged(
     pos: Position,
     flagged: boolean,

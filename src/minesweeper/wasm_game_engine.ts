@@ -17,7 +17,6 @@ import {
   CellEventType,
   CellVisibleState,
   CellProbabilityInfo,
-  EasiestHintInfo,
   FateMode,
   GameBoardListener,
   GameCellEvent,
@@ -28,6 +27,7 @@ import {
   HintStatus,
   MAX_DIFFICULTY_SCORE,
   OpeningRestrictions,
+  PlayerHintInfo,
   Position,
   SolverInferences,
 } from './game_engine.js';
@@ -260,45 +260,31 @@ export class WasmGameEngine implements GameEngine {
     return this.firstClick;
   }
 
-  getHint(): Position | undefined {
-    return this.readEasiestHint(false)?.position;
-  }
-
   getHintStatus(): HintStatus | undefined {
-    const info = this.readEasiestHint(true);
-    if (!info) {
-      return undefined;
-    }
-    return {
-      isLogical: info.isLogical,
-      level: info.level,
-      probability: info.probability,
-      isEstimated: info.isEstimated,
-    };
+    return this.readEasiestHint(true);
   }
 
-  getEasiestHint(): EasiestHintInfo | undefined {
+  getPlayerHint(): PlayerHintInfo | undefined {
     if (!this.wasmGame || this.exploded || this.complete) {
       return undefined;
     }
-    const hint = this.wasmGame.easiest_hint_with_mines_and_timeout(150);
+    const hint = this.wasmGame.player_hint_with_timeout(150);
     if (!hint) {
       return undefined;
     }
     const pt = hint.point();
     const minePts = hint.mines();
     try {
-      const mines = minePts
-        .map(mp => {
-          try {
-            return {x: mp.x, y: mp.y};
-          } finally {
-            mp.free();
-          }
-        })
-        .filter(m => Math.abs(m.x - pt.x) <= 1 && Math.abs(m.y - pt.y) <= 1);
+      const mines = minePts.map(mp => {
+        try {
+          return {x: mp.x, y: mp.y};
+        } finally {
+          mp.free();
+        }
+      });
       return {
         position: {x: pt.x, y: pt.y},
+        isChord: hint.is_chord(),
         isLogical: hint.is_logical(),
         level: hint.level(),
         probability: hint.probability(),
@@ -312,7 +298,7 @@ export class WasmGameEngine implements GameEngine {
 
   private readEasiestHint(
     includeProbabilityEstimate: boolean,
-  ): EasiestHintInfo | undefined {
+  ): HintStatus | undefined {
     if (!this.wasmGame || this.exploded || this.complete) {
       return undefined;
     }
@@ -333,7 +319,6 @@ export class WasmGameEngine implements GameEngine {
         }
       }
       return {
-        position: {x: pt.x, y: pt.y},
         isLogical,
         level: hint.level(),
         probability: hint.probability(),
@@ -451,6 +436,29 @@ export class WasmGameEngine implements GameEngine {
     this.openPoints([pos], attributes);
   }
 
+  chordAutoPlayCell(pos: Position, attributes?: Record<string, unknown>): void {
+    const idx = this.indexOf(pos);
+    if (
+      !this.wasmGame ||
+      this.exploded ||
+      this.complete ||
+      !this.opened[idx] ||
+      this.values[idx] < 0
+    ) {
+      return;
+    }
+    this.forEachNeighbor(pos, (np, ni) => {
+      if (
+        !this.opened[ni] &&
+        this.flagged[ni] &&
+        !this.wasmGame!.is_mine_at(np.x, np.y)
+      ) {
+        this.setCellFlagged(np, false, attributes);
+      }
+    });
+    this.chordCell(pos, attributes);
+  }
+
   autoPlayUntil(
     targetLevel: number,
     attributes?: Record<string, unknown>,
@@ -462,7 +470,7 @@ export class WasmGameEngine implements GameEngine {
     const newlyFlagged: Position[] = [];
     const maxMoves = this.width * this.height;
     while (moves < maxMoves && !this.wasmGame.is_won()) {
-      const hint = this.wasmGame.easiest_hint_with_mines_and_timeout(150);
+      const hint = this.wasmGame.player_hint_with_timeout(150);
       if (!hint) {
         break;
       }
@@ -472,31 +480,46 @@ export class WasmGameEngine implements GameEngine {
         hint.free();
         break;
       }
+      const isChord = hint.is_chord();
       const pt = hint.point();
       const x = pt.x;
       const y = pt.y;
       pt.free();
-      const minePts = hint.mines();
-      for (const mp of minePts) {
-        try {
-          const mPos = {x: mp.x, y: mp.y};
-          if (Math.abs(mPos.x - x) > 1 || Math.abs(mPos.y - y) > 1) {
-            continue;
+      if (isChord) {
+        const minePts = hint.mines();
+        const mineKeys = new Set<number>();
+        for (const mp of minePts) {
+          try {
+            const mPos = {x: mp.x, y: mp.y};
+            const mIdx = this.indexOf(mPos);
+            mineKeys.add(mIdx);
+            if (!this.opened[mIdx] && !this.flagged[mIdx]) {
+              this.flagged[mIdx] = true;
+              this.flagCount++;
+              this.values[mIdx] = CellVisibleState.FLAG;
+              newlyFlagged.push(mPos);
+            }
+          } finally {
+            mp.free();
           }
-          const mIdx = this.indexOf(mPos);
-          if (!this.opened[mIdx] && !this.flagged[mIdx]) {
-            this.flagged[mIdx] = true;
-            this.flagCount++;
-            this.values[mIdx] = CellVisibleState.FLAG;
-            newlyFlagged.push(mPos);
-          }
-        } finally {
-          mp.free();
         }
+        hint.free();
+        const toOpen: Point[] = [];
+        this.forEachNeighbor({x, y}, (np, ni) => {
+          if (!mineKeys.has(ni) && !this.wasmGame!.is_mine_at(np.x, np.y)) {
+            toOpen.push(new Point(np.x, np.y));
+          }
+        });
+        if (toOpen.length === 0) {
+          break;
+        }
+        this.wasmGame.expand_points(toOpen);
+        moves++;
+      } else {
+        hint.free();
+        this.wasmGame.expand_point(x, y);
+        moves++;
       }
-      hint.free();
-      this.wasmGame.expand_point(x, y);
-      moves++;
     }
     if (newlyFlagged.length > 0) {
       for (const mPos of newlyFlagged) {
@@ -547,7 +570,7 @@ export class WasmGameEngine implements GameEngine {
     this.openPoints([pos]);
   }
 
-  chordCell(pos: Position): void {
+  chordCell(pos: Position, attributes?: Record<string, unknown>): void {
     const idx = this.indexOf(pos);
     if (!this.opened[idx] || this.values[idx] < 0) {
       return;
@@ -562,7 +585,7 @@ export class WasmGameEngine implements GameEngine {
       }
     });
     if (flaggedNeighbors === this.values[idx] && toOpen.length > 0) {
-      this.openPoints(toOpen);
+      this.openPoints(toOpen, attributes);
     }
   }
 

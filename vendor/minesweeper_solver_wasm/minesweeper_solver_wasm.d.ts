@@ -569,42 +569,6 @@ export class EasiestHint {
 }
 
 /**
- * `EasiestHint` paired with associated mines deduced at or below the hinted cell's difficulty
- * level.
- */
-export class EasiestHintWithMines {
-    private constructor();
-    free(): void;
-    [Symbol.dispose](): void;
-    /**
-     * Underlying `EasiestHint`.
-     */
-    hint(): EasiestHint;
-    /**
-     * Returns `true` if this hint is backed by a logical deduction.
-     */
-    is_logical(): boolean;
-    /**
-     * Lowest [`DifficultyLevel`] bottleneck required to unlock this cell, or `undefined` when
-     * `Game.easiest_hint_with_mines()` fell back to a probability-based guess.
-     */
-    level(): DifficultyLevel | undefined;
-    /**
-     * Associated mines deduced at or below the hinted cell's difficulty level.
-     */
-    mines(): Point[];
-    /**
-     * Coordinate of the deduced cell to open.
-     */
-    point(): Point;
-    /**
-     * Mine probability of the cell when `Game.easiest_hint_with_mines()` fell back to a
-     * probabilistic guess, or `undefined` for logical deductions.
-     */
-    probability(): number | undefined;
-}
-
-/**
  * An un-inferred unknown cell on the active frontier paired with its [`CellProbability`].
  */
 export class FrontierCell {
@@ -698,20 +662,6 @@ export class Game {
      * Prefer `hint()` when performance is important.
      */
     easiest_hint(): EasiestHint | undefined;
-    /**
-     * Like `easiest_hint`, also returning associated mines deduced at or below the hinted
-     * cell's difficulty level (`ConnectedComponent` scope).
-     */
-    easiest_hint_with_mines(): EasiestHintWithMines | undefined;
-    /**
-     * Like `easiest_hint_with_mines`, governed by `options` and `scope`.
-     */
-    easiest_hint_with_mines_and_options(options: SolveOptions, scope: HintMineScope): EasiestHintWithMines | undefined;
-    /**
-     * Like `easiest_hint_with_mines`, bounding both logical search and probabilistic fallback
-     * to `timeout_ms` milliseconds.
-     */
-    easiest_hint_with_mines_and_timeout(timeout_ms: number): EasiestHintWithMines | undefined;
     /**
      * Like `easiest_hint`, governed by `options`.
      */
@@ -894,6 +844,21 @@ export class Game {
      */
     opened_count(): number;
     /**
+     * Returns the next natural human move for a skilled player, prioritizing ready chords,
+     * click-saving Basic/Pair flag-and-chord sequences, single Basic/Pair openings, and finally
+     * falling back to `easiest_hint`.
+     */
+    player_hint(): PlayerHint | undefined;
+    /**
+     * Like `player_hint`, governed by `options`.
+     */
+    player_hint_with_options(options: SolveOptions): PlayerHint | undefined;
+    /**
+     * Like `player_hint`, bounding both logical search and probabilistic fallback to
+     * `timeout_ms` milliseconds.
+     */
+    player_hint_with_timeout(timeout_ms: number): PlayerHint | undefined;
+    /**
      * Generates a random [`Game`] guaranteeing `start` is mine-free.
      */
     static random_safe_cell(config: BoardConfig, start: Point, fill_random: Function): Game;
@@ -964,22 +929,6 @@ export class Game {
      * Width of the board in cells.
      */
     width(): number;
-}
-
-/**
- * Controls which inferred mines (`<=` the hinted cell's difficulty level) are returned by
- * `easiest_hint_with_mines_and_options`.
- */
-export enum HintMineScope {
-    /**
-     * Only inferred mines in the same clue-connected frontier component as the hinted cell
-     * (falling back to all inferred mines for `EndgameMineCount` / `MineCount`).
-     */
-    ConnectedComponent = 0,
-    /**
-     * All mines inferred across the board at or below the hinted cell's difficulty level.
-     */
-    AllAtOrBelowLevel = 1,
 }
 
 /**
@@ -1538,19 +1487,6 @@ export class MineField {
      */
     easiest_hint(): EasiestHint | undefined;
     /**
-     * Like `easiest_hint`, also returning associated mines deduced at or below the hinted
-     * cell's difficulty level (`ConnectedComponent` scope).
-     */
-    easiest_hint_with_mines(): EasiestHintWithMines | undefined;
-    /**
-     * Like `easiest_hint_with_mines`, governed by `options` and `scope`.
-     */
-    easiest_hint_with_mines_and_options(options: SolveOptions, scope: HintMineScope): EasiestHintWithMines | undefined;
-    /**
-     * Like `easiest_hint_with_mines`, bounding search to `timeout_ms` milliseconds.
-     */
-    easiest_hint_with_mines_and_timeout(timeout_ms: number): EasiestHintWithMines | undefined;
-    /**
      * Like `easiest_hint`, governed by `options`.
      */
     easiest_hint_with_options(options: SolveOptions): EasiestHint | undefined;
@@ -1622,6 +1558,20 @@ export class MineField {
      */
     opened_count(): number;
     /**
+     * Returns the next natural human move for a skilled player, prioritizing ready chords,
+     * click-saving Basic/Pair flag-and-chord sequences, single Basic/Pair openings, and finally
+     * falling back to `easiest_hint`.
+     */
+    player_hint(): PlayerHint | undefined;
+    /**
+     * Like `player_hint`, governed by `options`.
+     */
+    player_hint_with_options(options: SolveOptions): PlayerHint | undefined;
+    /**
+     * Like `player_hint`, bounding search to `timeout_ms` milliseconds.
+     */
+    player_hint_with_timeout(timeout_ms: number): PlayerHint | undefined;
+    /**
      * Resets the field to all `Unknown` cells, optionally updating `mine_count`.
      */
     reset(mine_count?: number | null): void;
@@ -1685,6 +1635,45 @@ export class MineField {
      * Returns the number of interior wall cells (`@`).
      */
     wall_count(): number;
+}
+
+/**
+ * Skilled-player next move returned by `MineField.player_hint()` and `Game.player_hint()`.
+ */
+export class PlayerHint {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Returns `true` if this hint recommends flagging `mines()` (if any) and chording `point()`,
+     * or `false` if it recommends opening `point()`.
+     */
+    is_chord(): boolean;
+    /**
+     * Returns `true` if this move is backed by a logical deduction, or `false` if it is a
+     * probabilistic fallback guess.
+     */
+    is_logical(): boolean;
+    /**
+     * Lowest [`DifficultyLevel`] required for this move, or `undefined` when
+     * `Game.player_hint()` fell back to a probability-based guess.
+     */
+    level(): DifficultyLevel | undefined;
+    /**
+     * Unknown mine cells to mark before chording `point()` when `is_chord()` is `true` (empty
+     * for ready chords and single-cell openings).
+     */
+    mines(): Point[];
+    /**
+     * Coordinate of the unknown cell to open (`!is_chord()`), or the already-opened cell to
+     * chord (`is_chord()`).
+     */
+    point(): Point;
+    /**
+     * Mine probability of `point()` when `Game.player_hint()` fell back to a probabilistic
+     * guess, or `undefined` for logical moves.
+     */
+    probability(): number | undefined;
 }
 
 /**
@@ -1875,7 +1864,6 @@ export interface InitOutput {
     readonly __wbg_cellvalue_free: (a: number, b: number) => void;
     readonly __wbg_dimensions_free: (a: number, b: number) => void;
     readonly __wbg_easiesthint_free: (a: number, b: number) => void;
-    readonly __wbg_easiesthintwithmines_free: (a: number, b: number) => void;
     readonly __wbg_frontiercell_free: (a: number, b: number) => void;
     readonly __wbg_game_free: (a: number, b: number) => void;
     readonly __wbg_get_dimensions_height: (a: number) => number;
@@ -1896,6 +1884,7 @@ export interface InitOutput {
     readonly __wbg_inferencestats_free: (a: number, b: number) => void;
     readonly __wbg_inferredvalue_free: (a: number, b: number) => void;
     readonly __wbg_minefield_free: (a: number, b: number) => void;
+    readonly __wbg_playerhint_free: (a: number, b: number) => void;
     readonly __wbg_point_free: (a: number, b: number) => void;
     readonly __wbg_set_dimensions_height: (a: number, b: number) => void;
     readonly __wbg_set_dimensions_width: (a: number, b: number) => void;
@@ -2004,12 +1993,6 @@ export interface InitOutput {
     readonly easiesthint_level: (a: number) => number;
     readonly easiesthint_point: (a: number) => number;
     readonly easiesthint_probability: (a: number) => [number, number];
-    readonly easiesthintwithmines_hint: (a: number) => number;
-    readonly easiesthintwithmines_is_logical: (a: number) => number;
-    readonly easiesthintwithmines_level: (a: number) => number;
-    readonly easiesthintwithmines_mines: (a: number) => [number, number];
-    readonly easiesthintwithmines_point: (a: number) => number;
-    readonly easiesthintwithmines_probability: (a: number) => [number, number];
     readonly frontiercell_point: (a: number) => number;
     readonly frontiercell_probability: (a: number) => number;
     readonly game_bbbv: (a: number) => number;
@@ -2027,9 +2010,6 @@ export interface InitOutput {
     readonly game_cells: (a: number) => [number, number];
     readonly game_dimensions: (a: number) => number;
     readonly game_easiest_hint: (a: number) => number;
-    readonly game_easiest_hint_with_mines: (a: number) => number;
-    readonly game_easiest_hint_with_mines_and_options: (a: number, b: number, c: number) => number;
-    readonly game_easiest_hint_with_mines_and_timeout: (a: number, b: number) => [number, number, number];
     readonly game_easiest_hint_with_options: (a: number, b: number) => number;
     readonly game_easiest_hint_with_timeout: (a: number, b: number) => [number, number, number];
     readonly game_ensure_mine: (a: number, b: number, c: any) => [number, number];
@@ -2073,6 +2053,9 @@ export interface InitOutput {
     readonly game_mines: (a: number) => [number, number];
     readonly game_new: (a: number) => [number, number, number];
     readonly game_opened_count: (a: number) => number;
+    readonly game_player_hint: (a: number) => number;
+    readonly game_player_hint_with_options: (a: number, b: number) => number;
+    readonly game_player_hint_with_timeout: (a: number, b: number) => [number, number, number];
     readonly game_random_safe_cell: (a: number, b: number, c: any) => [number, number, number];
     readonly game_random_unconstrained: (a: number, b: any) => [number, number, number];
     readonly game_random_zero_region: (a: number, b: number, c: any) => [number, number, number];
@@ -2188,9 +2171,6 @@ export interface InitOutput {
     readonly minefield_cells: (a: number) => [number, number];
     readonly minefield_dimensions: (a: number) => number;
     readonly minefield_easiest_hint: (a: number) => number;
-    readonly minefield_easiest_hint_with_mines: (a: number) => number;
-    readonly minefield_easiest_hint_with_mines_and_options: (a: number, b: number, c: number) => number;
-    readonly minefield_easiest_hint_with_mines_and_timeout: (a: number, b: number) => [number, number, number];
     readonly minefield_easiest_hint_with_options: (a: number, b: number) => number;
     readonly minefield_easiest_hint_with_timeout: (a: number, b: number) => [number, number, number];
     readonly minefield_exterior_cells: (a: number) => [number, number];
@@ -2208,6 +2188,9 @@ export interface InitOutput {
     readonly minefield_mine_count: (a: number) => number;
     readonly minefield_new: (a: number, b: number) => [number, number, number];
     readonly minefield_opened_count: (a: number) => number;
+    readonly minefield_player_hint: (a: number) => number;
+    readonly minefield_player_hint_with_options: (a: number, b: number) => number;
+    readonly minefield_player_hint_with_timeout: (a: number, b: number) => [number, number, number];
     readonly minefield_reset: (a: number, b: number) => [number, number];
     readonly minefield_sample_board: (a: number, b: any) => [number, number, number];
     readonly minefield_sample_board_with_options: (a: number, b: number, c: any) => [number, number, number];
@@ -2223,6 +2206,12 @@ export interface InitOutput {
     readonly minefield_unknown_count: (a: number) => number;
     readonly minefield_visible_cells: (a: number) => [number, number];
     readonly minefield_wall_count: (a: number) => number;
+    readonly playerhint_is_chord: (a: number) => number;
+    readonly playerhint_is_logical: (a: number) => number;
+    readonly playerhint_level: (a: number) => number;
+    readonly playerhint_mines: (a: number) => [number, number];
+    readonly playerhint_point: (a: number) => number;
+    readonly playerhint_probability: (a: number) => [number, number];
     readonly point_new: (a: number, b: number) => number;
     readonly point_to_string: (a: number) => [number, number];
     readonly solvelimits_max_duration_ms: (a: number) => [number, number];

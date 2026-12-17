@@ -237,6 +237,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private autoPlayPendingStep?: {
     pos: Position;
     mines: Position[];
+    isChord: boolean;
     phase: 'MINES' | 'SAFE';
     targetLevel: number;
     startedAt: number;
@@ -2619,9 +2620,25 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private applySingleHintOverlay() {
-    const hint = this.game.getHint();
-    if (hint) {
-      this.getCellElement(hint)?.classList.add('hint_safe');
+    const hint = this.game.getPlayerHint();
+    if (!hint) {
+      return;
+    }
+    if (hint.isChord) {
+      for (const pos of hint.mines) {
+        if (!this.game.getCellState(pos).isFlagged) {
+          this.getCellElement(pos)?.classList.add('hint_mine');
+        }
+      }
+      this.getCellElement(hint.position)?.classList.add('hint_safe');
+    } else {
+      const elem = this.getCellElement(hint.position);
+      if (!elem) return;
+      if (this.game.getCellState(hint.position).isFlagged) {
+        elem.classList.add('hint_wrong');
+      } else {
+        elem.classList.add('hint_safe');
+      }
     }
   }
 
@@ -2967,17 +2984,21 @@ class MinesweeperUi implements EncodeBoardIdListener {
     ) {
       return;
     }
-    const hint = this.game.getEasiestHint();
+    const hint = this.game.getPlayerHint();
     if (!hint) {
       return;
     }
-    const unflaggedMines = (hint.mines ?? []).filter(
-      m => !this.game.getCellState(m).isFlagged,
-    );
-    for (const m of unflaggedMines) {
-      this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
+    if (hint.isChord) {
+      const unflaggedMines = hint.mines.filter(
+        m => !this.game.getCellState(m).isFlagged,
+      );
+      for (const m of unflaggedMines) {
+        this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
+      }
+      this.game.chordAutoPlayCell(hint.position);
+    } else {
+      this.game.openAutoPlayCell(hint.position);
     }
-    this.game.openAutoPlayCell(hint.position);
     const elem = this.getCellElement(hint.position);
     if (elem) {
       this.scrollCellIntoViewIfNeeded(elem, DEFAULT_AUTO_PLAY_DELAY_MS);
@@ -3008,7 +3029,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
       return;
     }
-    const firstHint = this.game.getEasiestHint();
+    const firstHint = this.game.getPlayerHint();
     if (
       !firstHint ||
       !firstHint.isLogical ||
@@ -3022,15 +3043,21 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.bodyElement.classList.add('auto-playing');
     this.syncResetEmojiAnimation();
     this.syncAutoPlayControls();
-    const firstMines = (firstHint.mines ?? []).filter(
-      m => !this.game.getCellState(m).isFlagged,
+    const firstMines = firstHint.isChord
+      ? firstHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
+      : [];
+    this.scheduleAutoPlayUntilStep(
+      firstHint.position,
+      firstMines,
+      firstHint.isChord,
+      targetLevel,
     );
-    this.scheduleAutoPlayUntilStep(firstHint.position, firstMines, targetLevel);
   }
 
   private scheduleAutoPlayUntilStep(
     pos: Position,
     mines: Position[],
+    isChord: boolean,
     targetLevel: number,
   ) {
     const delayMs = this.getEffectiveAutoPlayUntilDelayMs();
@@ -3038,6 +3065,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.autoPlayPendingStep = {
       pos,
       mines,
+      isChord,
       phase,
       targetLevel,
       startedAt: performance.now(),
@@ -3080,12 +3108,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.scheduleAutoPlayUntilStep(
         pending.pos,
         pending.mines.slice(1),
+        pending.isChord,
         pending.targetLevel,
       );
       return;
     }
     this.autoPlayMoves++;
-    this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+    if (pending.isChord) {
+      this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+    } else {
+      this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+    }
     if (
       this.autoPlayMode !== 'UNTIL' ||
       !this.game.isStarted() ||
@@ -3095,7 +3128,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.stopAutoPlay(true);
       return;
     }
-    const nextHint = this.game.getEasiestHint();
+    const nextHint = this.game.getPlayerHint();
     if (
       !nextHint ||
       !nextHint.isLogical ||
@@ -3105,12 +3138,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.stopAutoPlay();
       return;
     }
-    const nextMines = (nextHint.mines ?? []).filter(
-      m => !this.game.getCellState(m).isFlagged,
-    );
+    const nextMines = nextHint.isChord
+      ? nextHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
+      : [];
     this.scheduleAutoPlayUntilStep(
       nextHint.position,
       nextMines,
+      nextHint.isChord,
       pending.targetLevel,
     );
   }
@@ -3127,7 +3161,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }
       }
       this.autoPlayMoves++;
-      this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+      if (pending.isChord) {
+        this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+      } else {
+        this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
+      }
       if (
         this.autoPlayMode === 'UNTIL' &&
         this.game.isStarted() &&
