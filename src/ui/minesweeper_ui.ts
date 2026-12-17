@@ -40,13 +40,14 @@ const DEFAULT_AUTO_PLAY_DELAY_MS = 200;
 const MAX_AUTO_PLAY_DELAY_MS = 5000;
 /** Default Solve Level for Play Until when no Difficulty Level is REQUIRED. */
 const DEFAULT_AUTO_PLAY_LEVEL = 4;
-const AUTO_PLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, Infinity] as const;
+const AUTO_PLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, Infinity] as const;
 const AUTO_PLAY_SPEED_LABELS = [
   '0.25x',
   '0.5x',
   '1x',
   '2x',
   '4x',
+  '8x',
   '∞',
 ] as const;
 const NORMAL_AUTO_PLAY_SPEED_INDEX = 2;
@@ -2832,6 +2833,30 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.autoPlaySlowerButton.disabled = this.autoPlaySpeedIndex <= 0;
     this.autoPlayFasterButton.disabled =
       this.autoPlaySpeedIndex >= AUTO_PLAY_SPEEDS.length - 1;
+    const prevLabel =
+      this.autoPlaySpeedIndex > 0
+        ? AUTO_PLAY_SPEED_LABELS[this.autoPlaySpeedIndex - 1]
+        : undefined;
+    const nextLabel =
+      this.autoPlaySpeedIndex < AUTO_PLAY_SPEEDS.length - 1
+        ? AUTO_PLAY_SPEED_LABELS[this.autoPlaySpeedIndex + 1]
+        : undefined;
+    const slowerTip = prevLabel
+      ? `Slow down auto play to ${prevLabel}`
+      : 'Slow down auto play';
+    const fasterTip =
+      nextLabel === '∞'
+        ? 'Fast-forward to instant solve (∞)'
+        : nextLabel
+          ? `Speed up auto play to ${nextLabel}`
+          : 'Speed up auto play';
+    this.autoPlaySlowerButton.dataset['tooltip'] = slowerTip;
+    this.autoPlayFasterButton.dataset['tooltip'] = fasterTip;
+    this.autoPlayFasterButton.textContent = nextLabel === '∞' ? '∞' : '»';
+    this.autoPlayFasterButton.classList.toggle(
+      'auto_play_instant_next',
+      nextLabel === '∞',
+    );
     this.autoPlaySpeedResetButton.textContent =
       AUTO_PLAY_SPEED_LABELS[this.autoPlaySpeedIndex];
     this.autoPlaySpeedResetButton.setAttribute(

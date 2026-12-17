@@ -2305,6 +2305,11 @@ body:not(.auto_play_enabled) .auto_play_dependent_row {
   color: var(--text-highlight);
 }
 
+.auto_play_speed_btn.auto_play_instant_next {
+  border-color: var(--flag-color);
+  color: var(--flag-color);
+}
+
 .auto_play_level {
   font-family: inherit;
   font-size: 0.85rem;
