@@ -346,6 +346,35 @@ describe('WasmGameEngine', () => {
     expect(fullFlagsEngine.getCellState({x: 2, y: 0}).isFlagged).toBeTrue();
   });
 
+  it('getDirectBasicMines detects unflagged basic mines and clears upon flagging', () => {
+    // 3x3 board with 1 mine at (0, 0): (0,1)=1, (1,1)=1, (1,0)=1 opened, (2,2) closed safe.
+    // (0, 0) is directly forced by Basic clue logic.
+    const engine = new WasmGameEngine();
+    engine.applyBoardState({
+      width: 3,
+      height: 3,
+      cellData: [
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.CLOSED},
+      ],
+    });
+
+    const directMines = engine.getDirectBasicMines();
+    expect(directMines).toEqual([{x: 0, y: 0}]);
+
+    // Flagging the cell removes it from unflagged direct basic mines.
+    engine.setCellFlagged({x: 0, y: 0}, true);
+    expect(engine.getCellState({x: 0, y: 0}).isFlagged).toBeTrue();
+    expect(engine.getDirectBasicMines()).toEqual([]);
+  });
+
   it('autoPlayUntil stops cleanly before a guess and auto-play clears wrong flags', () => {
     // 4x1 board with mines at (0,0) and (3,0) and (1,0) opened: next move is a 50/50 guess.
     const guessEngine = new WasmGameEngine();

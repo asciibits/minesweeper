@@ -185,6 +185,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly enableSingleHintElement: HTMLInputElement;
   private readonly enableInferencesElement: HTMLInputElement;
   private readonly enableProbabilitiesElement: HTMLInputElement;
+  private readonly enableAutoFlagElement: HTMLInputElement;
   private readonly enableHintFaceElement: HTMLInputElement;
   private readonly enableEmojiAnimationsElement: HTMLInputElement;
   private readonly enableAutoPlayElement: HTMLInputElement;
@@ -404,6 +405,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.enableSingleHintElement = elements.enableSingleHintElement;
     this.enableInferencesElement = elements.enableInferencesElement;
     this.enableProbabilitiesElement = elements.enableProbabilitiesElement;
+    this.enableAutoFlagElement = elements.enableAutoFlagElement;
     this.enableHintFaceElement = elements.enableHintFaceElement;
     this.enableEmojiAnimationsElement = elements.enableEmojiAnimationsElement;
     this.enableAutoPlayElement = elements.enableAutoPlayElement;
@@ -561,6 +563,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.enableSingleHintElement,
       this.enableInferencesElement,
       this.enableProbabilitiesElement,
+      this.enableAutoFlagElement,
       this.enableHintFaceElement,
       this.enableEmojiAnimationsElement,
     ]) {
@@ -880,6 +883,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
         return;
       }
       if (
+        (e.key === 'g' || e.key === 'G') &&
+        !inTextInput &&
+        !hasOpenOverlay()
+      ) {
+        if (this.enableAutoFlagElement.checked) {
+          e.preventDefault();
+          this.autoFlagDirectBasicMines();
+          return;
+        }
+      }
+      if (
         e.code === 'Space' &&
         !inTextInput &&
         !hasOpenOverlay() &&
@@ -984,7 +998,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // the "complete" state. This allows the board_id to be properly set
         // *without* all the exposed flags.
         setTimeout(() => {
-          this.game.exposeCompletedBoard();
+          if (
+            !this.enableAutoPlayElement.checked ||
+            this.getAutoPlayConfig().flagLevel === 'FULL_FLAGS'
+          ) {
+            this.game.exposeCompletedBoard();
+          }
           this.bodyElement.classList.add('complete');
           // this.resetButton.innerText = '😎';
         }, 0);
@@ -1877,6 +1896,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         singleHintEnabled: this.enableSingleHintElement.checked,
         inferencesEnabled: this.enableInferencesElement.checked,
         probabilitiesEnabled: this.enableProbabilitiesElement.checked,
+        autoFlagEnabled: this.enableAutoFlagElement.checked,
         hintFaceEnabled: this.enableHintFaceElement.checked,
       },
       emojiAnimations: this.enableEmojiAnimationsElement.checked,
@@ -1936,6 +1956,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.hints?.inferencesEnabled ?? true;
     this.enableProbabilitiesElement.checked =
       configState?.hints?.probabilitiesEnabled ?? true;
+    this.enableAutoFlagElement.checked =
+      configState?.hints?.autoFlagEnabled ?? true;
     this.enableHintFaceElement.checked =
       configState?.hints?.hintFaceEnabled ?? true;
     this.enableEmojiAnimationsElement.checked =
@@ -2720,6 +2742,25 @@ class MinesweeperUi implements EncodeBoardIdListener {
         'data-prob',
         probInfo.isEstimated ? `${baseLabel}?` : baseLabel,
       );
+    }
+  }
+
+  private autoFlagDirectBasicMines() {
+    if (
+      !this.game.isStarted() ||
+      this.game.isComplete() ||
+      this.game.isExploded() ||
+      this.isPaused()
+    ) {
+      return;
+    }
+    this.stopAutoPlay();
+    const basicMines = this.game.getDirectBasicMines();
+    if (basicMines.length === 0) {
+      return;
+    }
+    for (const m of basicMines) {
+      this.game.setCellFlagged(m, true);
     }
   }
 
@@ -3892,6 +3933,7 @@ interface HintsConfig {
   singleHintEnabled: boolean;
   inferencesEnabled: boolean;
   probabilitiesEnabled: boolean;
+  autoFlagEnabled?: boolean;
   hintFaceEnabled?: boolean;
 }
 
@@ -4257,6 +4299,9 @@ function getDocumentElements(win: Window) {
   const enableProbabilitiesElement = window.document.getElementById(
     'enable_probabilities',
   ) as HTMLInputElement;
+  const enableAutoFlagElement = window.document.getElementById(
+    'enable_auto_flag',
+  ) as HTMLInputElement;
   const enableHintFaceElement = window.document.getElementById(
     'enable_hint_face',
   ) as HTMLInputElement;
@@ -4450,6 +4495,7 @@ function getDocumentElements(win: Window) {
     [enableSingleHintElement],
     [enableInferencesElement],
     [enableProbabilitiesElement],
+    [enableAutoFlagElement],
     [enableAutoPlayElement],
     [autoPlayDelayMsElement],
     [autoPlayChordStrategySelect],
@@ -4524,6 +4570,7 @@ function getDocumentElements(win: Window) {
     enableSingleHintElement,
     enableInferencesElement,
     enableProbabilitiesElement,
+    enableAutoFlagElement,
     enableHintFaceElement,
     enableEmojiAnimationsElement,
     enableAutoPlayElement,

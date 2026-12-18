@@ -772,6 +772,21 @@
             />
             <label for="enable_probabilities" class="switch"></label>
           </div>
+          <div
+            class="hint_row"
+            title="Auto flag (G): Instantly flag obvious mines directly deduced from open numbers"
+          >
+            <label for="enable_auto_flag" class="switch_label">Auto flag</label>
+            <span class="hint_key_label">G</span>
+            <input
+              type="checkbox"
+              id="enable_auto_flag"
+              class="switch_control"
+              checked
+              tabindex="-1"
+            />
+            <label for="enable_auto_flag" class="switch"></label>
+          </div>
         </fieldset>
         <fieldset class="auto_play_config">
           <legend>Auto Play</legend>
@@ -1207,6 +1222,11 @@
               estimated probability used when the board is too large or complex
               to compute exact values in time (very rare in normal play).
             </li>
+            <li>
+              <strong>Auto flag</strong> (<code>G</code>): Instantly flags all
+              obvious mines directly deduced from open numbers (Basic logic
+              only).
+            </li>
           </ul>
 
           <h4>Auto Play</h4>
@@ -1280,6 +1300,10 @@
             <li>
               <code>P</code>: Pause or resume an in-progress game (auto-pauses
               when a menu or Help is open).
+            </li>
+            <li>
+              <code>G</code>: Auto-flag obvious mines directly deduced from open
+              numbers (when enabled).
             </li>
             <li>
               <code>Escape</code>: Close Help, active menu, or pause mode.
