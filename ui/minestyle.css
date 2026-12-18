@@ -538,10 +538,7 @@ fieldset legend {
 }
 
 .board_config {
-  grid-template-columns: repeat(3, auto);
-}
-.board_config .labeled_input {
-  grid-column: 1/4;
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .menu_backdrop {
@@ -776,6 +773,8 @@ input:invalid {
   text-align: right;
   outline: none;
   width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
 }
 .labeled_input input:focus,
 .labeled_input input:hover {

@@ -4467,9 +4467,7 @@ function getDocumentElements(win: Window) {
 
   const boardConfigMenu = new Menu(boardMenu, boardMenuPulldown, [
     [expertPreset, intermediatePreset, beginnerPreset],
-    [widthElement],
-    [heightElement],
-    [mineCountElement],
+    [widthElement, heightElement, mineCountElement],
     [noMineElement, openAreaElement, minePossibleElement],
     [noGuessElement],
     [multiWorkerHuntElement],
