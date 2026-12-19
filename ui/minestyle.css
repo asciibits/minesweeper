@@ -2550,6 +2550,11 @@ body.mobile_controls.touch_left .mobile_controls_bar {
   text-align: center;
 }
 
+#mobile_flag_mode.flag_disabled {
+  border-style: dashed;
+  opacity: 0.75;
+}
+
 .mobile_control_btn[aria-pressed='true'],
 .auto_play_btn[aria-pressed='true'] {
   background-color: var(--select-color);

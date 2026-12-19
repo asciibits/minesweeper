@@ -1145,6 +1145,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         } else {
           this.applyStartHint();
         }
+        this.updateMobileFlagModeButton();
         void this.resourcesReady.then(() => {
           this.minefieldBoardWrapper.classList.remove('blank');
         });
@@ -1155,6 +1156,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.bodyElement.classList.add('in_progress');
         this.updateBoardStats();
         this.syncOverScroll();
+        this.updateMobileFlagModeButton();
         break;
       case BoardEventType.CELLS_OPENED:
         this.requestBoardEncode(e.attributes);
@@ -1544,6 +1546,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
               this.processClick(pos, true, false);
             } else if (this.mobileFlagMode) {
               this.processClick(pos, false, true);
+            } else if (!this.game.isStarted()) {
+              this.processClick(pos, false, true);
             } else {
               this.processFlag(pos);
             }
@@ -1621,7 +1625,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
             this.processClick(pos, true, false);
           } else if (
             this.mobileControlsElement.checked &&
-            this.mobileFlagMode
+            this.mobileFlagMode &&
+            this.game.isStarted()
           ) {
             this.processFlag(pos);
           } else {
@@ -3007,6 +3012,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     this.syncMobileHintOverlays();
     this.syncOverScroll();
+    this.updateMobileFlagModeButton();
     this.settingsMenu?.ensureState();
   }
 
@@ -3634,10 +3640,30 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
   }
 
+  private updateMobileFlagModeButton() {
+    const isTempDisabled = this.mobileFlagMode && !this.game.isStarted();
+    this.mobileFlagModeButton.setAttribute(
+      'aria-pressed',
+      String(this.mobileFlagMode),
+    );
+    this.mobileFlagModeButton.classList.toggle('flag_disabled', isTempDisabled);
+    if (!this.mobileFlagMode) {
+      this.mobileFlagModeButton.textContent = '⛏️ Normal';
+      this.mobileFlagModeButton.title =
+        'Normal mode: tap to open, hold to flag';
+    } else if (isTempDisabled) {
+      this.mobileFlagModeButton.textContent = '🚩 Flag (1st: ⛏️)';
+      this.mobileFlagModeButton.title =
+        'Flag mode is active, but first click on a new board will open a cell';
+    } else {
+      this.mobileFlagModeButton.textContent = '🚩 Flag';
+      this.mobileFlagModeButton.title = 'Flag mode: tap to flag, hold to open';
+    }
+  }
+
   private setMobileFlagMode(flagMode: boolean) {
     this.mobileFlagMode = flagMode;
-    this.mobileFlagModeButton.setAttribute('aria-pressed', String(flagMode));
-    this.mobileFlagModeButton.textContent = flagMode ? '🚩 Flag' : '⛏️ Normal';
+    this.updateMobileFlagModeButton();
   }
 
   private setOverScroll(enabled: boolean) {
