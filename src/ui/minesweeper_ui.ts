@@ -765,18 +765,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
         syncOverlayPause();
         e.preventDefault();
         e.stopPropagation();
-      }
-    });
-    elements.shareMenu.addEventListener('focusout', () => {
-      if (!isVisible(elements.shareMenu)) return;
-      setTimeout(() => {
-        if (!isVisible(elements.shareMenu)) return;
-        const active = this.win.document.activeElement;
-        if (!active || !elements.shareMenu.contains(active)) {
+      } else if (e.key === 'Tab') {
+        if (e.shiftKey && e.target === elements.shareBoardCopy) {
+          hideShareMenu();
+          elements.shareButton.focus();
+          syncOverlayPause();
+          e.preventDefault();
+        } else if (!e.shiftKey && e.target === elements.shareViewCopy) {
           hideShareMenu();
           syncOverlayPause();
         }
-      }, 0);
+      }
     });
     const toggleShare = () => {
       if (isVisible(elements.shareMenu)) {
@@ -4229,16 +4228,6 @@ class Menu {
         e.stopPropagation();
       }
     });
-    this.menu.addEventListener('focusout', () => {
-      if (!this.isOpen()) return;
-      setTimeout(() => {
-        if (!this.isOpen()) return;
-        const active = this.menu.ownerDocument.activeElement;
-        if (!active || !this.menu.contains(active)) {
-          this.close();
-        }
-      }, 0);
-    });
     this.menu.addEventListener('change', () => {
       if (this.isOpen()) {
         this.ensureState();
@@ -4326,11 +4315,15 @@ class Menu {
           if (currentIndex > 0) {
             tabbable[currentIndex - 1].focus();
             e.preventDefault();
+          } else {
+            this.close();
           }
         } else {
           if (currentIndex < tabbable.length - 1) {
             tabbable[currentIndex + 1].focus();
             e.preventDefault();
+          } else {
+            this.close();
           }
         }
       }
