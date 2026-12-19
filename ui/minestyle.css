@@ -537,6 +537,99 @@ fieldset legend {
   grid-template-columns: auto min-content;
 }
 
+.settings_fold_section {
+  position: relative;
+  margin-top: 0.8rem;
+  border: 0.05rem solid var(--text-color);
+  border-radius: 0.5rem;
+  transition: border-color 0.2s ease;
+}
+
+.settings_fold_toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  background: none;
+  border: none;
+  color: var(--text-color);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.settings_fold_toggle:hover,
+.settings_fold_toggle:focus-visible {
+  color: var(--text-highlight);
+}
+
+.settings_fold_toggle:focus-visible {
+  outline: dashed 0.05rem var(--text-highlight);
+}
+
+.settings_fold_chevron {
+  display: inline-block;
+  font-size: 0.8rem;
+  transition: transform 0.2s ease;
+}
+
+.settings_fold_section.expanded .settings_fold_chevron {
+  transform: rotate(90deg);
+}
+
+.settings_fold_body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+  transition:
+    grid-template-rows 0.2s ease,
+    opacity 0.2s ease,
+    visibility 0.2s ease;
+}
+
+.settings_fold_section.expanded .settings_fold_body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: inherit;
+  pointer-events: inherit;
+}
+
+.settings_fold_content {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 0.65rem;
+  border-top: 0 solid transparent;
+  display: grid;
+  gap: 0.7rem;
+  transition:
+    padding 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.settings_fold_section.expanded .settings_fold_content {
+  padding: 0.5rem 0.65rem 0.65rem;
+  border-top: 0.05rem solid var(--text-subdued);
+}
+
+.settings_fold_content.play_style,
+.settings_fold_content.touch_controls_config,
+.settings_fold_content.auto_play_config {
+  margin-top: 0;
+  grid-template-columns: auto min-content;
+}
+
+.settings_fold_content.hints_config {
+  margin-top: 0;
+  grid-template-columns: auto min-content min-content;
+  align-items: center;
+}
+
 .board_config {
   grid-template-columns: repeat(3, 1fr);
 }
@@ -1423,12 +1516,19 @@ body.hunting * {
   justify-self: end;
 }
 
-.difficulty_level_row select:hover,
-.difficulty_level_row select:focus,
-.auto_play_config select:hover,
-.auto_play_config select:focus {
+.difficulty_level_row select:hover:not(:disabled),
+.difficulty_level_row select:focus:not(:disabled),
+.auto_play_config select:hover:not(:disabled),
+.auto_play_config select:focus:not(:disabled) {
   color: var(--text-highlight);
   border-color: var(--text-highlight);
+}
+
+.auto_play_config select:disabled {
+  color: var(--text-subdued);
+  border-color: var(--text-subdued);
+  opacity: 0.55;
+  cursor: default;
 }
 
 .difficulty_level_row select option,
@@ -2259,28 +2359,6 @@ body.mobile_controls.touch_left.auto_play_enabled.in_progress:not(
 
 .auto_play_config {
   margin-top: 0.8rem;
-  transition: row-gap 0.2s ease;
-}
-
-body:not(.auto_play_enabled) .auto_play_config {
-  row-gap: 0;
-}
-
-.auto_play_dependent_row {
-  max-height: 3rem;
-  opacity: 1;
-  overflow: hidden;
-  transition:
-    max-height 0.2s ease,
-    opacity 0.2s ease,
-    margin-top 0.2s ease;
-}
-
-body:not(.auto_play_enabled) .auto_play_dependent_row {
-  max-height: 0;
-  opacity: 0;
-  margin-top: 0;
-  pointer-events: none;
 }
 
 .auto_play_until_group {
@@ -2394,9 +2472,14 @@ body.mobile_controls.touch_left .mobile_controls_bar {
   padding: 0 0.5rem 0 0.35rem;
 }
 
-.touch_delay_box:hover,
-.touch_delay_box:focus-within {
+.touch_delay_box:hover:not(:has(input:disabled)),
+.touch_delay_box:focus-within:not(:has(input:disabled)) {
   border-color: var(--text-highlight);
+}
+
+.touch_delay_box:has(input:disabled) {
+  border-color: var(--text-subdued);
+  opacity: 0.55;
 }
 
 .touch_delay_box input {
@@ -2412,9 +2495,14 @@ body.mobile_controls.touch_left .mobile_controls_bar {
   outline: none;
 }
 
-.touch_delay_box:hover input,
-.touch_delay_box:focus-within input {
+.touch_delay_box:hover input:not(:disabled),
+.touch_delay_box:focus-within input:not(:disabled) {
   color: var(--text-highlight);
+}
+
+.touch_delay_box input:disabled {
+  color: var(--text-subdued);
+  cursor: default;
 }
 
 .input_unit {
@@ -2436,29 +2524,10 @@ body.mobile_controls.touch_left .mobile_controls_bar {
   font-size: 0.8rem;
 }
 
-.touch_dependent_row {
-  max-height: 3rem;
-  opacity: 1;
-  overflow: hidden;
-  transition:
-    max-height 0.2s ease,
-    opacity 0.2s ease,
-    margin-top 0.2s ease;
-}
-
-.touch_controls_config {
-  transition: row-gap 0.2s ease;
-}
-
-body:not(.mobile_controls) .touch_controls_config {
-  row-gap: 0;
-}
-
-body:not(.mobile_controls) .touch_dependent_row {
-  max-height: 0;
-  opacity: 0;
-  margin-top: 0;
-  pointer-events: none;
+.touch_side_row:has(input:disabled),
+.touch_delay_row:has(:disabled) {
+  color: var(--text-subdued);
+  opacity: 0.6;
 }
 
 .mobile_control_btn,

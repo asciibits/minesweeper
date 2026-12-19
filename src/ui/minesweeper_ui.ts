@@ -188,6 +188,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly enableAutoFlagElement: HTMLInputElement;
   private readonly enableHintFaceElement: HTMLInputElement;
   private readonly enableEmojiAnimationsElement: HTMLInputElement;
+  private readonly playStyleSection: HTMLElement;
+  private readonly playStyleToggle: HTMLButtonElement;
+  private readonly touchControlsSection: HTMLElement;
+  private readonly touchControlsToggle: HTMLButtonElement;
+  private readonly hintsSection: HTMLElement;
+  private readonly hintsToggle: HTMLButtonElement;
+  private readonly autoPlaySection: HTMLElement;
+  private readonly autoPlayToggle: HTMLButtonElement;
+  private readonly emojiSection: HTMLElement;
+  private readonly emojiToggle: HTMLButtonElement;
   private readonly enableAutoPlayElement: HTMLInputElement;
   private readonly autoPlayDelayMsElement: HTMLInputElement;
   private readonly autoPlayChordStrategySelect: HTMLSelectElement;
@@ -216,9 +226,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
     identifier: number;
     screenX: number;
     screenY: number;
+    clientX: number;
+    clientY: number;
   };
   private longPressTimer?: ReturnType<typeof setTimeout>;
   private longPressTriggered = false;
+  private touchPanning = false;
+  private isScrolling = false;
+  private scrollEndTimer?: ReturnType<typeof setTimeout>;
+  private activeTouchIdentifiers = new Set<number>();
   private pinchStartDist?: number;
   private pinchStartZoom = 1;
   private spacePanKeyHeld = false;
@@ -330,16 +346,35 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.wrBbbvLabel = elements.wrBbbvLabel;
     this.advancedCriteriaSection = elements.advancedCriteriaSection;
     this.advancedCriteriaToggle = elements.advancedCriteriaToggle;
+    this.playStyleSection = elements.playStyleSection;
+    this.playStyleToggle = elements.playStyleToggle;
+    this.touchControlsSection = elements.touchControlsSection;
+    this.touchControlsToggle = elements.touchControlsToggle;
+    this.hintsSection = elements.hintsSection;
+    this.hintsToggle = elements.hintsToggle;
+    this.autoPlaySection = elements.autoPlaySection;
+    this.autoPlayToggle = elements.autoPlayToggle;
+    this.emojiSection = elements.emojiSection;
+    this.emojiToggle = elements.emojiToggle;
+
+    const bindFoldToggle = (
+      toggle: HTMLButtonElement,
+      section: HTMLElement,
+    ) => {
+      toggle.addEventListener('click', () => {
+        const expanded = section.classList.toggle('expanded');
+        toggle.setAttribute('aria-expanded', String(expanded));
+      });
+    };
+    bindFoldToggle(this.advancedCriteriaToggle, this.advancedCriteriaSection);
+    bindFoldToggle(this.playStyleToggle, this.playStyleSection);
+    bindFoldToggle(this.touchControlsToggle, this.touchControlsSection);
+    bindFoldToggle(this.hintsToggle, this.hintsSection);
+    bindFoldToggle(this.autoPlayToggle, this.autoPlaySection);
+    bindFoldToggle(this.emojiToggle, this.emojiSection);
+
     this.difficultyLevelsSummary = elements.difficultyLevelsSummary;
     this.difficultyLevelElements = elements.difficultyLevelElements;
-    this.advancedCriteriaToggle.addEventListener('click', () => {
-      const expanded =
-        this.advancedCriteriaSection.classList.toggle('expanded');
-      this.advancedCriteriaToggle.setAttribute(
-        'aria-expanded',
-        String(expanded),
-      );
-    });
     this.huntEstimateElement = elements.huntEstimateElement;
     this.resetCriteriaElement = elements.resetCriteriaElement;
     this.wrBbbvElement.addEventListener('change', () => {
@@ -632,6 +667,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.cellMouseDownButtons = 0;
       this.clearLongPressTimer();
       this.clearHintOverlays();
+      this.touchPanning = false;
+      this.isScrolling = false;
+      this.cellTouchStart = undefined;
+      this.activeTouchIdentifiers.clear();
     });
 
     this.helpDialog = elements.helpDialog;
@@ -924,6 +963,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.clearMousePan();
     });
     this.setupDesktopPan();
+    this.setupTouchPan();
 
     this.tooltipElement = win.document.createElement('div');
     this.tooltipElement.className = 'tooltip';
@@ -1326,6 +1366,67 @@ class MinesweeperUi implements EncodeBoardIdListener {
     event.preventDefault();
   }
 
+  private startTouchPan() {
+    this.touchPanning = true;
+    this.clearLongPressTimer();
+    this.cellTouchStart = undefined;
+    this.longPressTriggered = false;
+  }
+
+  private handleMinefieldScroll() {
+    this.isScrolling = true;
+    if (this.cellTouchStart || this.activeTouchIdentifiers.size > 0) {
+      this.startTouchPan();
+    }
+    clearTimeout(this.scrollEndTimer);
+    this.scrollEndTimer = setTimeout(() => {
+      this.handleMinefieldScrollEnd();
+    }, 120);
+  }
+
+  private handleMinefieldScrollEnd() {
+    clearTimeout(this.scrollEndTimer);
+    this.isScrolling = false;
+    if (this.activeTouchIdentifiers.size === 0) {
+      this.touchPanning = false;
+    }
+  }
+
+  private setupTouchPan() {
+    this.minefieldScrollElement.addEventListener(
+      'scroll',
+      () => this.handleMinefieldScroll(),
+      {passive: true},
+    );
+    this.minefieldScrollElement.addEventListener(
+      'scrollend',
+      () => this.handleMinefieldScrollEnd(),
+      {passive: true},
+    );
+    this.minefieldScrollElement.addEventListener(
+      'touchstart',
+      e => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          this.activeTouchIdentifiers.add(e.changedTouches[i].identifier);
+        }
+      },
+      {passive: true},
+    );
+    const onTouchEnd = (e: TouchEvent) => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        this.activeTouchIdentifiers.delete(e.changedTouches[i].identifier);
+      }
+      if (e.touches.length === 0) {
+        this.activeTouchIdentifiers.clear();
+        if (!this.isScrolling) {
+          this.touchPanning = false;
+        }
+      }
+    };
+    this.win.addEventListener('touchend', onTouchEnd, {passive: true});
+    this.win.addEventListener('touchcancel', onTouchEnd, {passive: true});
+  }
+
   private clearLongPressTimer() {
     if (this.longPressTimer !== undefined) {
       clearTimeout(this.longPressTimer);
@@ -1342,9 +1443,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const touches = event.touches.length ? event.touches : event.changedTouches;
     if (touches.length !== 1) {
       // only handle single press
-      this.clearLongPressTimer();
-      this.cellTouchStart = undefined;
-      this.longPressTriggered = false;
+      this.startTouchPan();
       return;
     }
     const touch = touches[0];
@@ -1353,20 +1452,27 @@ class MinesweeperUi implements EncodeBoardIdListener {
       touch.identifier !== this.cellTouchStart.identifier
     ) {
       // different touch action - clear the start state
-      this.clearLongPressTimer();
-      this.cellTouchStart = undefined;
-      this.longPressTriggered = false;
+      this.startTouchPan();
     }
 
     switch (event.type) {
       case 'touchstart': {
+        this.activeTouchIdentifiers.add(touch.identifier);
         this.clearLongPressTimer();
         this.longPressTriggered = false;
-        const {identifier, screenX, screenY} = touch;
+
+        if (this.touchPanning || this.isScrolling) {
+          this.startTouchPan();
+          return;
+        }
+
+        const {identifier, screenX, screenY, clientX, clientY} = touch;
         this.cellTouchStart = {
           identifier,
           screenX,
           screenY,
+          clientX,
+          clientY,
         };
         if (
           this.mobileControlsElement.checked &&
@@ -1376,6 +1482,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
             this.longPressTimer = undefined;
             if (
               !this.cellTouchStart ||
+              this.touchPanning ||
+              this.isScrolling ||
               this.bodyElement.classList.contains('paused')
             ) {
               return;
@@ -1396,23 +1504,44 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
       case 'touchmove': {
         if (!this.cellTouchStart) return;
-        const dx = Math.abs(touch.screenX - this.cellTouchStart.screenX);
-        const dy = Math.abs(touch.screenY - this.cellTouchStart.screenY);
-        if (dx > 12 || dy > 12) {
-          this.clearLongPressTimer();
+        const dx = touch.clientX - this.cellTouchStart.clientX;
+        const dy = touch.clientY - this.cellTouchStart.clientY;
+        const sDx = touch.screenX - this.cellTouchStart.screenX;
+        const sDy = touch.screenY - this.cellTouchStart.screenY;
+        const dist = Math.max(Math.hypot(dx, dy), Math.hypot(sDx, sDy));
+        if (dist >= 6) {
+          this.startTouchPan();
         }
         return;
       }
-      case 'touchcancel':
+      case 'touchcancel': {
+        this.activeTouchIdentifiers.delete(touch.identifier);
         this.clearLongPressTimer();
         this.cellTouchStart = undefined;
         this.longPressTriggered = false;
+        this.suppressNextCellMouseUp = true;
+        if (event.touches.length === 0 && !this.isScrolling) {
+          this.touchPanning = false;
+        }
         return;
+      }
       case 'touchend': {
+        this.activeTouchIdentifiers.delete(touch.identifier);
         this.clearLongPressTimer();
         if (this.longPressTriggered) {
           this.longPressTriggered = false;
           this.cellTouchStart = undefined;
+          if (event.cancelable) {
+            event.preventDefault();
+          }
+          return;
+        }
+        if (this.touchPanning) {
+          this.cellTouchStart = undefined;
+          if (event.touches.length === 0 && !this.isScrolling) {
+            this.touchPanning = false;
+          }
+          this.suppressNextCellMouseUp = true;
           if (event.cancelable) {
             event.preventDefault();
           }
@@ -1429,8 +1558,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
           height: 0,
         };
         const scale = this.win.visualViewport?.scale ?? 1;
-        const dx = Math.abs(touch.screenX - this.cellTouchStart.screenX);
-        const dy = Math.abs(touch.screenY - this.cellTouchStart.screenY);
+        const dx = Math.abs(touch.clientX - this.cellTouchStart.clientX);
+        const dy = Math.abs(touch.clientY - this.cellTouchStart.clientY);
         this.cellTouchStart = undefined;
         if (dx <= width * scale && dy <= height * scale) {
           // we have a legit touch!
@@ -2816,6 +2945,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private setMobileControls(enabled: boolean) {
     this.mobileControlsElement.checked = enabled;
     this.overScrollElement.disabled = !enabled;
+    this.mobileSideLeft.disabled = !enabled;
+    this.mobileSideRight.disabled = !enabled;
+    this.mobileLongPressMsElement.disabled = !enabled;
     this.bodyElement.classList.toggle('mobile_controls', enabled);
     if (!enabled) {
       this.setMobileFlagMode(false);
@@ -2851,6 +2983,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (!enabled) {
       this.stopAutoPlay();
     }
+    this.syncAutoPlaySettingsUI();
     this.syncOverScroll();
   }
 
@@ -2876,6 +3009,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private syncAutoPlaySettingsUI() {
+    const autoPlayEnabled = this.enableAutoPlayElement.checked;
+    this.autoPlayDelayMsElement.disabled = !autoPlayEnabled;
+    this.autoPlayChordStrategySelect.disabled = !autoPlayEnabled;
+    this.autoPlayFlagLevelSelect.disabled = !autoPlayEnabled;
+
     const chordStrategy = this.autoPlayChordStrategySelect
       .value as AutoPlayChordStrategy;
     const noFlagsOption = this.autoPlayFlagLevelSelect.querySelector(
@@ -2893,7 +3031,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
 
     const isNoFlags = this.autoPlayFlagLevelSelect.value === 'NO_FLAGS';
-    this.autoPlayIncludeMinesElement.disabled = isNoFlags;
+    this.autoPlayIncludeMinesElement.disabled = !autoPlayEnabled || isNoFlags;
     this.autoPlayIncludeMinesElement
       .closest('.no_guess_row')
       ?.classList.toggle('disabled', isNoFlags);
@@ -3528,8 +3666,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       'touchstart',
       e => {
         if (this.mobileControlsElement.checked && e.touches.length === 2) {
-          this.clearLongPressTimer();
-          this.cellTouchStart = undefined;
+          this.startTouchPan();
           this.pinchStartDist = getDist(e.touches[0], e.touches[1]);
           this.pinchStartZoom = this.boardZoom;
         }
@@ -3558,6 +3695,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (this.pinchStartDist !== undefined && e.touches.length < 2) {
         this.pinchStartDist = undefined;
         this.saveState();
+        if (e.touches.length === 0 && !this.isScrolling) {
+          this.touchPanning = false;
+        }
       }
     };
     this.mineFieldBoard.addEventListener('touchend', endPinch);
@@ -4006,6 +4146,9 @@ class DigitalDisplay {
 }
 
 function isElementVisible(el: HTMLElement): boolean {
+  if ((el as HTMLInputElement).disabled) {
+    return false;
+  }
   if (typeof el.checkVisibility === 'function') {
     return el.checkVisibility({checkVisibilityCSS: true});
   }
@@ -4482,6 +4625,37 @@ function getDocumentElements(win: Window) {
     'stop_hunt',
   ) as HTMLButtonElement;
 
+  const playStyleSection = win.document.getElementById(
+    'play_style_section',
+  ) as HTMLElement;
+  const playStyleToggle = win.document.getElementById(
+    'play_style_toggle',
+  ) as HTMLButtonElement;
+  const touchControlsSection = win.document.getElementById(
+    'touch_controls_section',
+  ) as HTMLElement;
+  const touchControlsToggle = win.document.getElementById(
+    'touch_controls_toggle',
+  ) as HTMLButtonElement;
+  const hintsSection = win.document.getElementById(
+    'hints_section',
+  ) as HTMLElement;
+  const hintsToggle = win.document.getElementById(
+    'hints_toggle',
+  ) as HTMLButtonElement;
+  const autoPlaySection = win.document.getElementById(
+    'auto_play_section',
+  ) as HTMLElement;
+  const autoPlayToggle = win.document.getElementById(
+    'auto_play_toggle',
+  ) as HTMLButtonElement;
+  const emojiSection = win.document.getElementById(
+    'emoji_section',
+  ) as HTMLElement;
+  const emojiToggle = win.document.getElementById(
+    'emoji_toggle',
+  ) as HTMLButtonElement;
+
   const boardConfigMenu = new Menu(boardMenu, boardMenuPulldown, [
     [expertPreset, intermediatePreset, beginnerPreset],
     [widthElement, heightElement, mineCountElement],
@@ -4499,23 +4673,28 @@ function getDocumentElements(win: Window) {
   const settingsMenu = new Menu(settingsMenuElement, settingsMenuPulldown, [
     [systemColor, lightColor, darkColor],
     [heavenFate, normalFate, hellFate],
+    [playStyleToggle],
     [allowUndoElement],
     [singleClickChordElement],
     [allowFlagChordElement],
     [openOnPressElement],
+    [touchControlsToggle],
     [mobileControlsElement],
     [mobileSideLeft, mobileSideRight],
     [mobileLongPressMsElement],
     [overScrollElement],
+    [hintsToggle],
     [enableSingleHintElement],
     [enableInferencesElement],
     [enableProbabilitiesElement],
     [enableAutoFlagElement],
+    [autoPlayToggle],
     [enableAutoPlayElement],
     [autoPlayDelayMsElement],
     [autoPlayChordStrategySelect],
     [autoPlayIncludeMinesElement],
     [autoPlayFlagLevelSelect],
+    [emojiToggle],
     [enableHintFaceElement],
     [enableEmojiAnimationsElement],
     [menuHelpButton],
@@ -4556,6 +4735,16 @@ function getDocumentElements(win: Window) {
     huntBubbleMainElement,
     huntBubbleBestElement,
     stopHuntElement,
+    playStyleSection,
+    playStyleToggle,
+    touchControlsSection,
+    touchControlsToggle,
+    hintsSection,
+    hintsToggle,
+    autoPlaySection,
+    autoPlayToggle,
+    emojiSection,
+    emojiToggle,
     expertPreset,
     intermediatePreset,
     beginnerPreset,

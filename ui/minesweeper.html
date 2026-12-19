@@ -56,7 +56,11 @@
           <em>Note:</em> Changes will apply to next game
         </div>
         <fieldset class="board_config">
-          <legend>Board Configuration</legend>
+          <legend
+            title="Board dimensions and mine count: choose a standard preset or enter custom dimensions"
+          >
+            Board Configuration
+          </legend>
           <button
             class="persistent_button"
             id="expert_preset"
@@ -116,7 +120,11 @@
           </fieldset>
         </fieldset>
         <fieldset class="opening_style">
-          <legend>Opening Style</legend>
+          <legend
+            title="First-click guarantee: guaranteed opening area, single safe cell, or random starting square"
+          >
+            Opening Style
+          </legend>
           <div class="radio_group">
             <input
               id="no_mine"
@@ -167,7 +175,11 @@
           </div>
         </fieldset>
         <fieldset class="board_criteria">
-          <legend>Board Criteria</legend>
+          <legend
+            title="Board hunt filters: enforce no-guess boards, difficulty score range, 3BV benchmark, and deduction rules"
+          >
+            Board Criteria
+          </legend>
           <div
             class="no_guess_row"
             title="Generate a board that is completely solvable without guessing"
@@ -224,6 +236,7 @@
               aria-expanded="false"
               aria-controls="advanced_criteria_body"
               tabindex="-1"
+              title="Advanced board criteria: multi-worker hunt, 3BV click benchmark range, and deduction rules"
             >
               <span class="advanced_criteria_toggle_label">Advanced</span>
               <span class="advanced_criteria_chevron" aria-hidden="true"
@@ -299,7 +312,10 @@
                   class="difficulty_levels_section"
                   id="difficulty_levels_section"
                 >
-                  <div class="difficulty_levels_header">
+                  <div
+                    class="difficulty_levels_header"
+                    title="Filter boards by deduction techniques: require, allow, or prohibit specific logic rules"
+                  >
                     <span>Difficulty Levels</span>
                     <span
                       id="difficulty_levels_summary"
@@ -457,7 +473,11 @@
     <div id="settings_menu" class="menu">
       <div class="menu_content">
         <fieldset class="color_palette radio_group">
-          <legend>Color Palette</legend>
+          <legend
+            title="Display theme: choose between System default, Light, or Dark color schemes"
+          >
+            Color Palette
+          </legend>
           <input
             id="system_color"
             type="radio"
@@ -505,7 +525,11 @@
           </div>
         </fieldset>
         <fieldset class="fate_mode radio_group">
-          <legend>Fate</legend>
+          <legend
+            title="Outcome of guesses: Heaven (guesses always succeed), Normal (standard random chance), or Hell (guesses always detonate)"
+          >
+            Fate
+          </legend>
           <input
             id="heaven_fate"
             type="radio"
@@ -553,368 +577,450 @@
             >
           </div>
         </fieldset>
-        <fieldset class="play_style" role="presentation">
-          <legend>Play style</legend>
-          <div class="no_guess_row">
-            <label
-              for="allow_undo"
-              class="switch_label"
-              title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
-            >
-              Back-button undo
-            </label>
-            <input
-              type="checkbox"
-              id="allow_undo"
-              checked
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label
-              for="allow_undo"
-              class="switch"
-              title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
-            ></label>
+        <div class="settings_fold_section" id="play_style_section">
+          <button
+            type="button"
+            id="play_style_toggle"
+            class="settings_fold_toggle"
+            aria-expanded="false"
+            aria-controls="play_style_body"
+            tabindex="-1"
+            title="Gameplay controls: move undo, single-click and right-click chording, and open-on-press behavior"
+          >
+            <span class="settings_fold_toggle_label">Play style</span>
+            <span class="settings_fold_chevron" aria-hidden="true">▸</span>
+          </button>
+          <div id="play_style_body" class="settings_fold_body">
+            <div class="settings_fold_content play_style">
+              <div class="no_guess_row">
+                <label
+                  for="allow_undo"
+                  class="switch_label"
+                  title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
+                >
+                  Back-button undo
+                </label>
+                <input
+                  type="checkbox"
+                  id="allow_undo"
+                  checked
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label
+                  for="allow_undo"
+                  class="switch"
+                  title="Use browser back/forward buttons to undo or redo moves, including game-ending moves"
+                ></label>
+              </div>
+              <div class="no_guess_row">
+                <label
+                  for="single_click_chord"
+                  class="switch_label"
+                  title="Chord open cells with a single primary click instead of pressing both buttons"
+                >
+                  Single-click chord
+                </label>
+                <input
+                  type="checkbox"
+                  id="single_click_chord"
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label
+                  for="single_click_chord"
+                  class="switch"
+                  title="Chord open cells with a single primary click instead of pressing both buttons"
+                ></label>
+              </div>
+              <div class="no_guess_row">
+                <label
+                  for="allow_flag_chord"
+                  class="switch_label"
+                  title="Allow the secondary (flag) button to chord when clicked on an open cell"
+                >
+                  Right-click chord
+                </label>
+                <input
+                  type="checkbox"
+                  id="allow_flag_chord"
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label
+                  for="allow_flag_chord"
+                  class="switch"
+                  title="Allow the secondary (flag) button to chord when clicked on an open cell"
+                ></label>
+              </div>
+              <div class="no_guess_row">
+                <label
+                  for="open_on_press"
+                  class="switch_label"
+                  title="Open cells immediately on mouse press rather than waiting for release"
+                >
+                  Open on press
+                </label>
+                <input
+                  type="checkbox"
+                  id="open_on_press"
+                  checked
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label
+                  for="open_on_press"
+                  class="switch"
+                  title="Open cells immediately on mouse press rather than waiting for release"
+                ></label>
+              </div>
+            </div>
           </div>
-          <div class="no_guess_row">
-            <label
-              for="single_click_chord"
-              class="switch_label"
-              title="Chord open cells with a single primary click instead of pressing both buttons"
-            >
-              Single-click chord
-            </label>
-            <input
-              type="checkbox"
-              id="single_click_chord"
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label
-              for="single_click_chord"
-              class="switch"
-              title="Chord open cells with a single primary click instead of pressing both buttons"
-            ></label>
-          </div>
-          <div class="no_guess_row">
-            <label
-              for="allow_flag_chord"
-              class="switch_label"
-              title="Allow the secondary (flag) button to chord when clicked on an open cell"
-            >
-              Right-click chord
-            </label>
-            <input
-              type="checkbox"
-              id="allow_flag_chord"
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label
-              for="allow_flag_chord"
-              class="switch"
-              title="Allow the secondary (flag) button to chord when clicked on an open cell"
-            ></label>
-          </div>
-          <div class="no_guess_row">
-            <label
-              for="open_on_press"
-              class="switch_label"
-              title="Open cells immediately on mouse press rather than waiting for release"
-            >
-              Open on press
-            </label>
-            <input
-              type="checkbox"
-              id="open_on_press"
-              checked
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label
-              for="open_on_press"
-              class="switch"
-              title="Open cells immediately on mouse press rather than waiting for release"
-            ></label>
-          </div>
-        </fieldset>
-        <fieldset class="touch_controls_config">
-          <legend>Touch Controls</legend>
-          <div class="no_guess_row">
-            <label
-              for="mobile_controls"
-              class="switch_label"
-              title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
-            >
-              Enabled
-            </label>
-            <input
-              type="checkbox"
-              id="mobile_controls"
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label
-              for="mobile_controls"
-              class="switch"
-              title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
-            ></label>
-          </div>
-          <div class="touch_side_row touch_dependent_row" id="touch_side_row">
-            <span>Touch bar side</span>
-            <div class="radio_group touch_side_group">
-              <input
-                id="mobile_side_left"
-                type="radio"
-                name="mobile_side"
-                value="LEFT"
-                tabindex="-1"
-              />
-              <label
-                for="mobile_side_left"
-                class="radio_group_item"
-                title="Place touch controls on the bottom-left for left-handed use"
-                >Left</label
+        </div>
+        <div class="settings_fold_section" id="touch_controls_section">
+          <button
+            type="button"
+            id="touch_controls_toggle"
+            class="settings_fold_toggle"
+            aria-expanded="false"
+            aria-controls="touch_controls_body"
+            tabindex="-1"
+            title="Mobile and touchscreen controls: on-screen touch bar, hand orientation, long-press timing, and over-scroll"
+          >
+            <span class="settings_fold_toggle_label">Touch Controls</span>
+            <span class="settings_fold_chevron" aria-hidden="true">▸</span>
+          </button>
+          <div id="touch_controls_body" class="settings_fold_body">
+            <div class="settings_fold_content touch_controls_config">
+              <div class="no_guess_row">
+                <label
+                  for="mobile_controls"
+                  class="switch_label"
+                  title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
+                >
+                  Enabled
+                </label>
+                <input
+                  type="checkbox"
+                  id="mobile_controls"
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label
+                  for="mobile_controls"
+                  class="switch"
+                  title="Show mobile touch bar (flag mode, hints, board zoom) and enable tap-and-hold"
+                ></label>
+              </div>
+              <div
+                class="touch_side_row touch_dependent_row"
+                id="touch_side_row"
               >
-              <input
-                id="mobile_side_right"
-                type="radio"
-                name="mobile_side"
-                value="RIGHT"
-                checked
-                tabindex="-1"
-              />
-              <label
-                for="mobile_side_right"
-                class="radio_group_item"
-                title="Place touch controls on the bottom-right for right-handed use"
-                >Right</label
+                <span>Touch bar side</span>
+                <div class="radio_group touch_side_group">
+                  <input
+                    id="mobile_side_left"
+                    type="radio"
+                    name="mobile_side"
+                    value="LEFT"
+                    tabindex="-1"
+                  />
+                  <label
+                    for="mobile_side_left"
+                    class="radio_group_item"
+                    title="Place touch controls on the bottom-left for left-handed use"
+                    >Left</label
+                  >
+                  <input
+                    id="mobile_side_right"
+                    type="radio"
+                    name="mobile_side"
+                    value="RIGHT"
+                    checked
+                    tabindex="-1"
+                  />
+                  <label
+                    for="mobile_side_right"
+                    class="radio_group_item"
+                    title="Place touch controls on the bottom-right for right-handed use"
+                    >Right</label
+                  >
+                </div>
+              </div>
+              <div
+                class="touch_delay_row touch_dependent_row"
+                title="How long to press and hold before triggering the alternate action (150–1500 ms)"
               >
+                <label for="mobile_long_press_ms">Long-press delay</label>
+                <div class="touch_delay_box">
+                  <input
+                    type="number"
+                    id="mobile_long_press_ms"
+                    min="150"
+                    max="1500"
+                    step="50"
+                    value="300"
+                    size="4"
+                    tabindex="-1"
+                  />
+                  <span class="input_unit" aria-hidden="true">ms</span>
+                </div>
+              </div>
+              <div class="no_guess_row touch_dependent_row">
+                <label
+                  for="over_scroll"
+                  class="switch_label"
+                  title="Allow scrolling up to half a screen past the edges of the board"
+                >
+                  Over-scroll
+                </label>
+                <input
+                  type="checkbox"
+                  id="over_scroll"
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label
+                  for="over_scroll"
+                  class="switch"
+                  title="Allow scrolling up to half a screen past the edges of the board"
+                ></label>
+              </div>
             </div>
           </div>
-          <div
-            class="touch_delay_row touch_dependent_row"
-            title="How long to press and hold before triggering the alternate action (150–1500 ms)"
+        </div>
+        <div class="settings_fold_section" id="hints_section">
+          <button
+            type="button"
+            id="hints_toggle"
+            class="settings_fold_toggle"
+            aria-expanded="false"
+            aria-controls="hints_body"
+            tabindex="-1"
+            title="Visual solver hints: single hint (Shift), all inferences (Ctrl), probabilities (Alt), and auto-flag (G)"
           >
-            <label for="mobile_long_press_ms">Long-press delay</label>
-            <div class="touch_delay_box">
-              <input
-                type="number"
-                id="mobile_long_press_ms"
-                min="150"
-                max="1500"
-                step="50"
-                value="300"
-                size="4"
-                tabindex="-1"
-              />
-              <span class="input_unit" aria-hidden="true">ms</span>
+            <span class="settings_fold_toggle_label">Hints</span>
+            <span class="settings_fold_chevron" aria-hidden="true">▸</span>
+          </button>
+          <div id="hints_body" class="settings_fold_body">
+            <div class="settings_fold_content hints_config">
+              <div
+                class="hint_row"
+                title="Highlight a single safe cell (or best guess)"
+              >
+                <label for="enable_single_hint" class="switch_label"
+                  >Single hint</label
+                >
+                <span class="hint_key_label">Shift</span>
+                <input
+                  type="checkbox"
+                  id="enable_single_hint"
+                  class="switch_control"
+                  checked
+                  tabindex="-1"
+                />
+                <label for="enable_single_hint" class="switch"></label>
+              </div>
+              <div
+                class="hint_row"
+                title="Highlight all logically inferred safe and mine cells"
+              >
+                <label for="enable_inferences" class="switch_label"
+                  >All inferences</label
+                >
+                <span class="hint_key_label">Ctrl</span>
+                <input
+                  type="checkbox"
+                  id="enable_inferences"
+                  class="switch_control"
+                  checked
+                  tabindex="-1"
+                />
+                <label for="enable_inferences" class="switch"></label>
+              </div>
+              <div
+                class="hint_row"
+                title="Show mine probability (0-100) in unopened cells"
+              >
+                <label for="enable_probabilities" class="switch_label"
+                  >Probabilities</label
+                >
+                <span class="hint_key_label">Alt</span>
+                <input
+                  type="checkbox"
+                  id="enable_probabilities"
+                  class="switch_control"
+                  checked
+                  tabindex="-1"
+                />
+                <label for="enable_probabilities" class="switch"></label>
+              </div>
+              <div
+                class="hint_row"
+                title="Auto flag (G): Instantly flag obvious mines directly deduced from open numbers"
+              >
+                <label for="enable_auto_flag" class="switch_label"
+                  >Auto flag</label
+                >
+                <span class="hint_key_label">G</span>
+                <input
+                  type="checkbox"
+                  id="enable_auto_flag"
+                  class="switch_control"
+                  checked
+                  tabindex="-1"
+                />
+                <label for="enable_auto_flag" class="switch"></label>
+              </div>
             </div>
           </div>
-          <div class="no_guess_row touch_dependent_row">
-            <label
-              for="over_scroll"
-              class="switch_label"
-              title="Allow scrolling up to half a screen past the edges of the board"
-            >
-              Over-scroll
-            </label>
-            <input
-              type="checkbox"
-              id="over_scroll"
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label
-              for="over_scroll"
-              class="switch"
-              title="Allow scrolling up to half a screen past the edges of the board"
-            ></label>
-          </div>
-        </fieldset>
-        <fieldset class="hints_config">
-          <legend>Hints</legend>
-          <div
-            class="hint_row"
-            title="Highlight a single safe cell (or best guess)"
+        </div>
+        <div class="settings_fold_section" id="auto_play_section">
+          <button
+            type="button"
+            id="auto_play_toggle"
+            class="settings_fold_toggle"
+            aria-expanded="false"
+            aria-controls="auto_play_body"
+            tabindex="-1"
+            title="Automated solver controls: step-through moves, animation delay, chord strategies, and flagging modes"
           >
-            <label for="enable_single_hint" class="switch_label"
-              >Single hint</label
-            >
-            <span class="hint_key_label">Shift</span>
-            <input
-              type="checkbox"
-              id="enable_single_hint"
-              class="switch_control"
-              checked
-              tabindex="-1"
-            />
-            <label for="enable_single_hint" class="switch"></label>
-          </div>
-          <div
-            class="hint_row"
-            title="Highlight all logically inferred safe and mine cells"
-          >
-            <label for="enable_inferences" class="switch_label"
-              >All inferences</label
-            >
-            <span class="hint_key_label">Ctrl</span>
-            <input
-              type="checkbox"
-              id="enable_inferences"
-              class="switch_control"
-              checked
-              tabindex="-1"
-            />
-            <label for="enable_inferences" class="switch"></label>
-          </div>
-          <div
-            class="hint_row"
-            title="Show mine probability (0-100) in unopened cells"
-          >
-            <label for="enable_probabilities" class="switch_label"
-              >Probabilities</label
-            >
-            <span class="hint_key_label">Alt</span>
-            <input
-              type="checkbox"
-              id="enable_probabilities"
-              class="switch_control"
-              checked
-              tabindex="-1"
-            />
-            <label for="enable_probabilities" class="switch"></label>
-          </div>
-          <div
-            class="hint_row"
-            title="Auto flag (G): Instantly flag obvious mines directly deduced from open numbers"
-          >
-            <label for="enable_auto_flag" class="switch_label">Auto flag</label>
-            <span class="hint_key_label">G</span>
-            <input
-              type="checkbox"
-              id="enable_auto_flag"
-              class="switch_control"
-              checked
-              tabindex="-1"
-            />
-            <label for="enable_auto_flag" class="switch"></label>
-          </div>
-        </fieldset>
-        <fieldset class="auto_play_config">
-          <legend>Auto Play</legend>
-          <div
-            class="no_guess_row"
-            title="Show Auto Play controls on live boards to step through or auto-solve logical moves"
-          >
-            <label for="enable_auto_play" class="switch_label">Enabled</label>
-            <input
-              type="checkbox"
-              id="enable_auto_play"
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label for="enable_auto_play" class="switch"></label>
-          </div>
-          <div
-            class="touch_delay_row auto_play_dependent_row"
-            title="Delay between automated moves in milliseconds (0 plays instantly in memory)"
-          >
-            <label for="auto_play_delay_ms">Move delay</label>
-            <div class="touch_delay_box">
-              <input
-                type="number"
-                id="auto_play_delay_ms"
-                min="0"
-                max="5000"
-                step="50"
-                value="200"
-                size="4"
-                tabindex="-1"
-              />
-              <span class="input_unit" aria-hidden="true">ms</span>
+            <span class="settings_fold_toggle_label">Auto Play</span>
+            <span class="settings_fold_chevron" aria-hidden="true">▸</span>
+          </button>
+          <div id="auto_play_body" class="settings_fold_body">
+            <div class="settings_fold_content auto_play_config">
+              <div
+                class="no_guess_row"
+                title="Show Auto Play controls on live boards to step through or auto-solve logical moves"
+              >
+                <label for="enable_auto_play" class="switch_label"
+                  >Enabled</label
+                >
+                <input
+                  type="checkbox"
+                  id="enable_auto_play"
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label for="enable_auto_play" class="switch"></label>
+              </div>
+              <div
+                class="touch_delay_row auto_play_dependent_row"
+                title="Delay between automated moves in milliseconds (0 plays instantly in memory)"
+              >
+                <label for="auto_play_delay_ms">Move delay</label>
+                <div class="touch_delay_box">
+                  <input
+                    type="number"
+                    id="auto_play_delay_ms"
+                    min="0"
+                    max="5000"
+                    step="50"
+                    value="200"
+                    size="4"
+                    tabindex="-1"
+                  />
+                  <span class="input_unit" aria-hidden="true">ms</span>
+                </div>
+              </div>
+              <div
+                class="touch_delay_row auto_play_dependent_row"
+                title="Controls whether automated moves prioritize chords: None (openings only), Local (deduction-level chords), Skilled (natural human ordering), or Aggressive (deep chords)"
+              >
+                <label for="auto_play_chord_strategy">Chord Strategy</label>
+                <select
+                  id="auto_play_chord_strategy"
+                  class="setting_select"
+                  tabindex="-1"
+                >
+                  <option value="NONE" selected>None</option>
+                  <option value="LOCAL">Local</option>
+                  <option value="SKILLED">Skilled</option>
+                  <option value="AGGRESSIVE">Aggressive</option>
+                </select>
+              </div>
+              <div
+                class="no_guess_row auto_play_dependent_row"
+                title="Include deduced mines participating in safe openings"
+              >
+                <label for="auto_play_include_mines" class="switch_label"
+                  >Include related Mines</label
+                >
+                <input
+                  type="checkbox"
+                  id="auto_play_include_mines"
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label for="auto_play_include_mines" class="switch"></label>
+              </div>
+              <div
+                class="touch_delay_row auto_play_dependent_row"
+                title="Mines to flag during auto play: Full Flags (deduced mines + all direct basic mines), Partial Flags (only move-specific mines), or No Flags (never flag)"
+              >
+                <label for="auto_play_flag_level">Flag Level</label>
+                <select
+                  id="auto_play_flag_level"
+                  class="setting_select"
+                  tabindex="-1"
+                >
+                  <option value="FULL_FLAGS" selected>Full Flags</option>
+                  <option value="PARTIAL_FLAGS">Partial Flags</option>
+                  <option value="NO_FLAGS">No Flags</option>
+                </select>
+              </div>
             </div>
           </div>
-          <div
-            class="touch_delay_row auto_play_dependent_row"
-            title="Controls whether automated moves prioritize chords: None (openings only), Local (deduction-level chords), Skilled (natural human ordering), or Aggressive (deep chords)"
+        </div>
+        <div class="settings_fold_section" id="emoji_section">
+          <button
+            type="button"
+            id="emoji_toggle"
+            class="settings_fold_toggle"
+            aria-expanded="false"
+            aria-controls="emoji_body"
+            tabindex="-1"
+            title="Smiley face behavior: expressive difficulty reaction and animated expressions"
           >
-            <label for="auto_play_chord_strategy">Chord Strategy</label>
-            <select
-              id="auto_play_chord_strategy"
-              class="setting_select"
-              tabindex="-1"
-            >
-              <option value="NONE" selected>None</option>
-              <option value="LOCAL">Local</option>
-              <option value="SKILLED">Skilled</option>
-              <option value="AGGRESSIVE">Aggressive</option>
-            </select>
+            <span class="settings_fold_toggle_label">Emoji</span>
+            <span class="settings_fold_chevron" aria-hidden="true">▸</span>
+          </button>
+          <div id="emoji_body" class="settings_fold_body">
+            <div class="settings_fold_content hints_config emoji_config">
+              <div
+                class="no_guess_row hint_face_row"
+                title="Update the reset emoji based on the easiest available move"
+              >
+                <label for="enable_hint_face" class="switch_label"
+                  >Expressive</label
+                >
+                <input
+                  type="checkbox"
+                  id="enable_hint_face"
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label for="enable_hint_face" class="switch"></label>
+              </div>
+              <div
+                class="no_guess_row hint_face_row"
+                title="Animate the reset button emoji when supported (uses increased CPU)"
+              >
+                <label for="enable_emoji_animations" class="switch_label"
+                  >Animate</label
+                >
+                <input
+                  type="checkbox"
+                  id="enable_emoji_animations"
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label for="enable_emoji_animations" class="switch"></label>
+              </div>
+            </div>
           </div>
-          <div
-            class="no_guess_row auto_play_dependent_row"
-            title="Include deduced mines participating in safe openings"
-          >
-            <label for="auto_play_include_mines" class="switch_label"
-              >Include related Mines</label
-            >
-            <input
-              type="checkbox"
-              id="auto_play_include_mines"
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label for="auto_play_include_mines" class="switch"></label>
-          </div>
-          <div
-            class="touch_delay_row auto_play_dependent_row"
-            title="Mines to flag during auto play: Full Flags (deduced mines + all direct basic mines), Partial Flags (only move-specific mines), or No Flags (never flag)"
-          >
-            <label for="auto_play_flag_level">Flag Level</label>
-            <select
-              id="auto_play_flag_level"
-              class="setting_select"
-              tabindex="-1"
-            >
-              <option value="FULL_FLAGS" selected>Full Flags</option>
-              <option value="PARTIAL_FLAGS">Partial Flags</option>
-              <option value="NO_FLAGS">No Flags</option>
-            </select>
-          </div>
-        </fieldset>
-        <fieldset class="hints_config emoji_config">
-          <legend>Emoji</legend>
-          <div
-            class="no_guess_row hint_face_row"
-            title="Update the reset emoji based on the easiest available move"
-          >
-            <label for="enable_hint_face" class="switch_label"
-              >Expressive</label
-            >
-            <input
-              type="checkbox"
-              id="enable_hint_face"
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label for="enable_hint_face" class="switch"></label>
-          </div>
-          <div
-            class="no_guess_row hint_face_row"
-            title="Animate the reset button emoji when supported (uses increased CPU)"
-          >
-            <label for="enable_emoji_animations" class="switch_label"
-              >Animate</label
-            >
-            <input
-              type="checkbox"
-              id="enable_emoji_animations"
-              class="switch_control"
-              tabindex="-1"
-            />
-            <label for="enable_emoji_animations" class="switch"></label>
-          </div>
-        </fieldset>
+        </div>
         <div class="menu_link menu_links_row">
           <button
             type="button"
