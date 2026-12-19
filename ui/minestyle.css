@@ -1206,11 +1206,11 @@ body.hunting * {
   display: contents;
 }
 
-.difficulty_levels_section {
+.advanced_criteria_section {
   grid-column: 1 / -1;
 }
 
-.difficulty_levels_toggle {
+.advanced_criteria_toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1224,31 +1224,25 @@ body.hunting * {
   cursor: pointer;
 }
 
-.difficulty_levels_toggle:hover,
-.difficulty_levels_toggle:focus-visible {
+.advanced_criteria_toggle:hover,
+.advanced_criteria_toggle:focus-visible {
   color: var(--text-highlight);
 }
 
-.difficulty_levels_toggle:focus-visible {
+.advanced_criteria_toggle:focus-visible {
   outline: dashed 0.05rem var(--text-highlight);
 }
 
-.difficulty_levels_summary {
-  margin-left: 0.35rem;
-  font-size: 0.78rem;
-  color: var(--text-subdued);
-}
-
-.difficulty_levels_chevron {
+.advanced_criteria_chevron {
   display: inline-block;
   transition: transform 0.2s ease;
 }
 
-.difficulty_levels_section.expanded .difficulty_levels_chevron {
+.advanced_criteria_section.expanded .advanced_criteria_chevron {
   transform: rotate(90deg);
 }
 
-.difficulty_levels_body {
+.advanced_criteria_body {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
@@ -1260,26 +1254,56 @@ body.hunting * {
     visibility 0.2s ease;
 }
 
-.difficulty_levels_section.expanded .difficulty_levels_body {
+.advanced_criteria_section.expanded .advanced_criteria_body {
   grid-template-rows: 1fr;
   opacity: 1;
   visibility: inherit;
   pointer-events: inherit;
 }
 
-.difficulty_levels {
+.advanced_criteria_content {
   min-height: 0;
   overflow: hidden;
-  display: grid;
-  grid-template-columns: auto min-content;
-  align-items: center;
-  gap: 0.45rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
   padding-top: 0;
   transition: padding-top 0.2s ease;
 }
 
-.difficulty_levels_section.expanded .difficulty_levels {
+.advanced_criteria_section.expanded .advanced_criteria_content {
   padding-top: 0.45rem;
+}
+
+.difficulty_levels_section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.difficulty_levels_header {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-color);
+  display: flex;
+  align-items: center;
+  padding-top: 0.35rem;
+  border-top: 0.05rem solid var(--text-subdued);
+  margin-top: 0.15rem;
+}
+
+.difficulty_levels_summary {
+  margin-left: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--text-subdued);
+  font-weight: normal;
+}
+
+.difficulty_levels {
+  display: grid;
+  grid-template-columns: auto min-content;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
 }
 
 .difficulty_score_control {

@@ -183,66 +183,8 @@
             <label for="no_guess" class="switch"></label>
           </div>
           <div
-            class="no_guess_row"
-            title="Use multiple Web Workers in parallel when searching for boards"
-          >
-            <label for="multi_worker_hunt" class="switch_label"
-              >Multi-worker search</label
-            >
-            <input
-              type="checkbox"
-              id="multi_worker_hunt"
-              class="switch_control"
-              checked
-              tabindex="-1"
-            />
-            <label for="multi_worker_hunt" class="switch"></label>
-          </div>
-          <div
             class="difficulty_score_control"
-            title="Bechtel's Board Benchmark Value (minimum clicks to clear)"
-          >
-            <div class="difficulty_score_header">
-              <span>3BV</span>
-              <label
-                id="wr_bbbv_label"
-                class="wr_bbbv_label"
-                title="Enforce world-record minimum 3BV (Expert: 100, Intermediate: 30, Beginner: 2)"
-              >
-                <input type="checkbox" id="wr_bbbv" checked tabindex="-1" />
-                WR min
-              </label>
-              <span id="bbbv_value">0 – 360</span>
-            </div>
-            <div class="dual_range" id="bbbv_range">
-              <div class="dual_range_track">
-                <div class="dual_range_fill"></div>
-              </div>
-              <input
-                type="range"
-                id="bbbv_min"
-                min="0"
-                max="360"
-                step="1"
-                value="0"
-                tabindex="-1"
-                aria-label="Minimum 3BV"
-              />
-              <input
-                type="range"
-                id="bbbv_max"
-                min="0"
-                max="360"
-                step="1"
-                value="360"
-                tabindex="-1"
-                aria-label="Maximum 3BV"
-              />
-            </div>
-          </div>
-          <div
-            class="difficulty_score_control"
-            title="Easy <= 2.0, Medium <= 6.0, Hard <= 10.0, Very Hard <= 16.0, Insane >= 16.0"
+            title="Easy &lt;= 2.0, Medium &lt;= 6.0, Hard &lt;= 10.0, Very Hard &lt;= 16.0, Insane &gt;= 16.0"
           >
             <div class="difficulty_score_header">
               <span>Difficulty Score</span>
@@ -274,147 +216,218 @@
               />
             </div>
           </div>
-          <div class="difficulty_levels_section" id="difficulty_levels_section">
+          <div class="advanced_criteria_section" id="advanced_criteria_section">
             <button
               type="button"
-              id="difficulty_levels_toggle"
-              class="difficulty_levels_toggle"
+              id="advanced_criteria_toggle"
+              class="advanced_criteria_toggle"
               aria-expanded="false"
-              aria-controls="difficulty_levels_body"
+              aria-controls="advanced_criteria_body"
               tabindex="-1"
             >
-              <span class="difficulty_levels_toggle_label">
-                Difficulty Levels
-                <span
-                  id="difficulty_levels_summary"
-                  class="difficulty_levels_summary"
-                  hidden
-                ></span>
-              </span>
-              <span class="difficulty_levels_chevron" aria-hidden="true"
+              <span class="advanced_criteria_toggle_label">Advanced</span>
+              <span class="advanced_criteria_chevron" aria-hidden="true"
                 >▸</span
               >
             </button>
-            <div id="difficulty_levels_body" class="difficulty_levels_body">
-              <div class="difficulty_levels">
-                <div class="difficulty_level_row">
-                  <label
-                    for="difficulty_level_pair"
-                    title="Pairwise deductions across two overlapping opened clues."
-                    >Pair</label
+            <div id="advanced_criteria_body" class="advanced_criteria_body">
+              <div class="advanced_criteria_content">
+                <div
+                  class="no_guess_row"
+                  title="Use multiple Web Workers in parallel when searching for boards"
+                >
+                  <label for="multi_worker_hunt" class="switch_label"
+                    >Multi-worker search</label
                   >
-                  <select
-                    id="difficulty_level_pair"
-                    data-level="2"
+                  <input
+                    type="checkbox"
+                    id="multi_worker_hunt"
+                    class="switch_control"
+                    checked
                     tabindex="-1"
-                    title="Pairwise deductions across two overlapping opened clues."
-                  >
-                    <option value="ALLOWED" selected>Allowed</option>
-                    <option value="PROHIBITED">Prohibited</option>
-                    <option value="REQUIRED">Required</option>
-                  </select>
+                  />
+                  <label for="multi_worker_hunt" class="switch"></label>
                 </div>
-                <div class="difficulty_level_row">
-                  <label
-                    for="difficulty_level_endgame_mine_count"
-                    title="Trivial endgame mine_count deductions."
-                    >Endgame Mine Count</label
-                  >
-                  <select
-                    id="difficulty_level_endgame_mine_count"
-                    data-level="3"
-                    tabindex="-1"
-                    title="Trivial endgame mine_count deductions."
-                  >
-                    <option value="ALLOWED" selected>Allowed</option>
-                    <option value="PROHIBITED">Prohibited</option>
-                    <option value="REQUIRED">Required</option>
-                  </select>
+                <div
+                  class="difficulty_score_control"
+                  title="Bechtel's Board Benchmark Value (minimum clicks to clear)"
+                >
+                  <div class="difficulty_score_header">
+                    <span>3BV</span>
+                    <label
+                      id="wr_bbbv_label"
+                      class="wr_bbbv_label"
+                      title="Enforce world-record minimum 3BV (Expert: 100, Intermediate: 30, Beginner: 2)"
+                    >
+                      <input
+                        type="checkbox"
+                        id="wr_bbbv"
+                        checked
+                        tabindex="-1"
+                      />
+                      WR min
+                    </label>
+                    <span id="bbbv_value">0 – 360</span>
+                  </div>
+                  <div class="dual_range" id="bbbv_range">
+                    <div class="dual_range_track">
+                      <div class="dual_range_fill"></div>
+                    </div>
+                    <input
+                      type="range"
+                      id="bbbv_min"
+                      min="0"
+                      max="360"
+                      step="1"
+                      value="0"
+                      tabindex="-1"
+                      aria-label="Minimum 3BV"
+                    />
+                    <input
+                      type="range"
+                      id="bbbv_max"
+                      min="0"
+                      max="360"
+                      step="1"
+                      value="360"
+                      tabindex="-1"
+                      aria-label="Maximum 3BV"
+                    />
+                  </div>
                 </div>
-                <div class="difficulty_level_row">
-                  <label
-                    for="difficulty_level_triple_linear"
-                    title="Three-clue additive subset deductions."
-                    >Triple Linear</label
-                  >
-                  <select
-                    id="difficulty_level_triple_linear"
-                    data-level="4"
-                    tabindex="-1"
-                    title="Three-clue additive subset deductions."
-                  >
-                    <option value="ALLOWED" selected>Allowed</option>
-                    <option value="PROHIBITED">Prohibited</option>
-                    <option value="REQUIRED">Required</option>
-                  </select>
-                </div>
-                <div class="difficulty_level_row">
-                  <label
-                    for="difficulty_level_triple_coupled"
-                    title="Three-clue coupled deductions (3-cycles, parity)."
-                    >Triple Coupled</label
-                  >
-                  <select
-                    id="difficulty_level_triple_coupled"
-                    data-level="5"
-                    tabindex="-1"
-                    title="Three-clue coupled deductions (3-cycles, parity)."
-                  >
-                    <option value="ALLOWED" selected>Allowed</option>
-                    <option value="PROHIBITED">Prohibited</option>
-                    <option value="REQUIRED">Required</option>
-                  </select>
-                </div>
-                <div class="difficulty_level_row">
-                  <label
-                    for="difficulty_level_bifurcation"
-                    title="Deductions proved by 1-step human bifurcation."
-                    >Bifurcation</label
-                  >
-                  <select
-                    id="difficulty_level_bifurcation"
-                    data-level="6"
-                    tabindex="-1"
-                    title="Deductions proved by 1-step human bifurcation."
-                  >
-                    <option value="ALLOWED" selected>Allowed</option>
-                    <option value="PROHIBITED">Prohibited</option>
-                    <option value="REQUIRED">Required</option>
-                  </select>
-                </div>
-                <div class="difficulty_level_row">
-                  <label
-                    for="difficulty_level_mine_count"
-                    title="Partition-coupled global mine_count deductions."
-                    >Mine Count</label
-                  >
-                  <select
-                    id="difficulty_level_mine_count"
-                    data-level="7"
-                    tabindex="-1"
-                    title="Partition-coupled global mine_count deductions."
-                  >
-                    <option value="ALLOWED" selected>Allowed</option>
-                    <option value="PROHIBITED">Prohibited</option>
-                    <option value="REQUIRED">Required</option>
-                  </select>
-                </div>
-                <div class="difficulty_level_row">
-                  <label
-                    for="difficulty_level_complex"
-                    title="Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under Fast."
-                    >Complex</label
-                  >
-                  <select
-                    id="difficulty_level_complex"
-                    data-level="8"
-                    tabindex="-1"
-                    title="Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under Fast."
-                  >
-                    <option value="ALLOWED" selected>Allowed</option>
-                    <option value="PROHIBITED">Prohibited</option>
-                    <option value="REQUIRED">Required</option>
-                  </select>
+                <div
+                  class="difficulty_levels_section"
+                  id="difficulty_levels_section"
+                >
+                  <div class="difficulty_levels_header">
+                    <span>Difficulty Levels</span>
+                    <span
+                      id="difficulty_levels_summary"
+                      class="difficulty_levels_summary"
+                      hidden
+                    ></span>
+                  </div>
+                  <div class="difficulty_levels">
+                    <div class="difficulty_level_row">
+                      <label
+                        for="difficulty_level_pair"
+                        title="Pairwise deductions across two overlapping opened clues."
+                        >Pair</label
+                      >
+                      <select
+                        id="difficulty_level_pair"
+                        data-level="2"
+                        tabindex="-1"
+                        title="Pairwise deductions across two overlapping opened clues."
+                      >
+                        <option value="ALLOWED" selected>Allowed</option>
+                        <option value="PROHIBITED">Prohibited</option>
+                        <option value="REQUIRED">Required</option>
+                      </select>
+                    </div>
+                    <div class="difficulty_level_row">
+                      <label
+                        for="difficulty_level_endgame_mine_count"
+                        title="Trivial endgame mine_count deductions."
+                        >Endgame Mine Count</label
+                      >
+                      <select
+                        id="difficulty_level_endgame_mine_count"
+                        data-level="3"
+                        tabindex="-1"
+                        title="Trivial endgame mine_count deductions."
+                      >
+                        <option value="ALLOWED" selected>Allowed</option>
+                        <option value="PROHIBITED">Prohibited</option>
+                        <option value="REQUIRED">Required</option>
+                      </select>
+                    </div>
+                    <div class="difficulty_level_row">
+                      <label
+                        for="difficulty_level_triple_linear"
+                        title="Three-clue additive subset deductions."
+                        >Triple Linear</label
+                      >
+                      <select
+                        id="difficulty_level_triple_linear"
+                        data-level="4"
+                        tabindex="-1"
+                        title="Three-clue additive subset deductions."
+                      >
+                        <option value="ALLOWED" selected>Allowed</option>
+                        <option value="PROHIBITED">Prohibited</option>
+                        <option value="REQUIRED">Required</option>
+                      </select>
+                    </div>
+                    <div class="difficulty_level_row">
+                      <label
+                        for="difficulty_level_triple_coupled"
+                        title="Three-clue coupled deductions (3-cycles, parity)."
+                        >Triple Coupled</label
+                      >
+                      <select
+                        id="difficulty_level_triple_coupled"
+                        data-level="5"
+                        tabindex="-1"
+                        title="Three-clue coupled deductions (3-cycles, parity)."
+                      >
+                        <option value="ALLOWED" selected>Allowed</option>
+                        <option value="PROHIBITED">Prohibited</option>
+                        <option value="REQUIRED">Required</option>
+                      </select>
+                    </div>
+                    <div class="difficulty_level_row">
+                      <label
+                        for="difficulty_level_bifurcation"
+                        title="Deductions proved by 1-step human bifurcation."
+                        >Bifurcation</label
+                      >
+                      <select
+                        id="difficulty_level_bifurcation"
+                        data-level="6"
+                        tabindex="-1"
+                        title="Deductions proved by 1-step human bifurcation."
+                      >
+                        <option value="ALLOWED" selected>Allowed</option>
+                        <option value="PROHIBITED">Prohibited</option>
+                        <option value="REQUIRED">Required</option>
+                      </select>
+                    </div>
+                    <div class="difficulty_level_row">
+                      <label
+                        for="difficulty_level_mine_count"
+                        title="Partition-coupled global mine_count deductions."
+                        >Mine Count</label
+                      >
+                      <select
+                        id="difficulty_level_mine_count"
+                        data-level="7"
+                        tabindex="-1"
+                        title="Partition-coupled global mine_count deductions."
+                      >
+                        <option value="ALLOWED" selected>Allowed</option>
+                        <option value="PROHIBITED">Prohibited</option>
+                        <option value="REQUIRED">Required</option>
+                      </select>
+                    </div>
+                    <div class="difficulty_level_row">
+                      <label
+                        for="difficulty_level_complex"
+                        title="Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under Fast."
+                        >Complex</label
+                      >
+                      <select
+                        id="difficulty_level_complex"
+                        data-level="8"
+                        tabindex="-1"
+                        title="Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under Fast."
+                      >
+                        <option value="ALLOWED" selected>Allowed</option>
+                        <option value="PROHIBITED">Prohibited</option>
+                        <option value="REQUIRED">Required</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

@@ -140,8 +140,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly bbbvValue: HTMLElement;
   private readonly wrBbbvElement: HTMLInputElement;
   private readonly wrBbbvLabel: HTMLElement;
-  private readonly difficultyLevelsSection: HTMLElement;
-  private readonly difficultyLevelsToggle: HTMLButtonElement;
+  private readonly advancedCriteriaSection: HTMLElement;
+  private readonly advancedCriteriaToggle: HTMLButtonElement;
   private readonly difficultyLevelsSummary: HTMLElement;
   private readonly difficultyLevelElements: HTMLSelectElement[];
   private readonly huntEstimateElement: HTMLElement;
@@ -328,14 +328,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.bbbvValue = elements.bbbvValue;
     this.wrBbbvElement = elements.wrBbbvElement;
     this.wrBbbvLabel = elements.wrBbbvLabel;
-    this.difficultyLevelsSection = elements.difficultyLevelsSection;
-    this.difficultyLevelsToggle = elements.difficultyLevelsToggle;
+    this.advancedCriteriaSection = elements.advancedCriteriaSection;
+    this.advancedCriteriaToggle = elements.advancedCriteriaToggle;
     this.difficultyLevelsSummary = elements.difficultyLevelsSummary;
     this.difficultyLevelElements = elements.difficultyLevelElements;
-    this.difficultyLevelsToggle.addEventListener('click', () => {
+    this.advancedCriteriaToggle.addEventListener('click', () => {
       const expanded =
-        this.difficultyLevelsSection.classList.toggle('expanded');
-      this.difficultyLevelsToggle.setAttribute(
+        this.advancedCriteriaSection.classList.toggle('expanded');
+      this.advancedCriteriaToggle.setAttribute(
         'aria-expanded',
         String(expanded),
       );
@@ -4005,6 +4005,13 @@ class DigitalDisplay {
   }
 }
 
+function isElementVisible(el: HTMLElement): boolean {
+  if (typeof el.checkVisibility === 'function') {
+    return el.checkVisibility({checkVisibilityCSS: true});
+  }
+  return el.offsetParent !== null;
+}
+
 function isActive(el: HTMLElement) {
   return el.classList.contains('active') || (el as HTMLInputElement).checked;
 }
@@ -4089,16 +4096,26 @@ class Menu {
     const group = this.menuGroups[currentIdx[0]];
 
     const moveFocus = (dx: number, dy: number) => {
-      const targetGroup =
-        this.menuGroups[
-          (currentIdx[0] + dy + this.menuGroups.length) % this.menuGroups.length
-        ];
+      let targetGroupIdx = currentIdx[0];
+      if (dy !== 0) {
+        for (let i = 0; i < this.menuGroups.length; i++) {
+          targetGroupIdx =
+            (targetGroupIdx + dy + this.menuGroups.length) %
+            this.menuGroups.length;
+          if (this.menuGroups[targetGroupIdx].some(isElementVisible)) {
+            break;
+          }
+        }
+      }
+      const targetGroup = this.menuGroups[targetGroupIdx];
+      const visible = targetGroup.filter(isElementVisible);
+      const groupToUse = visible.length > 0 ? visible : targetGroup;
       const groupActiveIdx =
-        dy === 0 ? currentIdx[1] : Math.max(0, getActiveIndex(targetGroup));
+        dy === 0 ? currentIdx[1] : Math.max(0, getActiveIndex(groupToUse));
 
       const activeElement =
-        targetGroup[
-          (groupActiveIdx + dx + targetGroup.length) % targetGroup.length
+        groupToUse[
+          (groupActiveIdx + dx + groupToUse.length) % groupToUse.length
         ];
       activeElement.focus();
       this.ensureState();
@@ -4429,11 +4446,11 @@ function getDocumentElements(win: Window) {
   const wrBbbvLabel = win.document.getElementById(
     'wr_bbbv_label',
   ) as HTMLElement;
-  const difficultyLevelsSection = win.document.getElementById(
-    'difficulty_levels_section',
+  const advancedCriteriaSection = win.document.getElementById(
+    'advanced_criteria_section',
   ) as HTMLElement;
-  const difficultyLevelsToggle = win.document.getElementById(
-    'difficulty_levels_toggle',
+  const advancedCriteriaToggle = win.document.getElementById(
+    'advanced_criteria_toggle',
   ) as HTMLButtonElement;
   const difficultyLevelsSummary = win.document.getElementById(
     'difficulty_levels_summary',
@@ -4470,11 +4487,11 @@ function getDocumentElements(win: Window) {
     [widthElement, heightElement, mineCountElement],
     [noMineElement, openAreaElement, minePossibleElement],
     [noGuessElement],
+    [difficultyMinElement, difficultyMaxElement],
+    [advancedCriteriaToggle],
     [multiWorkerHuntElement],
     [bbbvMinElement, bbbvMaxElement],
     [wrBbbvElement],
-    [difficultyMinElement, difficultyMaxElement],
-    [difficultyLevelsToggle],
     ...difficultyLevelElements.map(el => [el]),
     [resetCriteriaElement],
   ]);
@@ -4528,8 +4545,8 @@ function getDocumentElements(win: Window) {
     bbbvValue,
     wrBbbvElement,
     wrBbbvLabel,
-    difficultyLevelsSection,
-    difficultyLevelsToggle,
+    advancedCriteriaSection,
+    advancedCriteriaToggle,
     difficultyLevelsSummary,
     difficultyLevelElements,
     huntEstimateElement,
