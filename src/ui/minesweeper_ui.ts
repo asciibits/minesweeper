@@ -198,6 +198,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly autoPlayToggle: HTMLButtonElement;
   private readonly emojiSection: HTMLElement;
   private readonly emojiToggle: HTMLButtonElement;
+  private readonly settingsMenu: Menu;
   private readonly enableAutoPlayElement: HTMLInputElement;
   private readonly autoPlayDelayMsElement: HTMLInputElement;
   private readonly autoPlayChordStrategySelect: HTMLSelectElement;
@@ -356,6 +357,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.autoPlayToggle = elements.autoPlayToggle;
     this.emojiSection = elements.emojiSection;
     this.emojiToggle = elements.emojiToggle;
+    this.settingsMenu = elements.settingsMenu;
 
     const bindFoldToggle = (
       toggle: HTMLButtonElement,
@@ -364,6 +366,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       toggle.addEventListener('click', () => {
         const expanded = section.classList.toggle('expanded');
         toggle.setAttribute('aria-expanded', String(expanded));
+        elements.boardConfigMenu.ensureState();
+        elements.settingsMenu.ensureState();
       });
     };
     bindFoldToggle(this.advancedCriteriaToggle, this.advancedCriteriaSection);
@@ -702,7 +706,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         elements.settingsMenu.close(false);
       }
       if (except !== elements.shareMenu && isVisible(elements.shareMenu)) {
-        hide(elements.shareMenu);
+        hideShareMenu();
       }
     };
     const closeAllOverlays = () => {
@@ -741,16 +745,49 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
       syncOverlayPause();
     };
+    const showShareMenu = () => {
+      show(elements.shareMenu);
+      elements.shareBoardCopy.tabIndex = 0;
+      elements.shareStateCopy.tabIndex = 0;
+      elements.shareViewCopy.tabIndex = 0;
+      elements.shareBoardCopy.focus();
+    };
+    const hideShareMenu = () => {
+      hide(elements.shareMenu);
+      elements.shareBoardCopy.tabIndex = -1;
+      elements.shareStateCopy.tabIndex = -1;
+      elements.shareViewCopy.tabIndex = -1;
+    };
+    elements.shareMenu.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        hideShareMenu();
+        elements.shareButton.focus();
+        syncOverlayPause();
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
+    elements.shareMenu.addEventListener('focusout', () => {
+      if (!isVisible(elements.shareMenu)) return;
+      setTimeout(() => {
+        if (!isVisible(elements.shareMenu)) return;
+        const active = this.win.document.activeElement;
+        if (!active || !elements.shareMenu.contains(active)) {
+          hideShareMenu();
+          syncOverlayPause();
+        }
+      }, 0);
+    });
     const toggleShare = () => {
       if (isVisible(elements.shareMenu)) {
-        hide(elements.shareMenu);
+        hideShareMenu();
       } else {
         this.clearHintOverlays();
         closeDropdownOverlays(elements.shareMenu);
         if (this.helpDialog.open) {
           this.helpDialog.close();
         }
-        show(elements.shareMenu);
+        showShareMenu();
       }
       syncOverlayPause();
     };
@@ -949,6 +986,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.previousActiveCell
       ) {
         this.handleCellKeyEvent(e, this.previousActiveCell);
+      }
+    });
+    this.mineFieldBoard.addEventListener('keydown', e => {
+      if (e.target === this.mineFieldBoard) {
+        if (e.key === 'Tab') {
+          if (e.shiftKey) {
+            this.resetButton.focus();
+            e.preventDefault();
+          }
+          return;
+        }
+        if (this.previousActiveCell) {
+          this.handleCellKeyEvent(e, this.previousActiveCell);
+        }
       }
     });
     this.win.addEventListener('keyup', e => {
@@ -1615,6 +1666,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
         x++;
         refocus = true;
         break;
+      case 'Tab':
+        if (event.shiftKey) {
+          this.resetButton.focus();
+          event.preventDefault();
+        }
+        return;
       case 'Enter':
       case ' ':
         if (this.bodyElement.classList.contains('paused')) {
@@ -1635,9 +1692,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
         fallbackCell?.focus();
         break;
       case 'Escape':
-        // move focus to the reset button
         this.resetButton.focus();
-        break;
+        event.preventDefault();
+        return;
       default:
         // allow other keystrokes to bubble
         return;
@@ -1648,11 +1705,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         x: (x + width) % width,
         y: (y + height) % height,
       });
-      if (this.previousActiveCell) {
-        this.previousActiveCell.tabIndex = -1;
-      }
       this.previousActiveCell = cellElement;
-      cellElement.tabIndex = 0;
       cellElement.focus();
     }
   }
@@ -1825,7 +1878,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     this.previousActiveCell = this.mineFieldBoard
       .firstElementChild as HTMLButtonElement;
-    this.previousActiveCell.tabIndex = 0;
+    this.mineFieldBoard.tabIndex = 0;
     this.syncOverScroll();
   }
 
@@ -2955,6 +3008,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     this.syncMobileHintOverlays();
     this.syncOverScroll();
+    this.settingsMenu?.ensureState();
   }
 
   private setMobileSide(side: 'LEFT' | 'RIGHT') {
@@ -3035,6 +3089,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.autoPlayIncludeMinesElement
       .closest('.no_guess_row')
       ?.classList.toggle('disabled', isNoFlags);
+    this.settingsMenu?.ensureState();
   }
 
   private getAutoPlayDelayMs(): number {
@@ -3900,11 +3955,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private processClick(pos: Position, allowChord = false, allowOpen = true) {
     this.stopAutoPlay();
-    if (this.previousActiveCell) {
-      this.previousActiveCell.tabIndex = -1;
-    }
     this.previousActiveCell = this.getCellElement(pos);
-    this.previousActiveCell.tabIndex = 0;
     const cell = this.game.getCellState(pos);
     if (cell.isOpened && allowChord) {
       this.game.chordCell(pos);
@@ -3941,11 +3992,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private processFlag(pos: Position) {
     this.stopAutoPlay();
-    if (this.previousActiveCell) {
-      this.previousActiveCell.tabIndex = -1;
-    }
     this.previousActiveCell = this.getCellElement(pos);
-    this.previousActiveCell.tabIndex = 0;
     const cell = this.game.getCellState(pos);
     if (cell.isOpened && this.allowFlagChordElement.checked) {
       this.game.chordCell(pos);
@@ -4042,11 +4089,8 @@ function hide(menu: HTMLElement) {
   }
 }
 
-function show(menu: HTMLElement, focusFirst = false) {
+function show(menu: HTMLElement) {
   menu.classList.add('active');
-  if (focusFirst) {
-    (menu.querySelector('[tabindex="0"]') as HTMLElement)?.focus();
-  }
 }
 
 function isVisible(element: HTMLElement) {
@@ -4145,21 +4189,26 @@ class DigitalDisplay {
   }
 }
 
-function isElementVisible(el: HTMLElement): boolean {
+function isMenuItemVisible(el: HTMLElement | null | undefined): boolean {
+  if (!el) {
+    return false;
+  }
   if ((el as HTMLInputElement).disabled) {
     return false;
   }
-  if (typeof el.checkVisibility === 'function') {
-    return el.checkVisibility({checkVisibilityCSS: true});
+  if (el.hidden || el.closest?.('[hidden]')) {
+    return false;
   }
-  return el.offsetParent !== null;
-}
-
-function isActive(el: HTMLElement) {
-  return el.classList.contains('active') || (el as HTMLInputElement).checked;
-}
-function getActiveIndex(group: HTMLElement[]): number {
-  return group.findIndex(isActive);
+  const foldBody = el.closest?.('.settings_fold_body, .advanced_criteria_body');
+  if (foldBody) {
+    const foldSection = foldBody.closest(
+      '.settings_fold_section, .advanced_criteria_section',
+    );
+    if (foldSection && !foldSection.classList.contains('expanded')) {
+      return false;
+    }
+  }
+  return true;
 }
 
 class Menu {
@@ -4172,7 +4221,25 @@ class Menu {
     private readonly menuGroups: HTMLElement[][],
   ) {
     this.menu.addEventListener('keydown', e => this.handleKeyEvent(e));
-    this.menu.addEventListener('focusin', () => {
+    this.menuButton.addEventListener('keydown', e => {
+      if (this.isOpen() && e.key === 'Escape') {
+        this.close();
+        this.menuButton.focus();
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
+    this.menu.addEventListener('focusout', () => {
+      if (!this.isOpen()) return;
+      setTimeout(() => {
+        if (!this.isOpen()) return;
+        const active = this.menu.ownerDocument.activeElement;
+        if (!active || !this.menu.contains(active)) {
+          this.close();
+        }
+      }, 0);
+    });
+    this.menu.addEventListener('change', () => {
       if (this.isOpen()) {
         this.ensureState();
       }
@@ -4180,13 +4247,12 @@ class Menu {
     this.menuButton.addEventListener('click', e => {
       if (e.defaultPrevented) return;
       if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
-      const keyboard = e.detail === 0;
       if (this.onToggle) {
-        this.onToggle(keyboard);
+        this.onToggle(false);
       } else if (this.isOpen()) {
         this.close();
       } else {
-        this.open(keyboard);
+        this.open(false);
       }
     });
   }
@@ -4205,142 +4271,86 @@ class Menu {
 
   open(focusFirst = false) {
     if (this.isOpen()) return;
-    show(this.menu, focusFirst);
+    show(this.menu);
     this.ensureState();
+    if (focusFirst) {
+      const first = this.menu.querySelector(
+        '.menu_content [tabindex="0"]',
+      ) as HTMLElement | null;
+      first?.focus();
+    }
   }
 
   close(notify = true) {
     if (!this.isOpen()) return;
     hide(this.menu);
+    this.ensureState();
     if (notify) {
       this.onClose?.();
     }
   }
 
-  private getGroupIndex(el: HTMLElement): [number, number] | undefined {
-    return this.menuGroups
-      .map((g, i) => [i, g.indexOf(el)])
-      .find(r => r[1] >= 0) as [number, number] | undefined;
+  private getTabbableElements(): HTMLElement[] {
+    const list: HTMLElement[] = [this.menuButton];
+    for (const group of this.menuGroups) {
+      for (const item of group) {
+        if (isMenuItemVisible(item)) {
+          list.push(item);
+        }
+      }
+    }
+    return list;
   }
 
   private handleKeyEvent(e: KeyboardEvent) {
     if (!this.isOpen() || e.defaultPrevented) return;
-    if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
-
-    if (e.code === 'Escape') {
+    if (e.key === 'Escape') {
       this.close();
+      this.menuButton.focus();
       e.preventDefault();
+      e.stopPropagation();
       return;
     }
 
-    const el = e.target as HTMLElement;
-    const currentIdx = this.getGroupIndex(el);
-    if (!currentIdx) return;
-    const group = this.menuGroups[currentIdx[0]];
+    if (e.key === 'Tab') {
+      const tabbable = this.getTabbableElements();
+      const current = (this.menu.ownerDocument.activeElement ??
+        e.target) as HTMLElement;
+      let currentIndex = tabbable.indexOf(current);
+      if (currentIndex === -1) {
+        currentIndex = tabbable.findIndex(el => el.contains(current));
+      }
 
-    const moveFocus = (dx: number, dy: number) => {
-      let targetGroupIdx = currentIdx[0];
-      if (dy !== 0) {
-        for (let i = 0; i < this.menuGroups.length; i++) {
-          targetGroupIdx =
-            (targetGroupIdx + dy + this.menuGroups.length) %
-            this.menuGroups.length;
-          if (this.menuGroups[targetGroupIdx].some(isElementVisible)) {
-            break;
+      if (currentIndex !== -1) {
+        if (e.shiftKey) {
+          if (currentIndex > 0) {
+            tabbable[currentIndex - 1].focus();
+            e.preventDefault();
+          }
+        } else {
+          if (currentIndex < tabbable.length - 1) {
+            tabbable[currentIndex + 1].focus();
+            e.preventDefault();
           }
         }
       }
-      const targetGroup = this.menuGroups[targetGroupIdx];
-      const visible = targetGroup.filter(isElementVisible);
-      const groupToUse = visible.length > 0 ? visible : targetGroup;
-      const groupActiveIdx =
-        dy === 0 ? currentIdx[1] : Math.max(0, getActiveIndex(groupToUse));
-
-      const activeElement =
-        groupToUse[
-          (groupActiveIdx + dx + groupToUse.length) % groupToUse.length
-        ];
-      activeElement.focus();
-      this.ensureState();
-    };
-
-    switch (e.code) {
-      case 'ArrowDown':
-        moveFocus(0, 1);
-        break;
-      case 'ArrowUp':
-        moveFocus(0, -1);
-        break;
-      case 'ArrowLeft':
-        if (group.length > 1) {
-          moveFocus(-1, 0);
-        } else {
-          // let component handle it
-          return;
-        }
-        break;
-      case 'ArrowRight':
-        if (group.length > 1) {
-          moveFocus(1, 0);
-        } else {
-          // let component handle it
-          return;
-        }
-        break;
-      default:
-        return;
     }
-    e.preventDefault();
   }
 
   ensureState() {
-    if (
-      this.menu.contains(document.activeElement) &&
-      document.activeElement !== this.menuButton
-    ) {
-      this.menuGroups.flatMap(g => g).forEach(e => (e.tabIndex = -1));
-      (document.activeElement as HTMLElement).tabIndex = 0;
+    this.menuButton.tabIndex = 0;
+    const allItems = this.menuGroups.flatMap(g => g);
+    if (!this.isOpen()) {
+      allItems.forEach(e => {
+        if (e) e.tabIndex = -1;
+      });
       return;
     }
 
-    // make sure 1, and only 1 element has a tabIndex set
-    let group: HTMLElement[] | undefined = undefined;
-    let item: HTMLElement | undefined = undefined;
-
-    for (const menuGroup of this.menuGroups) {
-      for (const menuItem of menuGroup) {
-        if (menuItem.tabIndex === 0) {
-          if (group) {
-            console.warn('found multiple tabbable elements. Using first');
-            menuItem.tabIndex = -1;
-          } else {
-            group = menuGroup;
-            item = menuItem;
-          }
-        }
-      }
-    }
-    if (!group || !item) {
-      // this is expected when first loading the page
-      group = this.menuGroups[0];
-      item = group[0];
-      item.tabIndex = 0;
-    }
-
-    // update the tabbable element to be the group's current active. This is
-    // required for radio buttons (chrome only tabs to checked radio buttons)
-    // but for consistency, we'll apply this to all groups
-    if (group.length > 1) {
-      const activeElement = group.find(isActive);
-      if (activeElement) {
-        if (activeElement !== item) {
-          item.tabIndex = -1;
-          activeElement.tabIndex = 0;
-        }
-      } else {
-        // if item is a radio button, mark it checked
-        if ((item as HTMLInputElement).type === 'radio') {
-          (item as HTMLInputElement).checked = true;
+    for (const group of this.menuGroups) {
+      for (const item of group) {
+        if (item) {
+          item.tabIndex = isMenuItemVisible(item) ? 0 : -1;
         }
       }
     }
@@ -4664,8 +4674,8 @@ function getDocumentElements(win: Window) {
     [difficultyMinElement, difficultyMaxElement],
     [advancedCriteriaToggle],
     [multiWorkerHuntElement],
-    [bbbvMinElement, bbbvMaxElement],
     [wrBbbvElement],
+    [bbbvMinElement, bbbvMaxElement],
     ...difficultyLevelElements.map(el => [el]),
     [resetCriteriaElement],
   ]);

@@ -51,6 +51,13 @@
   <body>
     <div id="menu_backdrop" class="menu_backdrop" hidden></div>
     <div id="board_menu" class="menu">
+      <div class="menu_pulldown_wrapper">
+        <button
+          id="board_menu_pulldown"
+          class="menu_pulldown"
+          tabindex="0"
+        ></button>
+      </div>
       <div class="menu_content">
         <div class="in_progress_message">
           <em>Note:</em> Changes will apply to next game
@@ -461,16 +468,426 @@
           </div>
         </fieldset>
       </div>
-      <div class="menu_pulldown_wrapper">
-        <button
-          id="board_menu_pulldown"
-          class="menu_pulldown"
-          tabindex="-1"
-        ></button>
+    </div>
+
+    <div class="pause_button_wrapper">
+      <button
+        type="button"
+        id="pause_button"
+        class="pause_button"
+        title="Pause"
+        aria-label="Pause"
+      ></button>
+    </div>
+
+    <div class="share_button_wrapper">
+      <button
+        type="button"
+        id="share_button"
+        class="share_button"
+        title="Share"
+        aria-label="Share"
+      ></button>
+    </div>
+
+    <div class="help_button_wrapper">
+      <button
+        type="button"
+        id="help_button"
+        class="help_button"
+        title="Help (?)"
+        aria-label="Help"
+      ></button>
+    </div>
+
+    <div id="share_menu" class="share_menu">
+      <div class="share_menu_content">
+        <div
+          class="share_row"
+          title="Copy a link to play this same board from the beginning (without current progress or timer)"
+        >
+          <span>From start</span>
+          <button
+            type="button"
+            id="share_board_copy"
+            class="persistent_button share_copy_button"
+            tabindex="-1"
+          >
+            Copy link
+          </button>
+        </div>
+        <div
+          class="share_row"
+          title="Copy a link to resume this board from its current revealed state (without timer)"
+        >
+          <span>Current state</span>
+          <button
+            type="button"
+            id="share_state_copy"
+            class="persistent_button share_copy_button"
+            tabindex="-1"
+          >
+            Copy link
+          </button>
+        </div>
+        <div
+          class="share_row"
+          title="Copy a link with only the visible board state (generates a new mine layout consistent with it)"
+        >
+          <span>Visible state</span>
+          <button
+            type="button"
+            id="share_view_copy"
+            class="persistent_button share_copy_button"
+            tabindex="-1"
+          >
+            Copy link
+          </button>
+        </div>
       </div>
     </div>
 
+    <dialog id="help_dialog" class="help_dialog" aria-labelledby="help_title">
+      <div class="help_dialog_header">
+        <h2 id="help_title">Minesweeper Help</h2>
+        <div class="help_dialog_actions">
+          <a href="./help.html" class="help_full_link"
+            >Full Help &amp; Strategies &rarr;</a
+          >
+          <button
+            type="button"
+            id="help_close_button"
+            class="help_close_button"
+            aria-label="Close help"
+          >
+            &times;
+          </button>
+        </div>
+      </div>
+      <div class="help_dialog_body">
+        <section>
+          <h3>How to Play</h3>
+          <p>
+            Uncover every safe cell on the grid without clicking a mine. Each
+            revealed number tells you how many mines are hidden in the 8
+            surrounding cells.
+          </p>
+          <ul>
+            <li>
+              <strong>Open a cell:</strong> Left-click (or press
+              <code>Space</code> / <code>Enter</code>).
+            </li>
+            <li>
+              <strong>Flag a mine:</strong> Right-click an unopened cell (or
+              press <code>F</code>) to mark it.
+            </li>
+            <li>
+              <strong>Chord:</strong> When an open number already has the
+              matching number of adjacent flags, chording opens all remaining
+              unflagged neighbors at once.
+            </li>
+            <li>
+              <strong>New / Reset game:</strong> Click the emoji button in the
+              top center of the board at any time to start a fresh game.
+            </li>
+            <li>
+              <strong>Board stats:</strong> After your first click, the board's
+              <em>3BV</em> (minimum clicks needed to clear) and
+              <em>Difficulty</em> are shown below the board.
+            </li>
+          </ul>
+          <h4>Share</h4>
+          <ul>
+            <li>
+              <strong>Share button (top-right):</strong> Available while a game
+              is in progress to copy a link to play the board
+              <em>From start</em>, from its <em>Current state</em> (without the
+              timer), or from its <em>Visible state</em> (sharing only the
+              revealed cells and generating a new mine layout consistent with
+              them).
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>Board Menu (Top-Left)</h3>
+          <h4>Board Configuration</h4>
+          <ul>
+            <li>
+              <strong>Presets:</strong> Quickly switch between
+              <em>Expert</em> (30&times;16, 99 mines),
+              <em>Intermediate</em> (16&times;16, 40 mines), and
+              <em>Beginner</em> (9&times;9, 10 mines).
+            </li>
+            <li>
+              <strong>Width / Height / Mines:</strong> Customize any board
+              dimensions and mine count.
+            </li>
+          </ul>
+
+          <h4>Opening Style</h4>
+          <ul>
+            <li>
+              <strong>No Mine:</strong> Your first click is guaranteed never to
+              be a mine.
+            </li>
+            <li>
+              <strong>Open Area:</strong> Your first click is always a zero
+              (opens a blank region).
+            </li>
+            <li>
+              <strong>Possible Mine:</strong> Purely random board; even the
+              first click can be a mine.
+            </li>
+          </ul>
+
+          <h4>Board Criteria</h4>
+          <ul>
+            <li>
+              <strong>No Guess:</strong> Generates boards that can be solved
+              entirely by logic without guessing (forces <em>Open Area</em>).
+              Selecting any Difficulty Score or Difficulty Level filter also
+              enables No Guess.
+            </li>
+            <li>
+              <strong>Multi-worker search:</strong> Uses parallel Web Workers to
+              speed up board generation when searching for strict criteria.
+            </li>
+            <li>
+              <strong>3BV &amp; WR min:</strong> Restricts boards to a target
+              3BV range (up to 75% of cells). When playing a standard preset,
+              <em>WR min</em> enforces world-record minimum 3BV (Expert: 100,
+              Intermediate: 30, Beginner: 2).
+            </li>
+            <li>
+              <strong>Difficulty Score:</strong> Filters boards by solver
+              difficulty score (0&ndash;25: Easy &le; 2.0, Medium &le; 6.0, Hard
+              &le; 10.0, Very Hard &le; 16.0, Insane &ge; 16.0).
+            </li>
+            <li>
+              <strong>Difficulty Levels:</strong> Set each deduction type
+              (<em>Pair</em>, <em>Endgame Mine Count</em>,
+              <em>Triple Linear</em>, <em>Triple Coupled</em>,
+              <em>Bifurcation</em>, <em>Mine Count</em>, <em>Complex</em>) to
+              <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em>. See
+              <a href="./help.html#solving-strategies"
+                >Full Help &rarr; Solve Levels</a
+              >
+              for more details.
+            </li>
+            <li>
+              <strong>Est. search:</strong> Shows the estimated generation time
+              for the active criteria.
+            </li>
+            <li><strong>Reset:</strong> Restores all criteria to defaults.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>Settings Menu (Top-Right)</h3>
+          <h4>Color Palette</h4>
+          <ul>
+            <li>
+              <strong>System Color / Light / Dark:</strong> Switch between
+              automatic OS theme matching, light mode, and dark mode.
+            </li>
+          </ul>
+
+          <h4>Fate</h4>
+          <ul>
+            <li>
+              <strong>Heaven / Normal / Hell:</strong> Controls whether
+              ambiguous (un-inferred) cells are coerced when opened:
+              <em>Heaven</em> tries to make un-inferred guesses safe,
+              <em>Normal</em> plays standard Minesweeper, and <em>Hell</em>
+              tries to make un-inferred guesses mines. (Flashes 😵‍💫 briefly if
+              resampling times out.)
+            </li>
+          </ul>
+
+          <h4>Play Style</h4>
+          <ul>
+            <li>
+              <strong>Back-button undo:</strong> Use the browser's back and
+              forward buttons to undo or redo moves, including game-ending
+              moves.
+            </li>
+            <li>
+              <strong>Single-click chord:</strong> Chord an open number with a
+              single primary click instead of pressing both mouse buttons.
+            </li>
+            <li>
+              <strong>Right-click chord:</strong> Allow the secondary (flag)
+              button to chord when clicked on an open cell.
+            </li>
+            <li>
+              <strong>Open on press:</strong> Open cells immediately on mouse
+              press rather than waiting for button release.
+            </li>
+          </ul>
+
+          <h4>Touch Controls</h4>
+          <ul>
+            <li>
+              <strong>Enabled:</strong> Shows the bottom mobile bar
+              (auto-enabled on touch devices, toggleable to override) with a
+              <em>Normal / Flag</em> switch (tap-and-hold for opposite action,
+              tap open cells to chord), a <em>Hints</em> toggle (respecting
+              enabled hint options), and board zoom (<code>−</code> /
+              <code>+</code> or pinch-to-zoom).
+            </li>
+            <li>
+              <strong>Touch bar side:</strong> Anchor the touch bar to the
+              bottom-<em>Left</em> or bottom-<em>Right</em> (swapping buttons so
+              <em>Normal / Flag</em> sits closest to your thumb).
+            </li>
+            <li>
+              <strong>Long-press delay:</strong> Hold duration in milliseconds
+              before tap-and-hold triggers the alternate action (default
+              <code>300 ms</code>).
+            </li>
+          </ul>
+
+          <h4>Hints</h4>
+          <p>
+            Enable any hint and hold its modifier hotkey to preview deductions
+            without interrupting your game:
+          </p>
+          <ul>
+            <li>
+              <strong>Single hint</strong> (<code>Shift</code>): Highlights the
+              next natural move (or best guess) in green, and any mines to flag
+              before chording in red.
+            </li>
+            <li>
+              <strong>All inferences</strong> (<code>Ctrl</code>): Highlights
+              all logically deduced safe cells (green), mines (red), and
+              incorrect flags.
+            </li>
+            <li>
+              <strong>Probabilities</strong> (<code>Alt</code>): Shows mine
+              percentages (<code>&lt;1</code> to <code>&gt;99</code>) in
+              unopened cells, with guaranteed safe/mine cells highlighted and
+              incorrect flags flagged. A <code>?</code> suffix indicates an
+              estimated probability used when the board is too large or complex
+              to compute exact values in time (very rare in normal play).
+            </li>
+            <li>
+              <strong>Auto flag</strong> (<code>G</code>): Instantly flags all
+              obvious mines directly deduced from open numbers (Basic logic
+              only).
+            </li>
+          </ul>
+
+          <h4>Auto Play</h4>
+          <ul>
+            <li>
+              <strong>Enabled:</strong> Shows <em>Play Next</em> and
+              <em>Play Until</em> controls during an active game to advance past
+              routine logic (highlighting and flagging associated mines in red
+              before opening or chording in green).
+            </li>
+            <li>
+              <strong>Play Next:</strong> Immediately plays the next natural
+              move (flagging and chording, or opening a single cell).
+            </li>
+            <li>
+              <strong>Play Until:</strong> Automatically advances until the next
+              move requires at least the selected Solve Level (defaults to the
+              lowest <em>Required</em> difficulty level, or
+              <em>Triple Linear</em>), a guess, or completion. While running,
+              use the <code>&laquo;</code> / <code>1x</code> /
+              <code>&raquo;</code> speed control to slow down (sticky across
+              runs) or speed up up to instant (<code>&infin;</code>; resets to
+              <code>1x</code> when stopped).
+            </li>
+            <li>
+              <strong>Move delay:</strong> Delay between animated steps (default
+              <code>200 ms</code>). Setting <code>0 ms</code> resolves all moves
+              in memory without animation and displays the resulting state.
+            </li>
+            <li>
+              <strong>Chord Strategy:</strong> Determines how automated moves
+              use chords: <em>None</em> (default, single-cell openings only),
+              <em>Local</em> (deduction-level chords), <em>Skilled</em> (human
+              priority: ready chords, then click-saving Basic/Pair
+              flag-and-chords), or <em>Aggressive</em> (cross-level chords).
+            </li>
+            <li>
+              <strong>Include related Mines:</strong> When opening a single
+              deduced cell, flags any mines participating in that deduction.
+            </li>
+            <li>
+              <strong>Flag Level:</strong> <em>Full Flags</em> (default; flags
+              move mines and all direct basic mines),
+              <em>Partial Flags</em> (flags only move-specific mines), or
+              <em>No Flags</em> (never flags; disabled when Chord Strategy is
+              not None).
+            </li>
+          </ul>
+
+          <h4>Emoji</h4>
+          <ul>
+            <li>
+              <strong>Expressive:</strong> Updates the reset face during play
+              based on the easiest available move: smiling (Basic/Pair logic),
+              thinking (harder logic), raised eyebrow (&le;30% mine guess),
+              angry (&gt;30% mine guess), or dizzy (estimated probability).
+            </li>
+            <li>
+              <strong>Animate:</strong> Animates the reset and menu emojis when
+              supported (uses increased CPU).
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>Shortcuts</h3>
+          <ul>
+            <li>
+              <code>?</code> or <code>F1</code>: Open or close this Help page.
+            </li>
+            <li>
+              <code>P</code>: Pause or resume an in-progress game (auto-pauses
+              when a menu or Help is open).
+            </li>
+            <li>
+              <code>G</code>: Auto-flag obvious mines directly deduced from open
+              numbers (when enabled).
+            </li>
+            <li>
+              <code>Escape</code>: Close Help, active menu, or pause mode.
+            </li>
+            <li>
+              Arrow keys + <code>Space</code> / <code>Enter</code> /
+              <code>F</code>: Navigate cells, open/chord, and toggle flags.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>Project</h3>
+          <p>
+            Source code and issue tracker on GitHub:
+            <a
+              href="https://github.com/asciibits/minesweeper"
+              target="_blank"
+              rel="noopener noreferrer"
+              >github.com/asciibits/minesweeper</a
+            >
+          </p>
+        </section>
+      </div>
+    </dialog>
+
     <div id="settings_menu" class="menu">
+      <div class="menu_pulldown_wrapper">
+        <button
+          id="settings_menu_pulldown"
+          class="menu_pulldown"
+          tabindex="0"
+        ></button>
+      </div>
       <div class="menu_content">
         <fieldset class="color_palette radio_group">
           <legend
@@ -1032,422 +1449,7 @@
           </button>
         </div>
       </div>
-
-      <div class="menu_pulldown_wrapper">
-        <button
-          id="settings_menu_pulldown"
-          class="menu_pulldown"
-          tabindex="-1"
-        ></button>
-      </div>
     </div>
-
-    <div class="pause_button_wrapper">
-      <button
-        type="button"
-        id="pause_button"
-        class="pause_button"
-        title="Pause"
-        aria-label="Pause"
-      ></button>
-    </div>
-
-    <div class="share_button_wrapper">
-      <button
-        type="button"
-        id="share_button"
-        class="share_button"
-        title="Share"
-        aria-label="Share"
-      ></button>
-    </div>
-
-    <div class="help_button_wrapper">
-      <button
-        type="button"
-        id="help_button"
-        class="help_button"
-        title="Help (?)"
-        aria-label="Help"
-      ></button>
-    </div>
-
-    <div id="share_menu" class="share_menu">
-      <div class="share_menu_content">
-        <div
-          class="share_row"
-          title="Copy a link to play this same board from the beginning (without current progress or timer)"
-        >
-          <span>From start</span>
-          <button
-            type="button"
-            id="share_board_copy"
-            class="persistent_button share_copy_button"
-          >
-            Copy link
-          </button>
-        </div>
-        <div
-          class="share_row"
-          title="Copy a link to resume this board from its current revealed state (without timer)"
-        >
-          <span>Current state</span>
-          <button
-            type="button"
-            id="share_state_copy"
-            class="persistent_button share_copy_button"
-          >
-            Copy link
-          </button>
-        </div>
-        <div
-          class="share_row"
-          title="Copy a link with only the visible board state (generates a new mine layout consistent with it)"
-        >
-          <span>Visible state</span>
-          <button
-            type="button"
-            id="share_view_copy"
-            class="persistent_button share_copy_button"
-          >
-            Copy link
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <dialog id="help_dialog" class="help_dialog" aria-labelledby="help_title">
-      <div class="help_dialog_header">
-        <h2 id="help_title">Minesweeper Help</h2>
-        <div class="help_dialog_actions">
-          <a href="./help.html" class="help_full_link"
-            >Full Help &amp; Strategies &rarr;</a
-          >
-          <button
-            type="button"
-            id="help_close_button"
-            class="help_close_button"
-            aria-label="Close help"
-          >
-            &times;
-          </button>
-        </div>
-      </div>
-      <div class="help_dialog_body">
-        <section>
-          <h3>How to Play</h3>
-          <p>
-            Uncover every safe cell on the grid without clicking a mine. Each
-            revealed number tells you how many mines are hidden in the 8
-            surrounding cells.
-          </p>
-          <ul>
-            <li>
-              <strong>Open a cell:</strong> Left-click (or press
-              <code>Space</code> / <code>Enter</code>).
-            </li>
-            <li>
-              <strong>Flag a mine:</strong> Right-click an unopened cell (or
-              press <code>F</code>) to mark it.
-            </li>
-            <li>
-              <strong>Chord:</strong> When an open number already has the
-              matching number of adjacent flags, chording opens all remaining
-              unflagged neighbors at once.
-            </li>
-            <li>
-              <strong>New / Reset game:</strong> Click the emoji button in the
-              top center of the board at any time to start a fresh game.
-            </li>
-            <li>
-              <strong>Board stats:</strong> After your first click, the board's
-              <em>3BV</em> (minimum clicks needed to clear) and
-              <em>Difficulty</em> are shown below the board.
-            </li>
-          </ul>
-          <h4>Share</h4>
-          <ul>
-            <li>
-              <strong>Share button (top-right):</strong> Available while a game
-              is in progress to copy a link to play the board
-              <em>From start</em>, from its <em>Current state</em> (without the
-              timer), or from its <em>Visible state</em> (sharing only the
-              revealed cells and generating a new mine layout consistent with
-              them).
-            </li>
-          </ul>
-        </section>
-
-        <section>
-          <h3>Board Menu (Top-Left)</h3>
-          <h4>Board Configuration</h4>
-          <ul>
-            <li>
-              <strong>Presets:</strong> Quickly switch between
-              <em>Expert</em> (30&times;16, 99 mines),
-              <em>Intermediate</em> (16&times;16, 40 mines), and
-              <em>Beginner</em> (9&times;9, 10 mines).
-            </li>
-            <li>
-              <strong>Width / Height / Mines:</strong> Customize any board
-              dimensions and mine count.
-            </li>
-          </ul>
-
-          <h4>Opening Style</h4>
-          <ul>
-            <li>
-              <strong>No Mine:</strong> Your first click is guaranteed never to
-              be a mine.
-            </li>
-            <li>
-              <strong>Open Area:</strong> Your first click is always a zero
-              (opens a blank region).
-            </li>
-            <li>
-              <strong>Possible Mine:</strong> Purely random board; even the
-              first click can be a mine.
-            </li>
-          </ul>
-
-          <h4>Board Criteria</h4>
-          <ul>
-            <li>
-              <strong>No Guess:</strong> Generates boards that can be solved
-              entirely by logic without guessing (forces <em>Open Area</em>).
-              Selecting any Difficulty Score or Difficulty Level filter also
-              enables No Guess.
-            </li>
-            <li>
-              <strong>Multi-worker search:</strong> Uses parallel Web Workers to
-              speed up board generation when searching for strict criteria.
-            </li>
-            <li>
-              <strong>3BV &amp; WR min:</strong> Restricts boards to a target
-              3BV range (up to 75% of cells). When playing a standard preset,
-              <em>WR min</em> enforces world-record minimum 3BV (Expert: 100,
-              Intermediate: 30, Beginner: 2).
-            </li>
-            <li>
-              <strong>Difficulty Score:</strong> Filters boards by solver
-              difficulty score (0&ndash;25: Easy &le; 2.0, Medium &le; 6.0, Hard
-              &le; 10.0, Very Hard &le; 16.0, Insane &ge; 16.0).
-            </li>
-            <li>
-              <strong>Difficulty Levels:</strong> Set each deduction type
-              (<em>Pair</em>, <em>Endgame Mine Count</em>,
-              <em>Triple Linear</em>, <em>Triple Coupled</em>,
-              <em>Bifurcation</em>, <em>Mine Count</em>, <em>Complex</em>) to
-              <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em>. See
-              <a href="./help.html#solving-strategies"
-                >Full Help &rarr; Solve Levels</a
-              >
-              for more details.
-            </li>
-            <li>
-              <strong>Est. search:</strong> Shows the estimated generation time
-              for the active criteria.
-            </li>
-            <li><strong>Reset:</strong> Restores all criteria to defaults.</li>
-          </ul>
-        </section>
-
-        <section>
-          <h3>Settings Menu (Top-Right)</h3>
-          <h4>Color Palette</h4>
-          <ul>
-            <li>
-              <strong>System Color / Light / Dark:</strong> Switch between
-              automatic OS theme matching, light mode, and dark mode.
-            </li>
-          </ul>
-
-          <h4>Fate</h4>
-          <ul>
-            <li>
-              <strong>Heaven / Normal / Hell:</strong> Controls whether
-              ambiguous (un-inferred) cells are coerced when opened:
-              <em>Heaven</em> tries to make un-inferred guesses safe,
-              <em>Normal</em> plays standard Minesweeper, and <em>Hell</em>
-              tries to make un-inferred guesses mines. (Flashes 😵‍💫 briefly if
-              resampling times out.)
-            </li>
-          </ul>
-
-          <h4>Play Style</h4>
-          <ul>
-            <li>
-              <strong>Back-button undo:</strong> Use the browser's back and
-              forward buttons to undo or redo moves, including game-ending
-              moves.
-            </li>
-            <li>
-              <strong>Single-click chord:</strong> Chord an open number with a
-              single primary click instead of pressing both mouse buttons.
-            </li>
-            <li>
-              <strong>Right-click chord:</strong> Allow the secondary (flag)
-              button to chord when clicked on an open cell.
-            </li>
-            <li>
-              <strong>Open on press:</strong> Open cells immediately on mouse
-              press rather than waiting for button release.
-            </li>
-          </ul>
-
-          <h4>Touch Controls</h4>
-          <ul>
-            <li>
-              <strong>Enabled:</strong> Shows the bottom mobile bar
-              (auto-enabled on touch devices, toggleable to override) with a
-              <em>Normal / Flag</em> switch (tap-and-hold for opposite action,
-              tap open cells to chord), a <em>Hints</em> toggle (respecting
-              enabled hint options), and board zoom (<code>−</code> /
-              <code>+</code> or pinch-to-zoom).
-            </li>
-            <li>
-              <strong>Touch bar side:</strong> Anchor the touch bar to the
-              bottom-<em>Left</em> or bottom-<em>Right</em> (swapping buttons so
-              <em>Normal / Flag</em> sits closest to your thumb).
-            </li>
-            <li>
-              <strong>Long-press delay:</strong> Hold duration in milliseconds
-              before tap-and-hold triggers the alternate action (default
-              <code>300 ms</code>).
-            </li>
-          </ul>
-
-          <h4>Hints</h4>
-          <p>
-            Enable any hint and hold its modifier hotkey to preview deductions
-            without interrupting your game:
-          </p>
-          <ul>
-            <li>
-              <strong>Single hint</strong> (<code>Shift</code>): Highlights the
-              next natural move (or best guess) in green, and any mines to flag
-              before chording in red.
-            </li>
-            <li>
-              <strong>All inferences</strong> (<code>Ctrl</code>): Highlights
-              all logically deduced safe cells (green), mines (red), and
-              incorrect flags.
-            </li>
-            <li>
-              <strong>Probabilities</strong> (<code>Alt</code>): Shows mine
-              percentages (<code>&lt;1</code> to <code>&gt;99</code>) in
-              unopened cells, with guaranteed safe/mine cells highlighted and
-              incorrect flags flagged. A <code>?</code> suffix indicates an
-              estimated probability used when the board is too large or complex
-              to compute exact values in time (very rare in normal play).
-            </li>
-            <li>
-              <strong>Auto flag</strong> (<code>G</code>): Instantly flags all
-              obvious mines directly deduced from open numbers (Basic logic
-              only).
-            </li>
-          </ul>
-
-          <h4>Auto Play</h4>
-          <ul>
-            <li>
-              <strong>Enabled:</strong> Shows <em>Play Next</em> and
-              <em>Play Until</em> controls during an active game to advance past
-              routine logic (highlighting and flagging associated mines in red
-              before opening or chording in green).
-            </li>
-            <li>
-              <strong>Play Next:</strong> Immediately plays the next natural
-              move (flagging and chording, or opening a single cell).
-            </li>
-            <li>
-              <strong>Play Until:</strong> Automatically advances until the next
-              move requires at least the selected Solve Level (defaults to the
-              lowest <em>Required</em> difficulty level, or
-              <em>Triple Linear</em>), a guess, or completion. While running,
-              use the <code>&laquo;</code> / <code>1x</code> /
-              <code>&raquo;</code> speed control to slow down (sticky across
-              runs) or speed up up to instant (<code>&infin;</code>; resets to
-              <code>1x</code> when stopped).
-            </li>
-            <li>
-              <strong>Move delay:</strong> Delay between animated steps (default
-              <code>200 ms</code>). Setting <code>0 ms</code> resolves all moves
-              in memory without animation and displays the resulting state.
-            </li>
-            <li>
-              <strong>Chord Strategy:</strong> Determines how automated moves
-              use chords: <em>None</em> (default, single-cell openings only),
-              <em>Local</em> (deduction-level chords), <em>Skilled</em> (human
-              priority: ready chords, then click-saving Basic/Pair
-              flag-and-chords), or <em>Aggressive</em> (cross-level chords).
-            </li>
-            <li>
-              <strong>Include related Mines:</strong> When opening a single
-              deduced cell, flags any mines participating in that deduction.
-            </li>
-            <li>
-              <strong>Flag Level:</strong> <em>Full Flags</em> (default; flags
-              move mines and all direct basic mines),
-              <em>Partial Flags</em> (flags only move-specific mines), or
-              <em>No Flags</em> (never flags; disabled when Chord Strategy is
-              not None).
-            </li>
-          </ul>
-
-          <h4>Emoji</h4>
-          <ul>
-            <li>
-              <strong>Expressive:</strong> Updates the reset face during play
-              based on the easiest available move: smiling (Basic/Pair logic),
-              thinking (harder logic), raised eyebrow (&le;30% mine guess),
-              angry (&gt;30% mine guess), or dizzy (estimated probability).
-            </li>
-            <li>
-              <strong>Animate:</strong> Animates the reset and menu emojis when
-              supported (uses increased CPU).
-            </li>
-          </ul>
-        </section>
-
-        <section>
-          <h3>Shortcuts</h3>
-          <ul>
-            <li>
-              <code>?</code> or <code>F1</code>: Open or close this Help page.
-            </li>
-            <li>
-              <code>P</code>: Pause or resume an in-progress game (auto-pauses
-              when a menu or Help is open).
-            </li>
-            <li>
-              <code>G</code>: Auto-flag obvious mines directly deduced from open
-              numbers (when enabled).
-            </li>
-            <li>
-              <code>Escape</code>: Close Help, active menu, or pause mode.
-            </li>
-            <li>
-              Arrow keys + <code>Space</code> / <code>Enter</code> /
-              <code>F</code>: Navigate cells, open/chord, and toggle flags.
-            </li>
-          </ul>
-        </section>
-
-        <section>
-          <h3>Project</h3>
-          <p>
-            Source code and issue tracker on GitHub:
-            <a
-              href="https://github.com/asciibits/minesweeper"
-              target="_blank"
-              rel="noopener noreferrer"
-              >github.com/asciibits/minesweeper</a
-            >
-          </p>
-        </section>
-      </div>
-    </dialog>
 
     <div class="board_container">
       <div
@@ -1481,6 +1483,7 @@
                 <button
                   id="stop_hunt"
                   class="persistent_button hunt_action"
+                  tabindex="-1"
                   hidden
                 >
                   Cancel
@@ -1498,7 +1501,13 @@
         </div>
         <div class="minefield_scroll">
           <div class="minefield_frame border_out">
-            <div id="minefield" class="minefield border_in"></div>
+            <div
+              id="minefield"
+              class="minefield border_in"
+              tabindex="0"
+              role="region"
+              aria-label="Playable board"
+            ></div>
           </div>
           <div class="board_footer">
             <div id="board_stats" class="board_stats"></div>
@@ -1518,6 +1527,7 @@
         id="mobile_flag_mode"
         class="persistent_button mobile_control_btn"
         aria-pressed="false"
+        tabindex="-1"
         title="Switch between Normal mode (tap to open, hold to flag) and Flag mode (tap to flag, hold to open)"
       >
         ⛏️ Normal
@@ -1527,6 +1537,7 @@
         id="mobile_hint_toggle"
         class="persistent_button mobile_control_btn"
         aria-pressed="false"
+        tabindex="-1"
         title="Toggle enabled hints on or off"
       >
         💡 Hints
@@ -1536,6 +1547,7 @@
           type="button"
           id="mobile_zoom_out"
           class="persistent_button mobile_zoom_btn"
+          tabindex="-1"
           title="Zoom out board"
           aria-label="Zoom out board"
         >
@@ -1545,6 +1557,7 @@
           type="button"
           id="mobile_zoom_in"
           class="persistent_button mobile_zoom_btn"
+          tabindex="-1"
           title="Zoom in board"
           aria-label="Zoom in board"
         >
@@ -1562,6 +1575,7 @@
         type="button"
         id="auto_play_next"
         class="persistent_button auto_play_btn"
+        tabindex="-1"
         title="Play the next natural move"
       >
         Play Next
@@ -1577,6 +1591,7 @@
           type="button"
           id="auto_play_slower"
           class="persistent_button auto_play_speed_btn"
+          tabindex="-1"
           title="Slow down auto play"
           aria-label="Slow down auto play"
         >
@@ -1587,6 +1602,7 @@
           id="auto_play_speed_reset"
           class="persistent_button auto_play_speed_value"
           aria-pressed="false"
+          tabindex="-1"
           title="Reset auto play speed to 1x"
           aria-label="Reset auto play speed to 1x"
         >
@@ -1596,6 +1612,7 @@
           type="button"
           id="auto_play_faster"
           class="persistent_button auto_play_speed_btn"
+          tabindex="-1"
           title="Speed up auto play (fast-forward up to instant)"
           aria-label="Speed up auto play"
         >
@@ -1607,6 +1624,7 @@
           type="button"
           id="auto_play_until"
           class="persistent_button auto_play_btn"
+          tabindex="-1"
           title="Play moves automatically until the next move requires the selected solve level or higher"
         >
           Play Until
@@ -1614,6 +1632,7 @@
         <select
           id="auto_play_level"
           class="auto_play_level"
+          tabindex="-1"
           aria-label="Target solve level for Play Until"
           title="Stop when the next move requires at least this solve level"
         >

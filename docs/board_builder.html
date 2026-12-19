@@ -8,6 +8,13 @@
   </head>
   <body>
     <div id="board_menu" class="menu">
+      <div class="menu_pulldown_wrapper">
+        <button
+          id="board_menu_pulldown"
+          class="menu_pulldown"
+          tabindex="0"
+        ></button>
+      </div>
       <div class="menu_content">
         <div class="in_progress_message">
           <em>Note:</em> Changes will apply to next game
@@ -77,16 +84,16 @@
           </fieldset>
         </fieldset>
       </div>
-      <div class="menu_pulldown_wrapper">
-        <button
-          id="board_menu_pulldown"
-          class="menu_pulldown"
-          tabindex="-1"
-        ></button>
-      </div>
     </div>
 
     <div id="settings_menu" class="menu">
+      <div class="menu_pulldown_wrapper">
+        <button
+          id="settings_menu_pulldown"
+          class="menu_pulldown"
+          tabindex="0"
+        ></button>
+      </div>
       <div class="menu_content">
         <fieldset class="color_palette radio_group">
           <legend
@@ -239,14 +246,6 @@
           </a>
         </div>
       </div>
-
-      <div class="menu_pulldown_wrapper">
-        <button
-          id="settings_menu_pulldown"
-          class="menu_pulldown"
-          tabindex="-1"
-        ></button>
-      </div>
     </div>
 
     <div
@@ -273,7 +272,13 @@
           </div>
         </div>
       </div>
-      <div id="minefield" class="minefield border_in"></div>
+      <div
+        id="minefield"
+        class="minefield border_in"
+        tabindex="0"
+        role="region"
+        aria-label="Playable board"
+      ></div>
     </div>
   </body>
   <div style="flex-basis: 100%; height: 0"></div>
