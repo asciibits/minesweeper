@@ -1,4 +1,5 @@
 import {
+  Board,
   BoardConfig,
   BoardHunter,
   Cell,
@@ -205,6 +206,7 @@ export class WasmGameEngine implements GameEngine {
   private boardCriteria?: BoardCriteriaConfig;
   private firstClick?: Position;
   private huntedDifficultyScore?: number;
+  private difficultyEvaluated = false;
   private huntStats?: {attempts: number; durationMs: number};
 
   private opened: boolean[] = [false];
@@ -290,12 +292,46 @@ export class WasmGameEngine implements GameEngine {
     if (!this.wasmGame || !this.started) {
       return undefined;
     }
+    if (
+      this.huntedDifficultyScore === undefined &&
+      !this.difficultyEvaluated &&
+      this.firstClick
+    ) {
+      this.difficultyEvaluated = true;
+      this.huntedDifficultyScore = this.evaluateDifficultyScore(
+        this.firstClick,
+      );
+    }
     const bbbv = this.wasmGame.bbbv();
     return {
       bbbv,
       difficultyScore: this.huntedDifficultyScore,
       huntStats: this.huntStats,
     };
+  }
+
+  private evaluateDifficultyScore(start: Position): number | undefined {
+    if (!this.wasmGame) {
+      return undefined;
+    }
+    const dims = this.wasmGame.dimensions();
+    const mines = this.wasmGame.mines();
+    const board = Board.from_points(dims, mines);
+    const pt = new Point(start.x, start.y);
+    try {
+      const result = board.evaluate_difficulty_with_timeout(pt, 150);
+      if (!result) {
+        return undefined;
+      }
+      try {
+        return result.difficulty_score();
+      } finally {
+        result.free();
+      }
+    } finally {
+      pt.free();
+      board.free();
+    }
   }
 
   getFirstClick(): Position | undefined {
@@ -1041,6 +1077,7 @@ export class WasmGameEngine implements GameEngine {
     this.clockStartedAt = undefined;
     this.firstClick = undefined;
     this.huntedDifficultyScore = undefined;
+    this.difficultyEvaluated = false;
     this.huntStats = undefined;
   }
 

@@ -31,6 +31,22 @@ export class Board {
      */
     static empty(dimensions: Dimensions): Board;
     /**
+     * Evaluates the difficulty of this [`Board`] from `start` using single-cell `easiest_hint`
+     * play (matching `HuntedBoard.difficulty_score()`).
+     *
+     * Returns `undefined` if `start` is a mine or interior wall. When logical deductions stall,
+     * continues using the safest non-mine guess and reports the count in `guesses()`.
+     */
+    evaluate_difficulty(start: Point): BoardDifficulty | undefined;
+    /**
+     * Like `evaluate_difficulty`, governed by `options`.
+     */
+    evaluate_difficulty_with_options(start: Point, options: SolveOptions): BoardDifficulty | undefined;
+    /**
+     * Like `evaluate_difficulty`, bounding solving to `timeout_ms` milliseconds.
+     */
+    evaluate_difficulty_with_timeout(start: Point, timeout_ms: number): BoardDifficulty | undefined;
+    /**
      * Creates a [`Board`] of `dimensions` with mines placed at `mines`.
      */
     static from_points(dimensions: Dimensions, mines: Point[]): Board;
@@ -188,6 +204,31 @@ export class BoardConfig {
      * Returns the grid width in cells.
      */
     width(): number;
+}
+
+/**
+ * Result of scoring a [`Board`] from a starting position using single-cell `easiest_hint` play.
+ */
+export class BoardDifficulty {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Difficulty score matching `HuntedBoard.difficulty_score()`.
+     */
+    difficulty_score(): number;
+    /**
+     * Number of guesses required when logical deductions stalled.
+     */
+    guesses(): number;
+    /**
+     * Per-level inference statistics recorded during the playthrough.
+     */
+    inference_stats(): InferenceStats;
+    /**
+     * Highest `DifficultyLevel` reached during the playthrough, or `undefined`.
+     */
+    peak_level(): DifficultyLevel | undefined;
 }
 
 /**
@@ -1849,6 +1890,7 @@ export interface InitOutput {
     readonly __wbg_board_free: (a: number, b: number) => void;
     readonly __wbg_boardcell_free: (a: number, b: number) => void;
     readonly __wbg_boardconfig_free: (a: number, b: number) => void;
+    readonly __wbg_boarddifficulty_free: (a: number, b: number) => void;
     readonly __wbg_boardhunter_free: (a: number, b: number) => void;
     readonly __wbg_cell_free: (a: number, b: number) => void;
     readonly __wbg_cellprobability_free: (a: number, b: number) => void;
@@ -1888,6 +1930,9 @@ export interface InitOutput {
     readonly board_board_cell: (a: number, b: number) => [number, number, number];
     readonly board_dimensions: (a: number) => number;
     readonly board_empty: (a: number) => [number, number, number];
+    readonly board_evaluate_difficulty: (a: number, b: number) => [number, number, number];
+    readonly board_evaluate_difficulty_with_options: (a: number, b: number, c: number) => [number, number, number];
+    readonly board_evaluate_difficulty_with_timeout: (a: number, b: number, c: number) => [number, number, number];
     readonly board_from_points: (a: number, b: number, c: number) => [number, number, number];
     readonly board_from_points_with_walls: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly board_height: (a: number) => number;
@@ -1923,6 +1968,10 @@ export interface InitOutput {
     readonly boardconfig_new: (a: number, b: number, c: number) => number;
     readonly boardconfig_to_string: (a: number) => [number, number];
     readonly boardconfig_width: (a: number) => number;
+    readonly boarddifficulty_difficulty_score: (a: number) => number;
+    readonly boarddifficulty_guesses: (a: number) => number;
+    readonly boarddifficulty_inference_stats: (a: number) => number;
+    readonly boarddifficulty_peak_level: (a: number) => number;
     readonly boardhunter_board_config: (a: number) => number;
     readonly boardhunter_calibrate: (a: number) => number;
     readonly boardhunter_criteria: (a: number) => number;

@@ -69,6 +69,52 @@ export class Board {
         return Board.__wrap(ret[0]);
     }
     /**
+     * Evaluates the difficulty of this [`Board`] from `start` using single-cell `easiest_hint`
+     * play (matching `HuntedBoard.difficulty_score()`).
+     *
+     * Returns `undefined` if `start` is a mine or interior wall. When logical deductions stall,
+     * continues using the safest non-mine guess and reports the count in `guesses()`.
+     * @param {Point} start
+     * @returns {BoardDifficulty | undefined}
+     */
+    evaluate_difficulty(start) {
+        _assertClass(start, Point);
+        const ret = wasm.board_evaluate_difficulty(this.__wbg_ptr, start.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : BoardDifficulty.__wrap(ret[0]);
+    }
+    /**
+     * Like `evaluate_difficulty`, governed by `options`.
+     * @param {Point} start
+     * @param {SolveOptions} options
+     * @returns {BoardDifficulty | undefined}
+     */
+    evaluate_difficulty_with_options(start, options) {
+        _assertClass(start, Point);
+        _assertClass(options, SolveOptions);
+        const ret = wasm.board_evaluate_difficulty_with_options(this.__wbg_ptr, start.__wbg_ptr, options.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : BoardDifficulty.__wrap(ret[0]);
+    }
+    /**
+     * Like `evaluate_difficulty`, bounding solving to `timeout_ms` milliseconds.
+     * @param {Point} start
+     * @param {number} timeout_ms
+     * @returns {BoardDifficulty | undefined}
+     */
+    evaluate_difficulty_with_timeout(start, timeout_ms) {
+        _assertClass(start, Point);
+        const ret = wasm.board_evaluate_difficulty_with_timeout(this.__wbg_ptr, start.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : BoardDifficulty.__wrap(ret[0]);
+    }
+    /**
      * Creates a [`Board`] of `dimensions` with mines placed at `mines`.
      * @param {Dimensions} dimensions
      * @param {Point[]} mines
@@ -498,6 +544,61 @@ export class BoardConfig {
     }
 }
 if (Symbol.dispose) BoardConfig.prototype[Symbol.dispose] = BoardConfig.prototype.free;
+
+/**
+ * Result of scoring a [`Board`] from a starting position using single-cell `easiest_hint` play.
+ */
+export class BoardDifficulty {
+    static __wrap(ptr) {
+        const obj = Object.create(BoardDifficulty.prototype);
+        obj.__wbg_ptr = ptr;
+        BoardDifficultyFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        BoardDifficultyFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_boarddifficulty_free(ptr, 0);
+    }
+    /**
+     * Difficulty score matching `HuntedBoard.difficulty_score()`.
+     * @returns {number}
+     */
+    difficulty_score() {
+        const ret = wasm.boarddifficulty_difficulty_score(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Number of guesses required when logical deductions stalled.
+     * @returns {number}
+     */
+    guesses() {
+        const ret = wasm.boarddifficulty_guesses(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * Per-level inference statistics recorded during the playthrough.
+     * @returns {InferenceStats}
+     */
+    inference_stats() {
+        const ret = wasm.boarddifficulty_inference_stats(this.__wbg_ptr);
+        return InferenceStats.__wrap(ret);
+    }
+    /**
+     * Highest `DifficultyLevel` reached during the playthrough, or `undefined`.
+     * @returns {DifficultyLevel | undefined}
+     */
+    peak_level() {
+        const ret = wasm.boarddifficulty_peak_level(this.__wbg_ptr);
+        return ret === 0 ? undefined : ret;
+    }
+}
+if (Symbol.dispose) BoardDifficulty.prototype[Symbol.dispose] = BoardDifficulty.prototype.free;
 
 /**
  * Reusable board hunter backed by [`CoreBoardHunter`].
@@ -4429,6 +4530,9 @@ const BoardCellFinalization = (typeof FinalizationRegistry === 'undefined')
 const BoardConfigFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_boardconfig_free(ptr, 1));
+const BoardDifficultyFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_boarddifficulty_free(ptr, 1));
 const BoardHunterFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_boardhunter_free(ptr, 1));
