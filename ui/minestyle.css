@@ -1192,11 +1192,6 @@ body.mobile_controls.auto_play_enabled .minefield_scroll.over_scroll_y {
   width: max-content;
 }
 
-.minefield:focus-visible {
-  outline: 0.15rem solid var(--text-highlight);
-  outline-offset: 0.15rem;
-}
-
 body.hunting-ui .minefield {
   filter: blur(3px);
   transition: filter 0.25s ease;

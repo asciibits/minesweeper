@@ -1091,20 +1091,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.handleCellKeyEvent(e, this.previousActiveCell);
       }
     });
-    this.mineFieldBoard.addEventListener('keydown', e => {
-      if (e.target === this.mineFieldBoard) {
-        if (e.key === 'Tab') {
-          if (e.shiftKey) {
-            this.resetButton.focus();
-            e.preventDefault();
-          }
-          return;
-        }
-        if (this.previousActiveCell) {
-          this.handleCellKeyEvent(e, this.previousActiveCell);
-        }
-      }
-    });
     this.win.addEventListener('keyup', e => {
       if (e.code === 'Space') {
         this.spacePanKeyHeld = false;
@@ -1832,7 +1818,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         x: (x + width) % width,
         y: (y + height) % height,
       });
-      this.previousActiveCell = cellElement;
+      this.setActiveCell(cellElement);
       cellElement.focus();
     }
   }
@@ -1972,6 +1958,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
     e.preventDefault();
   }
 
+  private setActiveCell(cell: HTMLButtonElement | undefined) {
+    if (this.previousActiveCell && this.previousActiveCell !== cell) {
+      this.previousActiveCell.tabIndex = -1;
+    }
+    this.previousActiveCell = cell;
+    if (cell) {
+      cell.tabIndex = 0;
+    }
+  }
+
   /** Update the Game field for a new board */
   private resetBoard() {
     // reset container
@@ -2006,12 +2002,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
         elem.addEventListener('touchend', touchListener);
         elem.addEventListener('touchcancel', touchListener);
         elem.addEventListener('keydown', keyListener);
+        elem.addEventListener('focus', () => this.setActiveCell(elem));
         this.mineFieldBoard.appendChild(elem);
       }
     }
-    this.previousActiveCell = this.mineFieldBoard
-      .firstElementChild as HTMLButtonElement;
-    this.mineFieldBoard.tabIndex = 0;
+    this.previousActiveCell = undefined;
+    this.setActiveCell(
+      (this.mineFieldBoard.firstElementChild as HTMLButtonElement | null) ??
+        undefined,
+    );
     this.syncOverScroll();
   }
 
@@ -4124,7 +4123,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private processClick(pos: Position, allowChord = false, allowOpen = true) {
     this.stopAutoPlay();
-    this.previousActiveCell = this.getCellElement(pos);
+    this.setActiveCell(this.getCellElement(pos));
     const cell = this.game.getCellState(pos);
     if (cell.isOpened && allowChord) {
       this.game.chordCell(pos);
@@ -4273,7 +4272,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private processFlag(pos: Position) {
     this.stopAutoPlay();
-    this.previousActiveCell = this.getCellElement(pos);
+    this.setActiveCell(this.getCellElement(pos));
     const cell = this.game.getCellState(pos);
     if (cell.isOpened && this.allowFlagChordElement.checked) {
       this.game.chordCell(pos);
