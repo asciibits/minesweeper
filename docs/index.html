@@ -577,17 +577,31 @@
       </div>
     </div>
 
-    <div class="exit_practice_pill_wrapper">
+    <div class="exit_practice_button_wrapper">
       <button
         type="button"
-        id="top_practice_exit"
-        class="exit_practice_pill"
-        title="Leave practice mode and start a normal game"
-        aria-label="Exit Practice"
-      >
-        Exit Practice
-      </button>
+        id="exit_practice_button"
+        class="exit_practice_button"
+        title="Exit Practice mode and start a normal game"
+        aria-label="Exit Practice mode"
+      ></button>
     </div>
+
+    <button
+      type="button"
+      id="practice_mode_badge"
+      class="practice_mode_badge"
+      title="In Practice Mode — click to switch level (non-inferred clicks fail like Hell mode)"
+      aria-label="Practice Mode — open Practice menu"
+    >
+      <span class="practice_badge_icon" aria-hidden="true"></span>
+      <span class="practice_badge_text"
+        >Practice<span
+          id="practice_badge_level"
+          class="practice_badge_level"
+        ></span
+      ></span>
+    </button>
 
     <div class="pause_button_wrapper">
       <button
@@ -737,9 +751,10 @@
             mode, non-inferred clicks fail like <em>Hell</em> mode, the reset
             emoji switches to a monocle (🧐), clicking it starts a fresh board
             at the same level, and the <code>practice=</code> URL parameter
-            keeps practice mode active across refreshes and shared links. Use
-            the top-left <em>Exit Practice</em> pill (or the Practice or Board
-            menu) to return to normal play.
+            keeps practice mode active across refreshes and shared links. Click
+            the small smile button in the top-left corner (or
+            <em>Exit Practice</em> in the Practice or Board menu) to return to
+            normal play.
           </p>
         </section>
 

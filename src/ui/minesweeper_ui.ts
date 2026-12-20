@@ -71,6 +71,16 @@ const PRACTICE_LEVEL_SLUGS: Record<number, string> = Object.fromEntries(
   Object.entries(PRACTICE_PARAM_LEVELS).map(([slug, level]) => [level, slug]),
 );
 
+const PRACTICE_LEVEL_LABELS: Record<number, string> = {
+  2: 'Pair',
+  3: 'Simple Mine Count',
+  4: 'Triple Linear',
+  5: 'Triple Coupled',
+  6: 'Coupled Mine Count',
+  7: 'Contradiction',
+  8: 'Complex',
+};
+
 function formatPracticeParam(level: number): string {
   return PRACTICE_LEVEL_SLUGS[level] ?? String(level);
 }
@@ -195,6 +205,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly practiceLevelButtons: HTMLButtonElement[];
   private readonly practiceExitButton: HTMLButtonElement;
   private readonly boardPracticeExitButton: HTMLButtonElement;
+  private readonly practiceBadgeLevel: HTMLElement;
   private readonly boardStatsElement: HTMLElement;
   private readonly huntThoughtBubbleElement: HTMLElement;
   private readonly huntBubbleMainElement: HTMLElement;
@@ -437,6 +448,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.practiceLevelButtons = elements.practiceLevelButtons;
     this.practiceExitButton = elements.practiceExitButton;
     this.boardPracticeExitButton = elements.boardPracticeExitButton;
+    this.practiceBadgeLevel = elements.practiceBadgeLevel;
     for (const btn of this.practiceLevelButtons) {
       btn.addEventListener('click', () => {
         const targetLevel = Number(btn.dataset['practiceLevel']) || 8;
@@ -453,10 +465,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     };
     this.practiceExitButton.addEventListener('click', handleExitPractice);
     this.boardPracticeExitButton.addEventListener('click', handleExitPractice);
-    elements.topPracticeExitButton.addEventListener(
-      'click',
-      handleExitPractice,
-    );
+    elements.exitPracticeButton.addEventListener('click', handleExitPractice);
     this.wrBbbvElement.addEventListener('change', () => {
       this.syncBbbvBounds();
       this.updateHuntEstimate();
@@ -817,6 +826,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
       toggleMenu(elements.practiceConfigMenu, elements.practiceMenu, keyboard),
     );
     elements.practiceConfigMenu.setOnClose(syncOverlayPause);
+    elements.practiceModeBadge.addEventListener('click', () =>
+      toggleMenu(elements.practiceConfigMenu, elements.practiceMenu, false),
+    );
     elements.settingsMenu.setOnToggle(keyboard =>
       toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard),
     );
@@ -1239,6 +1251,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.updateResetFace();
         this.resetBoard();
         this.syncMobileHintOverlays();
+        this.syncOverScroll(true);
         if (this.activePracticeLevel === undefined) {
           this.widthElement.value = String(this.game.getWidth());
           this.heightElement.value = String(this.game.getHeight());
@@ -3804,7 +3817,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.syncOverScroll();
   }
 
-  private syncOverScroll() {
+  private syncOverScroll(resetScroll = false) {
     const el = this.minefieldScrollElement;
     const wasX = el.classList.contains('over_scroll_x');
     const wasY = el.classList.contains('over_scroll_y');
@@ -3825,42 +3838,40 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
     const style = this.win.getComputedStyle(el);
     const oldPadLeft = wasX ? parseFloat(style.paddingLeft) || 0 : 0;
-    const oldPadRight = wasX ? parseFloat(style.paddingRight) || 0 : 0;
     const oldPadTop = wasY ? parseFloat(style.paddingTop) || 0 : 0;
-    const oldPadBottom = parseFloat(style.paddingBottom) || 0;
 
-    const contentWidth = el.scrollWidth - oldPadLeft - oldPadRight;
-    const contentHeight = el.scrollHeight - oldPadTop - oldPadBottom;
+    const container = this.minefieldBoardWrapper.parentElement;
+    const headerRow = this.minefieldBoardWrapper.querySelector(
+      '.header_row',
+    ) as HTMLElement | null;
+    const availW = container ? container.clientWidth : this.win.innerWidth;
+    const availH = Math.max(
+      0,
+      (container ? container.clientHeight : this.win.innerHeight) -
+        (headerRow?.offsetHeight ?? 0),
+    );
+    const newPadX = Math.max(0, Math.round(availW / 2));
+    const newPadY = Math.max(0, Math.round(availH / 2));
 
-    const overflowsX = contentWidth > el.clientWidth + 1;
-    const overflowsY = contentHeight > el.clientHeight + 1;
+    el.style.setProperty('--overscroll-x', `${newPadX}px`);
+    el.style.setProperty('--overscroll-y', `${newPadY}px`);
+    el.classList.add('over_scroll_x', 'over_scroll_y');
 
-    if (overflowsX) {
-      const newPadX = Math.round(el.clientWidth / 2);
-      el.style.setProperty('--overscroll-x', `${newPadX}px`);
-      if (!wasX) {
-        el.classList.add('over_scroll_x');
-        el.scrollLeft += newPadX;
-      } else if (newPadX !== oldPadLeft) {
-        el.scrollLeft += newPadX - oldPadLeft;
+    if (resetScroll || !wasX) {
+      const contentWidth = el.scrollWidth - newPadX * 2;
+      if (contentWidth > availW) {
+        el.scrollLeft = resetScroll ? newPadX : el.scrollLeft + newPadX;
+      } else {
+        el.scrollLeft = Math.max(0, Math.round((el.scrollWidth - availW) / 2));
       }
-    } else if (wasX) {
-      el.classList.remove('over_scroll_x');
-      el.scrollLeft = Math.max(0, el.scrollLeft - oldPadLeft);
+    } else if (newPadX !== oldPadLeft) {
+      el.scrollLeft += newPadX - oldPadLeft;
     }
 
-    if (overflowsY) {
-      const newPadY = Math.round(el.clientHeight / 2);
-      el.style.setProperty('--overscroll-y', `${newPadY}px`);
-      if (!wasY) {
-        el.classList.add('over_scroll_y');
-        el.scrollTop += newPadY;
-      } else if (newPadY !== oldPadTop) {
-        el.scrollTop += newPadY - oldPadTop;
-      }
-    } else if (wasY) {
-      el.classList.remove('over_scroll_y');
-      el.scrollTop = Math.max(0, el.scrollTop - oldPadTop);
+    if (resetScroll || !wasY) {
+      el.scrollTop = resetScroll ? newPadY : el.scrollTop + newPadY;
+    } else if (newPadY !== oldPadTop) {
+      el.scrollTop += newPadY - oldPadTop;
     }
   }
 
@@ -4151,6 +4162,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private setPracticeMode(level: number | undefined) {
     this.activePracticeLevel = level;
     this.bodyElement.classList.toggle('practice-mode', level !== undefined);
+    const levelLabel =
+      level !== undefined ? PRACTICE_LEVEL_LABELS[level] : undefined;
+    this.practiceBadgeLevel.textContent = levelLabel ? `: ${levelLabel}` : '';
     for (const btn of this.practiceLevelButtons) {
       const btnLevel = Number(btn.dataset['practiceLevel']);
       const isActive = level !== undefined && btnLevel === level;
@@ -4229,6 +4243,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.clearHuntState();
         this.syncResetEmojiAnimation();
         this.updateBoardStats();
+        this.syncOverScroll();
       });
   }
 
@@ -4273,6 +4288,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.updateMinesRemaining();
           this.updateTimer();
           this.updateBoardStats();
+          this.syncOverScroll();
           this.updateResetFace();
           this.syncMobileHintOverlays();
         } catch (e) {
@@ -4311,6 +4327,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.updateMinesRemaining();
         this.updateTimer();
         this.updateBoardStats();
+        this.syncOverScroll();
         if (!this.game.isStarted()) {
           this.applyStartHint();
         } else {
@@ -4877,9 +4894,15 @@ function getDocumentElements(win: Window) {
   const boardPracticeExitButton = win.document.getElementById(
     'board_practice_exit',
   ) as HTMLButtonElement;
-  const topPracticeExitButton = win.document.getElementById(
-    'top_practice_exit',
+  const exitPracticeButton = win.document.getElementById(
+    'exit_practice_button',
   ) as HTMLButtonElement;
+  const practiceModeBadge = win.document.getElementById(
+    'practice_mode_badge',
+  ) as HTMLButtonElement;
+  const practiceBadgeLevel = win.document.getElementById(
+    'practice_badge_level',
+  ) as HTMLElement;
   const boardStatsElement = win.document.getElementById(
     'board_stats',
   ) as HTMLElement;
@@ -5012,7 +5035,9 @@ function getDocumentElements(win: Window) {
     practiceLevelButtons,
     practiceExitButton,
     boardPracticeExitButton,
-    topPracticeExitButton,
+    exitPracticeButton,
+    practiceModeBadge,
+    practiceBadgeLevel,
     boardStatsElement,
     huntThoughtBubbleElement,
     huntBubbleMainElement,
