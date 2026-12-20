@@ -58,6 +58,7 @@ const PRACTICE_WIDTH = 12;
 const PRACTICE_HEIGHT = 12;
 const PRACTICE_MINES = 30;
 const PRACTICE_PARAM_LEVELS: Record<string, number> = {
+  basic: 1,
   pair: 2,
   simple_mine_count: 3,
   triple_linear: 4,
@@ -72,6 +73,7 @@ const PRACTICE_LEVEL_SLUGS: Record<number, string> = Object.fromEntries(
 );
 
 const PRACTICE_LEVEL_LABELS: Record<number, string> = {
+  1: 'Basic',
   2: 'Pair',
   3: 'Simple Mine Count',
   4: 'Triple Linear',
@@ -92,7 +94,7 @@ function parsePracticeParam(raw: string | null): number | undefined {
     return PRACTICE_PARAM_LEVELS[normalized];
   }
   const num = Number(normalized);
-  if (Number.isInteger(num) && num >= 2 && num <= 8) {
+  if (Number.isInteger(num) && num >= 1 && num <= 8) {
     return num;
   }
   return undefined;
@@ -203,6 +205,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly boardConfigMenu: Menu;
   private readonly practiceConfigMenu: Menu;
   private readonly practiceLevelButtons: HTMLButtonElement[];
+  private readonly practiceToggleButton: HTMLButtonElement;
   private readonly practiceExitButton: HTMLButtonElement;
   private readonly boardPracticeExitButton: HTMLButtonElement;
   private readonly practiceBadgeLevel: HTMLElement;
@@ -330,6 +333,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private activeGameDefaultAutoPlayLevel = DEFAULT_AUTO_PLAY_LEVEL;
   private autoPlayLevelOverridden = false;
   private activePracticeLevel?: number;
+  private lastPracticeLevel = 2;
   private startHintPos?: Position;
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
@@ -446,12 +450,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.boardConfigMenu = elements.boardConfigMenu;
     this.practiceConfigMenu = elements.practiceConfigMenu;
     this.practiceLevelButtons = elements.practiceLevelButtons;
+    this.practiceToggleButton = elements.practiceToggleButton;
     this.practiceExitButton = elements.practiceExitButton;
     this.boardPracticeExitButton = elements.boardPracticeExitButton;
     this.practiceBadgeLevel = elements.practiceBadgeLevel;
     for (const btn of this.practiceLevelButtons) {
       btn.addEventListener('click', () => {
-        const targetLevel = Number(btn.dataset['practiceLevel']) || 8;
+        const targetLevel = Number(btn.dataset['practiceLevel']) || 2;
         this.practiceConfigMenu.close(false);
         elements.menuBackdrop.hidden = true;
         this.startPracticeGame(targetLevel);
@@ -463,9 +468,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
       elements.menuBackdrop.hidden = true;
       this.rebuildMineField();
     };
+    this.practiceToggleButton.addEventListener('click', () => {
+      if (this.activePracticeLevel !== undefined) {
+        handleExitPractice();
+      } else {
+        this.practiceConfigMenu.close(false);
+        elements.boardConfigMenu.close(false);
+        elements.settingsMenu.close(false);
+        elements.menuBackdrop.hidden = true;
+        this.startPracticeGame(this.lastPracticeLevel);
+      }
+    });
     this.practiceExitButton.addEventListener('click', handleExitPractice);
     this.boardPracticeExitButton.addEventListener('click', handleExitPractice);
-    elements.exitPracticeButton.addEventListener('click', handleExitPractice);
     this.wrBbbvElement.addEventListener('change', () => {
       this.syncBbbvBounds();
       this.updateHuntEstimate();
@@ -826,9 +841,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
       toggleMenu(elements.practiceConfigMenu, elements.practiceMenu, keyboard),
     );
     elements.practiceConfigMenu.setOnClose(syncOverlayPause);
-    elements.practiceModeBadge.addEventListener('click', () =>
-      toggleMenu(elements.practiceConfigMenu, elements.practiceMenu, false),
-    );
     elements.settingsMenu.setOnToggle(keyboard =>
       toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard),
     );
@@ -2218,6 +2230,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       mobileSide,
       mobileLongPressMs,
       boardZoom: this.boardZoom,
+      lastPracticeLevel: this.lastPracticeLevel,
       multiWorkerHunt: this.multiWorkerHuntElement.checked,
       hints: {
         singleHintEnabled: this.enableSingleHintElement.checked,
@@ -2277,6 +2290,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.setMobileSide(configState?.mobileSide ?? 'RIGHT');
     this.setLongPressDelayMs(configState?.mobileLongPressMs ?? 300);
     this.setBoardZoom(configState?.boardZoom ?? 1);
+    const savedPracticeLevel = configState?.lastPracticeLevel;
+    this.lastPracticeLevel =
+      savedPracticeLevel !== undefined &&
+      Number.isInteger(savedPracticeLevel) &&
+      savedPracticeLevel >= 1 &&
+      savedPracticeLevel <= 8
+        ? savedPracticeLevel
+        : 2;
     this.enableSingleHintElement.checked =
       configState?.hints?.singleHintEnabled ?? true;
     this.enableInferencesElement.checked =
@@ -4160,10 +4181,24 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private setPracticeMode(level: number | undefined) {
     this.activePracticeLevel = level;
+    if (level !== undefined && this.lastPracticeLevel !== level) {
+      this.lastPracticeLevel = level;
+      this.saveState();
+    }
     this.bodyElement.classList.toggle('practice-mode', level !== undefined);
     const levelLabel =
       level !== undefined ? PRACTICE_LEVEL_LABELS[level] : undefined;
     this.practiceBadgeLevel.textContent = levelLabel ? `: ${levelLabel}` : '';
+    const inPractice = level !== undefined;
+    this.practiceToggleButton.setAttribute('aria-pressed', String(inPractice));
+    const toggleTitle = inPractice
+      ? 'Exit Practice Mode'
+      : `Enter Practice Mode (${PRACTICE_LEVEL_LABELS[this.lastPracticeLevel] ?? 'Pair'})`;
+    this.practiceToggleButton.title = toggleTitle;
+    this.practiceToggleButton.setAttribute('aria-label', toggleTitle);
+    if (!inPractice) {
+      this.practiceConfigMenu.close(false);
+    }
     for (const btn of this.practiceLevelButtons) {
       const btnLevel = Number(btn.dataset['practiceLevel']);
       const isActive = level !== undefined && btnLevel === level;
@@ -4180,14 +4215,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const width = PRACTICE_WIDTH;
     const height = PRACTICE_HEIGHT;
     const mines = PRACTICE_MINES;
-    const levelRules: Record<number, DifficultyLevelRule> = {
-      [targetLevel]: 'REQUIRED',
-    };
-    // Prohibit all other advanced levels (3..8) so play stays strictly within
-    // Basic, Pair, and targetLevel.
-    for (let lvl = 3; lvl <= 8; lvl++) {
-      if (lvl === targetLevel) continue;
-      levelRules[lvl] = 'PROHIBITED';
+    const levelRules: Record<number, DifficultyLevelRule> = {};
+    if (targetLevel === 1) {
+      // Basic-only: prohibit Pair and all higher levels.
+      for (let lvl = 2; lvl <= 8; lvl++) {
+        levelRules[lvl] = 'PROHIBITED';
+      }
+    } else {
+      levelRules[targetLevel] = 'REQUIRED';
+      // Prohibit all other advanced levels (3..8) so play stays strictly within
+      // Basic, Pair, and targetLevel.
+      for (let lvl = 3; lvl <= 8; lvl++) {
+        if (lvl === targetLevel) continue;
+        levelRules[lvl] = 'PROHIBITED';
+      }
     }
     const boardCriteria: BoardCriteriaConfig = {
       noGuess: true,
@@ -4238,19 +4279,24 @@ class MinesweeperUi implements EncodeBoardIdListener {
           !this.game.isComplete() &&
           !this.game.isExploded()
         ) {
-          if (!this.game.verifyPracticeLevel(targetLevel) && retriesLeft > 0) {
-            retrying = true;
-            this.startPracticeGame(targetLevel, retriesLeft - 1);
-            return;
-          }
-          const adv = this.game.advanceToLevelWithBasicFlags(targetLevel);
-          if (
-            (!adv.reachedTarget || adv.nextHintLevel !== targetLevel) &&
-            retriesLeft > 0
-          ) {
-            retrying = true;
-            this.startPracticeGame(targetLevel, retriesLeft - 1);
-            return;
+          if (targetLevel > 1) {
+            if (
+              !this.game.verifyPracticeLevel(targetLevel) &&
+              retriesLeft > 0
+            ) {
+              retrying = true;
+              this.startPracticeGame(targetLevel, retriesLeft - 1);
+              return;
+            }
+            const adv = this.game.advanceToLevelWithBasicFlags(targetLevel);
+            if (
+              (!adv.reachedTarget || adv.nextHintLevel !== targetLevel) &&
+              retriesLeft > 0
+            ) {
+              retrying = true;
+              this.startPracticeGame(targetLevel, retriesLeft - 1);
+              return;
+            }
           }
           this.requestBoardEncode();
           this.updateResetFace();
@@ -4426,6 +4472,7 @@ interface ConfigState {
   mobileSide?: 'LEFT' | 'RIGHT';
   mobileLongPressMs?: number;
   boardZoom?: number;
+  lastPracticeLevel?: number;
   multiWorkerHunt?: boolean;
   emojiAnimations?: boolean;
   autoPlayEnabled?: boolean;
@@ -4902,12 +4949,12 @@ function getDocumentElements(win: Window) {
   const resetCriteriaElement = win.document.getElementById(
     'reset_criteria',
   ) as HTMLButtonElement;
+  const practiceToggleButton = win.document.getElementById(
+    'practice_toggle_button',
+  ) as HTMLButtonElement;
   const practiceMenu = win.document.getElementById(
     'practice_menu',
   ) as HTMLElement;
-  const practiceMenuPulldown = win.document.getElementById(
-    'practice_menu_pulldown',
-  ) as HTMLButtonElement;
   const practiceLevelButtons = Array.from(
     practiceMenu.querySelectorAll<HTMLButtonElement>('.practice_level_btn'),
   );
@@ -4916,9 +4963,6 @@ function getDocumentElements(win: Window) {
   ) as HTMLButtonElement;
   const boardPracticeExitButton = win.document.getElementById(
     'board_practice_exit',
-  ) as HTMLButtonElement;
-  const exitPracticeButton = win.document.getElementById(
-    'exit_practice_button',
   ) as HTMLButtonElement;
   const practiceModeBadge = win.document.getElementById(
     'practice_mode_badge',
@@ -4988,7 +5032,7 @@ function getDocumentElements(win: Window) {
     [resetCriteriaElement],
   ]);
 
-  const practiceConfigMenu = new Menu(practiceMenu, practiceMenuPulldown, [
+  const practiceConfigMenu = new Menu(practiceMenu, practiceModeBadge, [
     practiceLevelButtons,
     [practiceExitButton],
   ]);
@@ -5053,12 +5097,12 @@ function getDocumentElements(win: Window) {
     difficultyLevelElements,
     huntEstimateElement,
     resetCriteriaElement,
+    practiceToggleButton,
     practiceMenu,
     practiceConfigMenu,
     practiceLevelButtons,
     practiceExitButton,
     boardPracticeExitButton,
-    exitPracticeButton,
     practiceModeBadge,
     practiceBadgeLevel,
     boardStatsElement,

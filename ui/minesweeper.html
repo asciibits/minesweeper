@@ -481,16 +481,34 @@
       </div>
     </div>
 
+    <div class="practice_toggle_wrapper">
+      <button
+        type="button"
+        id="practice_toggle_button"
+        class="practice_toggle_button"
+        title="Enter Practice Mode"
+        aria-label="Enter Practice Mode"
+        aria-pressed="false"
+      ></button>
+    </div>
+
     <div id="practice_menu" class="menu">
-      <div class="menu_pulldown_wrapper">
-        <button
-          id="practice_menu_pulldown"
-          class="menu_pulldown"
-          title="Practice"
-          aria-label="Practice"
-          tabindex="0"
-        ></button>
-      </div>
+      <button
+        type="button"
+        id="practice_mode_badge"
+        class="practice_mode_badge"
+        title="In Practice Mode — click to switch level or exit (non-inferred clicks fail like Hell mode)"
+        aria-label="Practice Mode — open Practice menu"
+        tabindex="0"
+      >
+        <span class="practice_badge_icon" aria-hidden="true"></span>
+        <span class="practice_badge_text"
+          >Practice<span
+            id="practice_badge_level"
+            class="practice_badge_level"
+          ></span
+        ></span>
+      </button>
       <div class="menu_content">
         <fieldset class="practice_config">
           <legend
@@ -500,6 +518,15 @@
           </legend>
           <div class="practice_subtitle">12&times;12 &middot; 30 mines</div>
           <div class="practice_level_list">
+            <button
+              type="button"
+              class="persistent_button practice_level_btn"
+              data-practice-level="1"
+              title="Practice Basic deductions only"
+              tabindex="-1"
+            >
+              Basic
+            </button>
             <button
               type="button"
               class="persistent_button practice_level_btn"
@@ -558,10 +585,10 @@
               type="button"
               class="persistent_button practice_level_btn"
               data-practice-level="8"
-              title="Practice Complex deductions"
+              title="Practice Complex deductions (can be slow to generate)"
               tabindex="-1"
             >
-              Complex
+              Complex <span class="practice_slow_note">(slow)</span>
             </button>
           </div>
           <button
@@ -571,37 +598,12 @@
             title="Leave practice mode and start a normal game"
             tabindex="-1"
           >
-            Exit Practice
+            <span class="practice_exit_icon" aria-hidden="true"></span>
+            <span>Exit Practice</span>
           </button>
         </fieldset>
       </div>
     </div>
-
-    <div class="exit_practice_button_wrapper">
-      <button
-        type="button"
-        id="exit_practice_button"
-        class="exit_practice_button"
-        title="Exit Practice mode and start a normal game"
-        aria-label="Exit Practice mode"
-      ></button>
-    </div>
-
-    <button
-      type="button"
-      id="practice_mode_badge"
-      class="practice_mode_badge"
-      title="In Practice Mode — click to switch level (non-inferred clicks fail like Hell mode)"
-      aria-label="Practice Mode — open Practice menu"
-    >
-      <span class="practice_badge_icon" aria-hidden="true"></span>
-      <span class="practice_badge_text"
-        >Practice<span
-          id="practice_badge_level"
-          class="practice_badge_level"
-        ></span
-      ></span>
-    </button>
 
     <div class="pause_button_wrapper">
       <button
@@ -743,18 +745,19 @@
         </section>
 
         <section>
-          <h3>Practice Menu (Top-Left)</h3>
+          <h3>Practice Mode</h3>
           <p>
-            Click any solve level to generate a 12&times;12 (30-mine) no-guess
-            board requiring that deduction, auto-play up to that move with Basic
-            mines flagged, and hand it over for you to solve. While in practice
-            mode, non-inferred clicks fail like <em>Hell</em> mode, the reset
-            emoji switches to a monocle (🧐), clicking it starts a fresh board
-            at the same level, and the <code>practice=</code> URL parameter
-            keeps practice mode active across refreshes and shared links. Click
-            the small smile button in the top-left corner (or
-            <em>Exit Practice</em> in the Practice or Board menu) to return to
-            normal play.
+            Click the top-left target button to toggle Practice Mode using your
+            most recent solve level (defaults to <em>Pair</em>). Each practice
+            board is a 12&times;12 (30-mine) no-guess puzzle auto-played up to
+            that move with Basic mines flagged, and non-inferred clicks fail
+            like <em>Hell</em> mode. While active, the reset emoji switches to a
+            monocle (🧐), clicking it starts a fresh board at the same level,
+            and the <code>practice=</code> URL parameter keeps practice mode
+            active across refreshes and shared links. Click the top-center
+            <em>Practice</em> badge to switch levels or exit back to normal play
+            (you can also toggle the target button or use
+            <em>Exit Practice</em> in the Board menu).
           </p>
         </section>
 

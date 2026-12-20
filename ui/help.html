@@ -99,9 +99,13 @@
           </p>
           <ul>
             <li>
-              <strong>Basic:</strong> Single-clue deductions. If an open
-              number's remaining unflagged mines equal its unopened neighbors,
-              all of those neighbors are mines; if its remaining mines equal
+              <strong>Basic:</strong>
+              <a class="practice_link" href="./?practice=basic"
+                >Practice &rarr;</a
+              >
+              Single-clue deductions. If an open number's remaining unflagged
+              mines equal its unopened neighbors, all of those neighbors are
+              mines; if its remaining mines equal
               <code>0</code>, all unopened neighbors are safe.
               <div class="mini_boards_row">
                 <div class="board border_out mini_board_frame">
@@ -362,11 +366,15 @@
             </li>
             <li>
               <strong>Complex:</strong>
-              <a class="practice_link" href="./?practice=complex"
+              <a
+                class="practice_link"
+                href="./?practice=complex"
+                title="Can be slow to generate"
                 >Practice &rarr;</a
               >
               Deep multi-clue (4+ clues) deductions that go beyond 3-clue
-              patterns and simple trial and contradiction.
+              patterns and simple trial and contradiction (practice boards can
+              be slow to generate).
               <div class="mini_boards_row">
                 <div class="board border_out mini_board_frame">
                   <div
@@ -425,14 +433,20 @@
         </section>
 
         <section id="practice-menu">
-          <h2>Practice Menu (Top-Left)</h2>
+          <h2>Practice Mode</h2>
           <p>
-            Click any solve level to immediately generate a 12&times;12
-            (30-mine) no-guess board requiring that deduction, auto-play up to
-            that move with Basic mines flagged, and hand it over for you to
-            solve. Your regular Board Configuration is left unchanged.
+            Click the top-left target button to toggle Practice Mode using your
+            most recent solve level (defaults to <em>Pair</em>). Each practice
+            board is a 12&times;12 (30-mine) no-guess puzzle auto-played up to
+            that move with Basic mines flagged. Your regular Board Configuration
+            is left unchanged.
           </p>
           <ul>
+            <li>
+              <strong>Practice badge (top-center):</strong> Shows the current
+              solve level while practicing. Click it to switch to a different
+              level or choose <em>Exit Practice</em>.
+            </li>
             <li>
               <strong>Hell-mode enforcement:</strong> Non-inferred clicks fail
               just like <em>Hell</em> mode so you have to solve each step
@@ -447,9 +461,10 @@
               the same solve level.
             </li>
             <li>
-              <strong>Exit Practice:</strong> Click the small smile button in
-              the top-left corner (or <em>Exit Practice</em> inside the Practice
-              or Board menu) to return immediately to normal play.
+              <strong>Exit Practice:</strong> Choose <em>Exit Practice</em> in
+              the Practice badge menu (or toggle the top-left target button or
+              use <em>Exit Practice</em> in the Board menu) to return
+              immediately to normal play.
             </li>
             <li>
               <strong>Direct links &amp; sharing:</strong> The
@@ -458,7 +473,7 @@
               <em>Practice &rarr;</em> links in
               <a href="#solving-strategies">Solve Levels</a> above) stays in the
               URL across refreshes and shared links so practice mode is
-              preserved.
+              preserved, and updates your saved last practice level.
             </li>
           </ul>
         </section>
