@@ -2,6 +2,57 @@
 /* eslint-disable */
 
 /**
+ * Result of advancing a `Game` via single-cell `easiest_hint` play toward a target level.
+ */
+export class AdvanceResult {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * `DifficultyLevel` of the next logical hint when available, or `undefined`.
+     */
+    next_hint_level(): DifficultyLevel | undefined;
+    /**
+     * Coordinate of the next hint when `reached_target()` is `true`, or `undefined`.
+     */
+    next_hint_point(): Point | undefined;
+    /**
+     * Returns `true` if advancement stopped at a logical move with `level >= target_level`.
+     */
+    reached_target(): boolean;
+    /**
+     * Number of single-cell moves expanded before stopping.
+     */
+    steps(): number;
+    /**
+     * Why advancement stopped.
+     */
+    stop(): AdvanceStop;
+}
+
+/**
+ * Reason `Game.advance_to_level()` stopped advancing.
+ */
+export enum AdvanceStop {
+    /**
+     * Stopped right before a logical move with `level >= target_level`.
+     */
+    ReachedTarget = 0,
+    /**
+     * Board was completely solved before reaching `target_level`.
+     */
+    Won = 1,
+    /**
+     * Logical solving stalled and a guess is required before reaching `target_level`.
+     */
+    NeedsGuess = 2,
+    /**
+     * Search timed out or exhausted its work budget before reaching a stopping condition.
+     */
+    Interrupted = 3,
+}
+
+/**
  * Complete ground-truth mine placements, interior walls, and adjacent mine counts.
  */
 export class Board {
@@ -536,13 +587,13 @@ export enum DifficultyLevel {
      */
     TripleCoupled = 5,
     /**
-     * Deductions proved by 1-step human bifurcation.
-     */
-    Bifurcation = 6,
-    /**
      * Partition-coupled global `mine_count` deductions.
      */
-    MineCount = 7,
+    MineCount = 6,
+    /**
+     * Deductions proved by 1-step human bifurcation.
+     */
+    Bifurcation = 7,
     /**
      * Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under `Fast`.
      */
@@ -628,6 +679,19 @@ export class FrontierCell {
 export class Game {
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Advances this `Game` using single-cell `easiest_hint` play (no chording) until the next
+     * logical move has `level >= target_level`, the board is won, or a guess is required.
+     */
+    advance_to_level(target_level: DifficultyLevel): AdvanceResult;
+    /**
+     * Like `advance_to_level`, governed by `options`.
+     */
+    advance_to_level_with_options(target_level: DifficultyLevel, options: SolveOptions): AdvanceResult;
+    /**
+     * Like `advance_to_level`, bounding total search to `timeout_ms` milliseconds.
+     */
+    advance_to_level_with_timeout(target_level: DifficultyLevel, timeout_ms: number): AdvanceResult;
     /**
      * Computes the standard 3BV (Bechtel's Board Benchmark Value) for the underlying
      * board.
@@ -1887,6 +1951,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_advanceresult_free: (a: number, b: number) => void;
     readonly __wbg_board_free: (a: number, b: number) => void;
     readonly __wbg_boardcell_free: (a: number, b: number) => void;
     readonly __wbg_boardconfig_free: (a: number, b: number) => void;
@@ -1926,6 +1991,11 @@ export interface InitOutput {
     readonly __wbg_solvelimits_free: (a: number, b: number) => void;
     readonly __wbg_solveoptions_free: (a: number, b: number) => void;
     readonly __wbg_solveoutcome_free: (a: number, b: number) => void;
+    readonly advanceresult_next_hint_level: (a: number) => number;
+    readonly advanceresult_next_hint_point: (a: number) => number;
+    readonly advanceresult_reached_target: (a: number) => number;
+    readonly advanceresult_steps: (a: number) => number;
+    readonly advanceresult_stop: (a: number) => number;
     readonly board_bbbv: (a: number) => number;
     readonly board_board_cell: (a: number, b: number) => [number, number, number];
     readonly board_dimensions: (a: number) => number;
@@ -2031,6 +2101,9 @@ export interface InitOutput {
     readonly dimensions_to_string: (a: number) => [number, number];
     readonly frontiercell_point: (a: number) => number;
     readonly frontiercell_probability: (a: number) => number;
+    readonly game_advance_to_level: (a: number, b: number) => number;
+    readonly game_advance_to_level_with_options: (a: number, b: number, c: number) => number;
+    readonly game_advance_to_level_with_timeout: (a: number, b: number, c: number) => [number, number, number];
     readonly game_bbbv: (a: number) => number;
     readonly game_board_cell: (a: number, b: number) => [number, number, number];
     readonly game_board_to_spec: (a: number) => [number, number];

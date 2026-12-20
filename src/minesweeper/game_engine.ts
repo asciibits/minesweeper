@@ -194,6 +194,7 @@ export interface GameEngine {
     autoPlayConfig?: AutoPlayConfig,
     attributes?: Record<string, unknown>,
   ): number;
+  advanceToLevelWithBasicFlags(targetLevel: number): void;
   chordCell(pos: Position, attributes?: Record<string, unknown>): void;
   setCellFlagged(
     pos: Position,

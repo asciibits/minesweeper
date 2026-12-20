@@ -1,6 +1,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const __wbg_advanceresult_free: (a: number, b: number) => void;
 export const __wbg_board_free: (a: number, b: number) => void;
 export const __wbg_boardcell_free: (a: number, b: number) => void;
 export const __wbg_boardconfig_free: (a: number, b: number) => void;
@@ -40,6 +41,11 @@ export const __wbg_set_point_y: (a: number, b: number) => void;
 export const __wbg_solvelimits_free: (a: number, b: number) => void;
 export const __wbg_solveoptions_free: (a: number, b: number) => void;
 export const __wbg_solveoutcome_free: (a: number, b: number) => void;
+export const advanceresult_next_hint_level: (a: number) => number;
+export const advanceresult_next_hint_point: (a: number) => number;
+export const advanceresult_reached_target: (a: number) => number;
+export const advanceresult_steps: (a: number) => number;
+export const advanceresult_stop: (a: number) => number;
 export const board_bbbv: (a: number) => number;
 export const board_board_cell: (a: number, b: number) => [number, number, number];
 export const board_dimensions: (a: number) => number;
@@ -145,6 +151,9 @@ export const dimensions_points: (a: number) => [number, number];
 export const dimensions_to_string: (a: number) => [number, number];
 export const frontiercell_point: (a: number) => number;
 export const frontiercell_probability: (a: number) => number;
+export const game_advance_to_level: (a: number, b: number) => number;
+export const game_advance_to_level_with_options: (a: number, b: number, c: number) => number;
+export const game_advance_to_level_with_timeout: (a: number, b: number, c: number) => [number, number, number];
 export const game_bbbv: (a: number) => number;
 export const game_board_cell: (a: number, b: number) => [number, number, number];
 export const game_board_to_spec: (a: number) => [number, number];

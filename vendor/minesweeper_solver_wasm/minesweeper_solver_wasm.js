@@ -1,6 +1,92 @@
 /* @ts-self-types="./minesweeper_solver_wasm.d.ts" */
 
 /**
+ * Result of advancing a `Game` via single-cell `easiest_hint` play toward a target level.
+ */
+export class AdvanceResult {
+    static __wrap(ptr) {
+        const obj = Object.create(AdvanceResult.prototype);
+        obj.__wbg_ptr = ptr;
+        AdvanceResultFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        AdvanceResultFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_advanceresult_free(ptr, 0);
+    }
+    /**
+     * `DifficultyLevel` of the next logical hint when available, or `undefined`.
+     * @returns {DifficultyLevel | undefined}
+     */
+    next_hint_level() {
+        const ret = wasm.advanceresult_next_hint_level(this.__wbg_ptr);
+        return ret === 0 ? undefined : ret;
+    }
+    /**
+     * Coordinate of the next hint when `reached_target()` is `true`, or `undefined`.
+     * @returns {Point | undefined}
+     */
+    next_hint_point() {
+        const ret = wasm.advanceresult_next_hint_point(this.__wbg_ptr);
+        return ret === 0 ? undefined : Point.__wrap(ret);
+    }
+    /**
+     * Returns `true` if advancement stopped at a logical move with `level >= target_level`.
+     * @returns {boolean}
+     */
+    reached_target() {
+        const ret = wasm.advanceresult_reached_target(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Number of single-cell moves expanded before stopping.
+     * @returns {number}
+     */
+    steps() {
+        const ret = wasm.advanceresult_steps(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * Why advancement stopped.
+     * @returns {AdvanceStop}
+     */
+    stop() {
+        const ret = wasm.advanceresult_stop(this.__wbg_ptr);
+        return ret;
+    }
+}
+if (Symbol.dispose) AdvanceResult.prototype[Symbol.dispose] = AdvanceResult.prototype.free;
+
+/**
+ * Reason `Game.advance_to_level()` stopped advancing.
+ * @enum {0 | 1 | 2 | 3}
+ */
+export const AdvanceStop = Object.freeze({
+    /**
+     * Stopped right before a logical move with `level >= target_level`.
+     */
+    ReachedTarget: 0, "0": "ReachedTarget",
+    /**
+     * Board was completely solved before reaching `target_level`.
+     */
+    Won: 1, "1": "Won",
+    /**
+     * Logical solving stalled and a guess is required before reaching `target_level`.
+     */
+    NeedsGuess: 2, "2": "NeedsGuess",
+    /**
+     * Search timed out or exhausted its work budget before reaching a stopping condition.
+     */
+    Interrupted: 3, "3": "Interrupted",
+});
+
+/**
  * Complete ground-truth mine placements, interior walls, and adjacent mine counts.
  */
 export class Board {
@@ -1283,13 +1369,13 @@ export const DifficultyLevel = Object.freeze({
      */
     TripleCoupled: 5, "5": "TripleCoupled",
     /**
-     * Deductions proved by 1-step human bifurcation.
-     */
-    Bifurcation: 6, "6": "Bifurcation",
-    /**
      * Partition-coupled global `mine_count` deductions.
      */
-    MineCount: 7, "7": "MineCount",
+    MineCount: 6, "6": "MineCount",
+    /**
+     * Deductions proved by 1-step human bifurcation.
+     */
+    Bifurcation: 7, "7": "Bifurcation",
     /**
      * Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under `Fast`.
      */
@@ -1502,6 +1588,40 @@ export class Game {
     free() {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_game_free(ptr, 0);
+    }
+    /**
+     * Advances this `Game` using single-cell `easiest_hint` play (no chording) until the next
+     * logical move has `level >= target_level`, the board is won, or a guess is required.
+     * @param {DifficultyLevel} target_level
+     * @returns {AdvanceResult}
+     */
+    advance_to_level(target_level) {
+        const ret = wasm.game_advance_to_level(this.__wbg_ptr, target_level);
+        return AdvanceResult.__wrap(ret);
+    }
+    /**
+     * Like `advance_to_level`, governed by `options`.
+     * @param {DifficultyLevel} target_level
+     * @param {SolveOptions} options
+     * @returns {AdvanceResult}
+     */
+    advance_to_level_with_options(target_level, options) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.game_advance_to_level_with_options(this.__wbg_ptr, target_level, options.__wbg_ptr);
+        return AdvanceResult.__wrap(ret);
+    }
+    /**
+     * Like `advance_to_level`, bounding total search to `timeout_ms` milliseconds.
+     * @param {DifficultyLevel} target_level
+     * @param {number} timeout_ms
+     * @returns {AdvanceResult}
+     */
+    advance_to_level_with_timeout(target_level, timeout_ms) {
+        const ret = wasm.game_advance_to_level_with_timeout(this.__wbg_ptr, target_level, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return AdvanceResult.__wrap(ret[0]);
     }
     /**
      * Computes the standard 3BV (Bechtel's Board Benchmark Value) for the underlying
@@ -4521,6 +4641,9 @@ function __wbg_get_imports() {
     };
 }
 
+const AdvanceResultFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_advanceresult_free(ptr, 1));
 const BoardFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_board_free(ptr, 1));

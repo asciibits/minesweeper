@@ -146,6 +146,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly difficultyLevelElements: HTMLSelectElement[];
   private readonly huntEstimateElement: HTMLElement;
   private readonly resetCriteriaElement: HTMLButtonElement;
+  private readonly practiceLevelSelect: HTMLSelectElement;
+  private readonly practicePlayButton: HTMLButtonElement;
   private readonly boardStatsElement: HTMLElement;
   private readonly huntThoughtBubbleElement: HTMLElement;
   private readonly huntBubbleMainElement: HTMLElement;
@@ -381,6 +383,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.difficultyLevelElements = elements.difficultyLevelElements;
     this.huntEstimateElement = elements.huntEstimateElement;
     this.resetCriteriaElement = elements.resetCriteriaElement;
+    this.practiceLevelSelect = elements.practiceLevelSelect;
+    this.practicePlayButton = elements.practicePlayButton;
+    this.practicePlayButton.addEventListener('click', () => {
+      elements.boardConfigMenu.close(false);
+      elements.menuBackdrop.hidden = true;
+      this.startPracticeGame();
+    });
     this.wrBbbvElement.addEventListener('change', () => {
       this.syncBbbvBounds();
       this.updateHuntEstimate();
@@ -4015,6 +4024,73 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
   }
 
+  private startPracticeGame() {
+    const targetLevel = Number(this.practiceLevelSelect.value) || 8;
+    const {width, height, mines} = this.getBoardConfig();
+    const boardCriteria: BoardCriteriaConfig = {
+      noGuess: true,
+      minDifficulty: 0,
+      maxDifficulty: MAX_DIFFICULTY_SCORE,
+      levelRules: {[targetLevel]: 'REQUIRED'},
+    };
+    this.stopAutoPlay(true);
+    this.pausedByOverlay = false;
+    this.bodyElement.classList.remove('paused');
+    this.huntWorker.cancelPending();
+    this.clearHuntState();
+    this.syncAutoPlayDefaultForNewGame(boardCriteria.levelRules);
+    this.game.reset({
+      width,
+      height,
+      mines,
+      initialClick: OpeningRestrictions.ZERO,
+      boardCriteria,
+    });
+
+    const startPos: Position = {
+      x: Math.floor(width / 2),
+      y: Math.floor(height / 2),
+    };
+    this.huntStartedAt = Date.now();
+    this.huntBubbleMainElement.textContent = '';
+    this.huntBubbleBestElement.hidden = true;
+    this.bodyElement.classList.add('hunting');
+    clearTimeout(this.huntUiTimer);
+    this.huntUiTimer = setTimeout(() => {
+      this.huntUiTimer = undefined;
+      if (!this.bodyElement.classList.contains('hunting')) return;
+      this.bodyElement.classList.add('hunting-ui');
+      this.syncResetEmojiAnimation();
+      if (!this.huntBubbleMainElement.textContent) {
+        this.huntBubbleMainElement.textContent = 'Searching...';
+      }
+      this.huntThoughtBubbleElement.hidden = false;
+      this.stopHuntElement.hidden = false;
+    }, 100);
+    void Promise.resolve(this.game.openCell(startPos))
+      .then(() => {
+        if (
+          this.game.isStarted() &&
+          !this.game.isComplete() &&
+          !this.game.isExploded()
+        ) {
+          this.game.advanceToLevelWithBasicFlags(targetLevel);
+          this.requestBoardEncode();
+          this.updateResetFace();
+        }
+      })
+      .catch(err => {
+        if (!(err instanceof Error && err.message === 'Hunt cancelled')) {
+          this.logError(err);
+        }
+      })
+      .finally(() => {
+        this.clearHuntState();
+        this.syncResetEmojiAnimation();
+        this.updateBoardStats();
+      });
+  }
+
   private processFlag(pos: Position) {
     this.stopAutoPlay();
     this.previousActiveCell = this.getCellElement(pos);
@@ -4638,6 +4714,12 @@ function getDocumentElements(win: Window) {
   const resetCriteriaElement = win.document.getElementById(
     'reset_criteria',
   ) as HTMLButtonElement;
+  const practiceLevelSelect = win.document.getElementById(
+    'practice_level',
+  ) as HTMLSelectElement;
+  const practicePlayButton = win.document.getElementById(
+    'practice_play',
+  ) as HTMLButtonElement;
   const boardStatsElement = win.document.getElementById(
     'board_stats',
   ) as HTMLElement;
@@ -4697,6 +4779,7 @@ function getDocumentElements(win: Window) {
     [bbbvMinElement, bbbvMaxElement],
     ...difficultyLevelElements.map(el => [el]),
     [resetCriteriaElement],
+    [practiceLevelSelect, practicePlayButton],
   ]);
 
   const settingsMenu = new Menu(settingsMenuElement, settingsMenuPulldown, [
@@ -4759,6 +4842,8 @@ function getDocumentElements(win: Window) {
     difficultyLevelElements,
     huntEstimateElement,
     resetCriteriaElement,
+    practiceLevelSelect,
+    practicePlayButton,
     boardStatsElement,
     huntThoughtBubbleElement,
     huntBubbleMainElement,

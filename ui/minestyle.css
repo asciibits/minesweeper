@@ -1291,6 +1291,51 @@ body.hunting * {
   grid-template-columns: auto min-content;
 }
 
+.practice_config {
+  margin-top: 0.8rem;
+  grid-template-columns: 1fr auto;
+}
+
+.practice_row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.practice_level {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.45rem;
+  border: 0.1rem solid var(--text-subdued);
+  border-radius: 0.5rem;
+  background-color: transparent;
+  color: var(--text-subdued);
+  cursor: pointer;
+  outline: none;
+}
+
+.practice_level:hover,
+.practice_level:focus {
+  color: var(--text-highlight);
+  border-color: var(--text-highlight);
+}
+
+.practice_level option {
+  background-color: var(--background-color);
+  color: var(--text-color);
+}
+
+.practice_play_btn {
+  width: auto;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
 .no_guess_row {
   grid-column: 1 / -1;
   display: flex;

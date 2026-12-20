@@ -401,15 +401,15 @@
                     </div>
                     <div class="difficulty_level_row">
                       <label
-                        for="difficulty_level_bifurcation"
-                        title="Deductions proved by 1-step human bifurcation."
-                        >Bifurcation</label
+                        for="difficulty_level_mine_count"
+                        title="Partition-coupled global mine_count deductions."
+                        >Mine Count</label
                       >
                       <select
-                        id="difficulty_level_bifurcation"
+                        id="difficulty_level_mine_count"
                         data-level="6"
                         tabindex="-1"
-                        title="Deductions proved by 1-step human bifurcation."
+                        title="Partition-coupled global mine_count deductions."
                       >
                         <option value="ALLOWED" selected>Allowed</option>
                         <option value="PROHIBITED">Prohibited</option>
@@ -418,15 +418,15 @@
                     </div>
                     <div class="difficulty_level_row">
                       <label
-                        for="difficulty_level_mine_count"
-                        title="Partition-coupled global mine_count deductions."
-                        >Mine Count</label
+                        for="difficulty_level_bifurcation"
+                        title="Deductions proved by 1-step human bifurcation."
+                        >Bifurcation</label
                       >
                       <select
-                        id="difficulty_level_mine_count"
+                        id="difficulty_level_bifurcation"
                         data-level="7"
                         tabindex="-1"
-                        title="Partition-coupled global mine_count deductions."
+                        title="Deductions proved by 1-step human bifurcation."
                       >
                         <option value="ALLOWED" selected>Allowed</option>
                         <option value="PROHIBITED">Prohibited</option>
@@ -464,6 +464,36 @@
               title="Reset all board criteria to defaults"
             >
               Reset
+            </button>
+          </div>
+        </fieldset>
+        <fieldset class="practice_config">
+          <legend>Practice</legend>
+          <div
+            class="practice_row"
+            title="Hunt a board requiring the selected solve level, auto-play up to that move with Basic mines flagged, and hand it over"
+          >
+            <select
+              id="practice_level"
+              class="practice_level"
+              aria-label="Solve level to practice"
+              tabindex="-1"
+            >
+              <option value="2">Pair</option>
+              <option value="3">Endgame Mine Count</option>
+              <option value="4">Triple Linear</option>
+              <option value="5">Triple Coupled</option>
+              <option value="6">Mine Count</option>
+              <option value="7">Bifurcation</option>
+              <option value="8" selected>Complex</option>
+            </select>
+            <button
+              type="button"
+              id="practice_play"
+              class="persistent_button practice_play_btn"
+              tabindex="-1"
+            >
+              Play
             </button>
           </div>
         </fieldset>
@@ -668,7 +698,7 @@
               <strong>Difficulty Levels:</strong> Set each deduction type
               (<em>Pair</em>, <em>Endgame Mine Count</em>,
               <em>Triple Linear</em>, <em>Triple Coupled</em>,
-              <em>Bifurcation</em>, <em>Mine Count</em>, <em>Complex</em>) to
+              <em>Mine Count</em>, <em>Bifurcation</em>, <em>Complex</em>) to
               <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em>. See
               <a href="./help.html#solving-strategies"
                 >Full Help &rarr; Solve Levels</a
@@ -1642,8 +1672,8 @@
           <option value="3">Endgame Mine Count</option>
           <option value="4" selected>Triple Linear</option>
           <option value="5">Triple Coupled</option>
-          <option value="6">Bifurcation</option>
-          <option value="7">Mine Count</option>
+          <option value="6">Mine Count</option>
+          <option value="7">Bifurcation</option>
           <option value="8">Complex</option>
           <option value="9">Guess / Complete</option>
         </select>

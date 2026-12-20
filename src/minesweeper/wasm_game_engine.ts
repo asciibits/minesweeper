@@ -12,6 +12,7 @@ import {
   LevelGranularity,
   MineField,
   Point,
+  SolveDepth,
   SolveOptions,
   Game as WasmGame,
 } from 'minesweeper_solver_wasm';
@@ -679,6 +680,53 @@ export class WasmGameEngine implements GameEngine {
       this.syncFromWasm(attributes);
     }
     return moves;
+  }
+
+  advanceToLevelWithBasicFlags(targetLevel: number): void {
+    if (!this.wasmGame || !this.started || this.exploded || this.complete) {
+      return;
+    }
+    const result = this.wasmGame.advance_to_level_with_timeout(
+      targetLevel as DifficultyLevel,
+      5000,
+    );
+    result.free();
+
+    const basicOpts = new SolveOptions();
+    basicOpts.with_solve_depth(SolveDepth.Basic);
+    try {
+      this.wasmGame.solve_with_options(basicOpts);
+    } finally {
+      basicOpts.free();
+    }
+
+    const minePts = this.wasmGame.inferred_mine_cells();
+    let flaggedAny = false;
+    for (const mp of minePts) {
+      try {
+        const mPos = {x: mp.x, y: mp.y};
+        const mIdx = this.indexOf(mPos);
+        if (!this.opened[mIdx] && !this.flagged[mIdx]) {
+          this.flagged[mIdx] = true;
+          this.flagCount++;
+          this.values[mIdx] = CellVisibleState.FLAG;
+          this.emitCellEvent(mIdx, mPos, CellEventType.FLAG);
+          flaggedAny = true;
+        }
+      } finally {
+        mp.free();
+      }
+    }
+    if (flaggedAny) {
+      this.emitBoardEvent(BoardEventType.MINE_COUNT_CHANGED);
+    }
+
+    this.syncFromWasm();
+    this.accumulatedElapsedMs = 0;
+    if (this.started && !this.complete && !this.exploded) {
+      this.clockStartedAt = Date.now();
+    }
+    this.emitBoardEvent(BoardEventType.TIME_ELAPSED);
   }
 
   private async huntAndOpen(
