@@ -54,6 +54,39 @@ const AUTO_PLAY_SPEED_LABELS = [
   '∞',
 ] as const;
 const NORMAL_AUTO_PLAY_SPEED_INDEX = 2;
+const PRACTICE_WIDTH = 12;
+const PRACTICE_HEIGHT = 12;
+const PRACTICE_MINES = 30;
+const PRACTICE_PARAM_LEVELS: Record<string, number> = {
+  pair: 2,
+  simple_mine_count: 3,
+  triple_linear: 4,
+  triple_coupled: 5,
+  coupled_mine_count: 6,
+  contradiction: 7,
+  complex: 8,
+};
+
+const PRACTICE_LEVEL_SLUGS: Record<number, string> = Object.fromEntries(
+  Object.entries(PRACTICE_PARAM_LEVELS).map(([slug, level]) => [level, slug]),
+);
+
+function formatPracticeParam(level: number): string {
+  return PRACTICE_LEVEL_SLUGS[level] ?? String(level);
+}
+
+function parsePracticeParam(raw: string | null): number | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase().replace(/-/g, '_');
+  if (normalized in PRACTICE_PARAM_LEVELS) {
+    return PRACTICE_PARAM_LEVELS[normalized];
+  }
+  const num = Number(normalized);
+  if (Number.isInteger(num) && num >= 2 && num <= 8) {
+    return num;
+  }
+  return undefined;
+}
 
 function getDefaultAutoPlayLevel(
   levelRules?: Record<number, DifficultyLevelRule>,
@@ -83,6 +116,7 @@ export async function initUi(win: Window) {
   const view = url.searchParams.get('view');
   const timing = url.searchParams.get('timing') ?? undefined;
   const startPos = parseStartParam(url.searchParams.get('start'));
+  const practiceLevel = parsePracticeParam(url.searchParams.get('practice'));
   if (boardId) {
     const viewState = url.searchParams.get('view_state') ?? undefined;
     ui = new MinesweeperUi(
@@ -92,9 +126,18 @@ export async function initUi(win: Window) {
       undefined,
       timing,
       startPos,
+      practiceLevel,
     );
   } else if (view) {
-    ui = new MinesweeperUi(win, undefined, undefined, view, timing, startPos);
+    ui = new MinesweeperUi(
+      win,
+      undefined,
+      undefined,
+      view,
+      timing,
+      startPos,
+      practiceLevel,
+    );
   } else {
     ui = new MinesweeperUi(
       win,
@@ -103,6 +146,7 @@ export async function initUi(win: Window) {
       undefined,
       undefined,
       startPos,
+      practiceLevel,
     );
   }
 
@@ -146,8 +190,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly difficultyLevelElements: HTMLSelectElement[];
   private readonly huntEstimateElement: HTMLElement;
   private readonly resetCriteriaElement: HTMLButtonElement;
-  private readonly practiceLevelSelect: HTMLSelectElement;
-  private readonly practicePlayButton: HTMLButtonElement;
+  private readonly boardConfigMenu: Menu;
+  private readonly practiceConfigMenu: Menu;
+  private readonly practiceLevelButtons: HTMLButtonElement[];
+  private readonly practiceExitButton: HTMLButtonElement;
+  private readonly boardPracticeExitButton: HTMLButtonElement;
   private readonly boardStatsElement: HTMLElement;
   private readonly huntThoughtBubbleElement: HTMLElement;
   private readonly huntBubbleMainElement: HTMLElement;
@@ -271,6 +318,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   };
   private activeGameDefaultAutoPlayLevel = DEFAULT_AUTO_PLAY_LEVEL;
   private autoPlayLevelOverridden = false;
+  private activePracticeLevel?: number;
   private startHintPos?: Position;
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
@@ -295,6 +343,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     view?: string,
     timing?: string,
     startPos?: Position,
+    initialPracticeLevel?: number,
   ) {
     this.startHintPos = startPos;
     // Initialize the game engine
@@ -383,13 +432,31 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.difficultyLevelElements = elements.difficultyLevelElements;
     this.huntEstimateElement = elements.huntEstimateElement;
     this.resetCriteriaElement = elements.resetCriteriaElement;
-    this.practiceLevelSelect = elements.practiceLevelSelect;
-    this.practicePlayButton = elements.practicePlayButton;
-    this.practicePlayButton.addEventListener('click', () => {
+    this.boardConfigMenu = elements.boardConfigMenu;
+    this.practiceConfigMenu = elements.practiceConfigMenu;
+    this.practiceLevelButtons = elements.practiceLevelButtons;
+    this.practiceExitButton = elements.practiceExitButton;
+    this.boardPracticeExitButton = elements.boardPracticeExitButton;
+    for (const btn of this.practiceLevelButtons) {
+      btn.addEventListener('click', () => {
+        const targetLevel = Number(btn.dataset['practiceLevel']) || 8;
+        this.practiceConfigMenu.close(false);
+        elements.menuBackdrop.hidden = true;
+        this.startPracticeGame(targetLevel);
+      });
+    }
+    const handleExitPractice = () => {
+      this.practiceConfigMenu.close(false);
       elements.boardConfigMenu.close(false);
       elements.menuBackdrop.hidden = true;
-      this.startPracticeGame();
-    });
+      this.rebuildMineField();
+    };
+    this.practiceExitButton.addEventListener('click', handleExitPractice);
+    this.boardPracticeExitButton.addEventListener('click', handleExitPractice);
+    elements.topPracticeExitButton.addEventListener(
+      'click',
+      handleExitPractice,
+    );
     this.wrBbbvElement.addEventListener('change', () => {
       this.syncBbbvBounds();
       this.updateHuntEstimate();
@@ -690,6 +757,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const hasOpenDropdown = () =>
       isVisible(elements.shareMenu) ||
       elements.boardConfigMenu.isOpen() ||
+      elements.practiceConfigMenu.isOpen() ||
       elements.settingsMenu.isOpen();
     const hasOpenOverlay = () => this.helpDialog.open || hasOpenDropdown();
     this.hasOpenOverlay = hasOpenOverlay;
@@ -710,6 +778,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const closeDropdownOverlays = (except?: HTMLElement) => {
       if (except !== elements.boardMenu) {
         elements.boardConfigMenu.close(false);
+      }
+      if (except !== elements.practiceMenu) {
+        elements.practiceConfigMenu.close(false);
       }
       if (except !== elements.settingsMenuElement) {
         elements.settingsMenu.close(false);
@@ -742,6 +813,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       toggleMenu(elements.boardConfigMenu, elements.boardMenu, keyboard),
     );
     elements.boardConfigMenu.setOnClose(syncOverlayPause);
+    elements.practiceConfigMenu.setOnToggle(keyboard =>
+      toggleMenu(elements.practiceConfigMenu, elements.practiceMenu, keyboard),
+    );
+    elements.practiceConfigMenu.setOnClose(syncOverlayPause);
     elements.settingsMenu.setOnToggle(keyboard =>
       toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard),
     );
@@ -851,6 +926,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
               cells,
             }),
           );
+        }
+        if (this.activePracticeLevel !== undefined) {
+          url.searchParams.set(
+            'practice',
+            formatPracticeParam(this.activePracticeLevel),
+          );
+        } else {
+          url.searchParams.delete('practice');
         }
         void this.win.navigator.clipboard?.writeText(url.href);
         button.textContent = 'Copied!';
@@ -1031,7 +1114,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.initTooltips();
 
     // reset related listeners
-    this.resetButton.addEventListener('click', () => this.rebuildMineField());
+    this.resetButton.addEventListener('click', () => {
+      if (this.activePracticeLevel !== undefined) {
+        this.startPracticeGame(this.activePracticeLevel);
+      } else {
+        this.rebuildMineField();
+      }
+    });
 
     // read in the current settings, if available
     const settings = JSON.parse(
@@ -1041,6 +1130,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
     // initialize the tabIndex for the menus
     elements.boardConfigMenu.ensureState();
+    elements.practiceConfigMenu.ensureState();
     elements.settingsMenu.ensureState();
 
     // preload fonts, SVGs, and emoji animations before revealing the board
@@ -1048,8 +1138,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
     // perform the initial game build
     if (boardId) {
-      this.rebuildMineField(boardId, viewState);
+      this.setPracticeMode(initialPracticeLevel);
+      this.rebuildMineField(
+        boardId,
+        viewState,
+        undefined,
+        initialPracticeLevel,
+      );
     } else if (view) {
+      this.setPracticeMode(initialPracticeLevel);
       try {
         this.game.applyViewBoardState(decodeView(view));
         this.requestBoardEncode();
@@ -1057,6 +1154,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
         console.error('Failed to load view from URL:', e);
         this.rebuildMineField();
       }
+    } else if (initialPracticeLevel !== undefined) {
+      this.startPracticeGame(initialPracticeLevel);
     } else {
       this.rebuildMineField();
     }
@@ -1140,9 +1239,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.updateResetFace();
         this.resetBoard();
         this.syncMobileHintOverlays();
-        this.widthElement.value = String(this.game.getWidth());
-        this.heightElement.value = String(this.game.getHeight());
-        this.mineCountElement.value = String(this.game.getMineCount());
+        if (this.activePracticeLevel === undefined) {
+          this.widthElement.value = String(this.game.getWidth());
+          this.heightElement.value = String(this.game.getHeight());
+          this.mineCountElement.value = String(this.game.getMineCount());
+        }
         if (!e.attributes?.['DECODING']) {
           this.bodyElement.classList.remove('in_progress');
           this.bodyElement.classList.remove('explode');
@@ -1842,8 +1943,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
         return;
     }
     this.fateMode = fate;
-    this.game.setFateMode(fate);
+    this.syncEffectiveFateMode();
     this.updateResetFace();
+  }
+
+  private syncEffectiveFateMode() {
+    const effective: FateMode =
+      this.activePracticeLevel !== undefined ? 'HELL' : this.fateMode;
+    this.game.setFateMode(effective);
   }
 
   private handlePlayStyleChange(e: Event) {
@@ -1920,6 +2027,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
       url.searchParams.delete('view_state');
       url.searchParams.delete('timing');
     }
+    if (this.activePracticeLevel !== undefined) {
+      url.searchParams.set(
+        'practice',
+        formatPracticeParam(this.activePracticeLevel),
+      );
+    } else {
+      url.searchParams.delete('practice');
+    }
     url.searchParams.delete('elapsed_time');
     url.searchParams.delete('start_time');
     url.searchParams.delete('start');
@@ -1940,18 +2055,23 @@ class MinesweeperUi implements EncodeBoardIdListener {
     boardId?: string,
     viewState?: string,
     elapsedTime?: string,
+    practiceLevel?: number,
   ): void;
   private rebuildMineField(boardState: KnownBoardState): void;
   private rebuildMineField(
     boardIdOrState?: KnownBoardState | string,
     viewState?: string,
     elapsedTime?: string,
+    practiceLevel?: number,
   ): void {
     this.stopAutoPlay(true);
+    this.setPracticeMode(practiceLevel);
     this.pausedByOverlay = false;
     this.bodyElement.classList.remove('paused');
     if (boardIdOrState) {
-      this.syncAutoPlayDefaultForNewGame(undefined);
+      this.syncAutoPlayDefaultForNewGame(
+        practiceLevel !== undefined ? {[practiceLevel]: 'REQUIRED'} : undefined,
+      );
       let state: KnownBoardState;
       if (typeof boardIdOrState === 'string') {
         state = decodeBoardState({
@@ -2602,6 +2722,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (this.bodyElement.classList.contains('auto-playing')) {
       return './images/cowboy.json';
     }
+    if (this.bodyElement.classList.contains('practice-mode')) {
+      return './images/monocle.json';
+    }
     if (this.fateMode === 'HELL') {
       return './images/imp_smile.json';
     }
@@ -2629,6 +2752,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       'dizzy_face',
       'halo',
       'imp_smile',
+      'monocle',
       'nerd_face',
       'rage',
       'raised_eyebrow',
@@ -4024,9 +4148,25 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
   }
 
-  private startPracticeGame() {
-    const targetLevel = Number(this.practiceLevelSelect.value) || 8;
-    const {width, height, mines} = this.getBoardConfig();
+  private setPracticeMode(level: number | undefined) {
+    this.activePracticeLevel = level;
+    this.bodyElement.classList.toggle('practice-mode', level !== undefined);
+    for (const btn of this.practiceLevelButtons) {
+      const btnLevel = Number(btn.dataset['practiceLevel']);
+      const isActive = level !== undefined && btnLevel === level;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    }
+    this.practiceConfigMenu.ensureState();
+    this.boardConfigMenu.ensureState();
+    this.syncEffectiveFateMode();
+    this.syncResetEmojiAnimation();
+  }
+
+  private startPracticeGame(targetLevel: number) {
+    const width = PRACTICE_WIDTH;
+    const height = PRACTICE_HEIGHT;
+    const mines = PRACTICE_MINES;
     const boardCriteria: BoardCriteriaConfig = {
       noGuess: true,
       minDifficulty: 0,
@@ -4034,6 +4174,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       levelRules: {[targetLevel]: 'REQUIRED'},
     };
     this.stopAutoPlay(true);
+    this.setPracticeMode(targetLevel);
     this.pausedByOverlay = false;
     this.bodyElement.classList.remove('paused');
     this.huntWorker.cancelPending();
@@ -4112,9 +4253,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const viewState = url.searchParams.get('view_state') ?? undefined;
       const view = url.searchParams.get('view') ?? undefined;
       this.startHintPos = parseStartParam(url.searchParams.get('start'));
+      const practiceLevel = parsePracticeParam(
+        url.searchParams.get('practice'),
+      );
       if (boardId) {
+        this.setPracticeMode(practiceLevel);
         boardIdWorker.requestDecode({boardId, viewState});
       } else if (view) {
+        this.setPracticeMode(practiceLevel);
         try {
           this.game.applyViewBoardState(decodeView(view), {DECODING: true});
           this.bodyElement.classList.toggle(
@@ -4133,6 +4279,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
           console.error('Failed to load view from URL:', e);
           this.rebuildMineField();
         }
+      } else if (practiceLevel !== undefined) {
+        this.startPracticeGame(practiceLevel);
       } else {
         this.rebuildMineField();
       }
@@ -4714,11 +4862,23 @@ function getDocumentElements(win: Window) {
   const resetCriteriaElement = win.document.getElementById(
     'reset_criteria',
   ) as HTMLButtonElement;
-  const practiceLevelSelect = win.document.getElementById(
-    'practice_level',
-  ) as HTMLSelectElement;
-  const practicePlayButton = win.document.getElementById(
-    'practice_play',
+  const practiceMenu = win.document.getElementById(
+    'practice_menu',
+  ) as HTMLElement;
+  const practiceMenuPulldown = win.document.getElementById(
+    'practice_menu_pulldown',
+  ) as HTMLButtonElement;
+  const practiceLevelButtons = Array.from(
+    practiceMenu.querySelectorAll<HTMLButtonElement>('.practice_level_btn'),
+  );
+  const practiceExitButton = win.document.getElementById(
+    'practice_exit',
+  ) as HTMLButtonElement;
+  const boardPracticeExitButton = win.document.getElementById(
+    'board_practice_exit',
+  ) as HTMLButtonElement;
+  const topPracticeExitButton = win.document.getElementById(
+    'top_practice_exit',
   ) as HTMLButtonElement;
   const boardStatsElement = win.document.getElementById(
     'board_stats',
@@ -4768,6 +4928,7 @@ function getDocumentElements(win: Window) {
   ) as HTMLButtonElement;
 
   const boardConfigMenu = new Menu(boardMenu, boardMenuPulldown, [
+    [boardPracticeExitButton],
     [expertPreset, intermediatePreset, beginnerPreset],
     [widthElement, heightElement, mineCountElement],
     [noMineElement, openAreaElement, minePossibleElement],
@@ -4779,7 +4940,11 @@ function getDocumentElements(win: Window) {
     [bbbvMinElement, bbbvMaxElement],
     ...difficultyLevelElements.map(el => [el]),
     [resetCriteriaElement],
-    [practiceLevelSelect, practicePlayButton],
+  ]);
+
+  const practiceConfigMenu = new Menu(practiceMenu, practiceMenuPulldown, [
+    practiceLevelButtons,
+    [practiceExitButton],
   ]);
 
   const settingsMenu = new Menu(settingsMenuElement, settingsMenuPulldown, [
@@ -4842,8 +5007,12 @@ function getDocumentElements(win: Window) {
     difficultyLevelElements,
     huntEstimateElement,
     resetCriteriaElement,
-    practiceLevelSelect,
-    practicePlayButton,
+    practiceMenu,
+    practiceConfigMenu,
+    practiceLevelButtons,
+    practiceExitButton,
+    boardPracticeExitButton,
+    topPracticeExitButton,
     boardStatsElement,
     huntThoughtBubbleElement,
     huntBubbleMainElement,

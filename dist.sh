@@ -31,6 +31,7 @@ IMAGES_TO_COPY=(
   ui/images/icon-512.png
   ui/images/icon-maskable-512.png
   ui/images/imp_smile.json
+  ui/images/monocle.json
   ui/images/nerd_face.json
   ui/images/rage.json
   ui/images/raised_eyebrow.json
@@ -49,6 +50,7 @@ SVGS_TO_MINIFY=(
   ui/images/halo.svg
   ui/images/imp_smile.svg
   ui/images/mine.svg
+  ui/images/monocle.svg
   ui/images/nerd_face.svg
   ui/images/rage.svg
   ui/images/raised_eyebrow.svg

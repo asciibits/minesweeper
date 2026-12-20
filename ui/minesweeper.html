@@ -62,6 +62,17 @@
         <div class="in_progress_message">
           <em>Note:</em> Changes will apply to next game
         </div>
+        <div class="practice_mode_notice">
+          <span>Practice mode active</span>
+          <button
+            type="button"
+            id="board_practice_exit"
+            class="persistent_button practice_notice_exit_btn"
+            tabindex="-1"
+          >
+            Exit Practice
+          </button>
+        </div>
         <fieldset class="board_config">
           <legend
             title="Board dimensions and mine count: choose a standard preset or enter custom dimensions"
@@ -467,37 +478,115 @@
             </button>
           </div>
         </fieldset>
+      </div>
+    </div>
+
+    <div id="practice_menu" class="menu">
+      <div class="menu_pulldown_wrapper">
+        <button
+          id="practice_menu_pulldown"
+          class="menu_pulldown"
+          title="Practice"
+          aria-label="Practice"
+          tabindex="0"
+        ></button>
+      </div>
+      <div class="menu_content">
         <fieldset class="practice_config">
-          <legend>Practice</legend>
-          <div
-            class="practice_row"
-            title="Hunt a board requiring the selected solve level, auto-play up to that move with Basic mines flagged, and hand it over"
+          <legend
+            title="Hunt a 12x12 board (30 mines) requiring the selected solve level, auto-play up to that move with Basic mines flagged, and hand it over"
           >
-            <select
-              id="practice_level"
-              class="practice_level"
-              aria-label="Solve level to practice"
-              tabindex="-1"
-            >
-              <option value="2">Pair</option>
-              <option value="3">Simple Mine Count</option>
-              <option value="4">Triple Linear</option>
-              <option value="5">Triple Coupled</option>
-              <option value="6">Coupled Mine Count</option>
-              <option value="7">Contradiction</option>
-              <option value="8" selected>Complex</option>
-            </select>
+            Practice
+          </legend>
+          <div class="practice_subtitle">12&times;12 &middot; 30 mines</div>
+          <div class="practice_level_list">
             <button
               type="button"
-              id="practice_play"
-              class="persistent_button practice_play_btn"
+              class="persistent_button practice_level_btn"
+              data-practice-level="2"
+              title="Practice Pair deductions"
               tabindex="-1"
             >
-              Play
+              Pair
+            </button>
+            <button
+              type="button"
+              class="persistent_button practice_level_btn"
+              data-practice-level="3"
+              title="Practice Simple Mine Count deductions"
+              tabindex="-1"
+            >
+              Simple Mine Count
+            </button>
+            <button
+              type="button"
+              class="persistent_button practice_level_btn"
+              data-practice-level="4"
+              title="Practice Triple Linear deductions"
+              tabindex="-1"
+            >
+              Triple Linear
+            </button>
+            <button
+              type="button"
+              class="persistent_button practice_level_btn"
+              data-practice-level="5"
+              title="Practice Triple Coupled deductions"
+              tabindex="-1"
+            >
+              Triple Coupled
+            </button>
+            <button
+              type="button"
+              class="persistent_button practice_level_btn"
+              data-practice-level="6"
+              title="Practice Coupled Mine Count deductions"
+              tabindex="-1"
+            >
+              Coupled Mine Count
+            </button>
+            <button
+              type="button"
+              class="persistent_button practice_level_btn"
+              data-practice-level="7"
+              title="Practice Trial &amp; Contradiction deductions"
+              tabindex="-1"
+            >
+              Trial &amp; Contradiction
+            </button>
+            <button
+              type="button"
+              class="persistent_button practice_level_btn"
+              data-practice-level="8"
+              title="Practice Complex deductions"
+              tabindex="-1"
+            >
+              Complex
             </button>
           </div>
+          <button
+            type="button"
+            id="practice_exit"
+            class="persistent_button practice_exit_btn"
+            title="Leave practice mode and start a normal game"
+            tabindex="-1"
+          >
+            Exit Practice
+          </button>
         </fieldset>
       </div>
+    </div>
+
+    <div class="exit_practice_pill_wrapper">
+      <button
+        type="button"
+        id="top_practice_exit"
+        class="exit_practice_pill"
+        title="Leave practice mode and start a normal game"
+        aria-label="Exit Practice"
+      >
+        Exit Practice
+      </button>
     </div>
 
     <div class="pause_button_wrapper">
@@ -637,6 +726,21 @@
               them).
             </li>
           </ul>
+        </section>
+
+        <section>
+          <h3>Practice Menu (Top-Left)</h3>
+          <p>
+            Click any solve level to generate a 12&times;12 (30-mine) no-guess
+            board requiring that deduction, auto-play up to that move with Basic
+            mines flagged, and hand it over for you to solve. While in practice
+            mode, non-inferred clicks fail like <em>Hell</em> mode, the reset
+            emoji switches to a monocle (🧐), clicking it starts a fresh board
+            at the same level, and the <code>practice=</code> URL parameter
+            keeps practice mode active across refreshes and shared links. Use
+            the top-left <em>Exit Practice</em> pill (or the Practice or Board
+            menu) to return to normal play.
+          </p>
         </section>
 
         <section>

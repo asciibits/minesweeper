@@ -94,7 +94,8 @@
             The solver classifies every logical deduction into one of eight
             ordered levels, from simple single-clue counting up to deep
             multi-clue reasoning. You can filter boards by these levels in the
-            <strong>Board Criteria</strong> menu.
+            <strong>Board Criteria</strong> menu, or jump straight into a puzzle
+            using the <strong>Practice</strong> menu (or the links below).
           </p>
           <ul>
             <li>
@@ -128,8 +129,12 @@
               </div>
             </li>
             <li>
-              <strong>Pair:</strong> Pairwise deductions across two overlapping
-              opened clues (e.g., <code>1-2</code> and <code>1-1</code>
+              <strong>Pair:</strong>
+              <a class="practice_link" href="./?practice=pair"
+                >Practice &rarr;</a
+              >
+              Pairwise deductions across two overlapping opened clues (e.g.,
+              <code>1-2</code> and <code>1-1</code>
               patterns). Comparing the shared and non-shared cells of two clues
               forces mines or safe cells in the difference.
               <div class="mini_boards_row">
@@ -177,8 +182,12 @@
               </div>
             </li>
             <li>
-              <strong>Simple Mine Count:</strong> Simple endgame deductions
-              using the total mines left&mdash;when there are <code>0</code>
+              <strong>Simple Mine Count:</strong>
+              <a class="practice_link" href="./?practice=simple_mine_count"
+                >Practice &rarr;</a
+              >
+              Simple endgame deductions using the total mines left&mdash;when
+              there are <code>0</code>
               mines left (every unopened cell is safe) or when the remaining
               mines equal the number of unopened cells (every unopened cell is a
               mine).
@@ -195,9 +204,13 @@
               </div>
             </li>
             <li>
-              <strong>Triple Linear:</strong> A deduction using three
-              overlapping numbers in a straight chain, narrowing down mines or
-              safe cells that no two numbers alone can prove.
+              <strong>Triple Linear:</strong>
+              <a class="practice_link" href="./?practice=triple_linear"
+                >Practice &rarr;</a
+              >
+              A deduction using three overlapping numbers in a straight chain,
+              narrowing down mines or safe cells that no two numbers alone can
+              prove.
               <div class="mini_boards_row">
                 <div class="board border_out mini_board_frame">
                   <div
@@ -272,9 +285,13 @@
               </div>
             </li>
             <li>
-              <strong>Triple Coupled:</strong> A deduction where three numbers
-              tightly constrain each other (like a loop or parity pattern), so
-              their mine counts must be solved together.
+              <strong>Triple Coupled:</strong>
+              <a class="practice_link" href="./?practice=triple_coupled"
+                >Practice &rarr;</a
+              >
+              A deduction where three numbers tightly constrain each other (like
+              a loop or parity pattern), so their mine counts must be solved
+              together.
               <div class="board border_out mini_board_frame">
                 <div
                   class="minefield border_in mini_board"
@@ -293,10 +310,13 @@
               </div>
             </li>
             <li>
-              <strong>Coupled Mine Count:</strong> An endgame deduction that
-              combines the total remaining mines with two or more separate
-              regions of the board to figure out where mines must (or cannot)
-              go.
+              <strong>Coupled Mine Count:</strong>
+              <a class="practice_link" href="./?practice=coupled_mine_count"
+                >Practice &rarr;</a
+              >
+              An endgame deduction that combines the total remaining mines with
+              two or more separate regions of the board to figure out where
+              mines must (or cannot) go.
               <div class="mini_board_note"><em>(mine count: 1)</em></div>
               <div class="board border_out mini_board_frame">
                 <div
@@ -312,11 +332,14 @@
               </div>
             </li>
             <li>
-              <strong>Trial &amp; Contradiction:</strong> A 4+ cell solve that
-              can be handled by simple trial and contradiction using only Basic
-              and Pair logic: assume a cell is a mine (or safe) and follow the
-              chain until it hits a contradiction, or find a cell forced in both
-              cases.
+              <strong>Trial &amp; Contradiction:</strong>
+              <a class="practice_link" href="./?practice=contradiction"
+                >Practice &rarr;</a
+              >
+              A 4+ cell solve that can be handled by simple trial and
+              contradiction using only Basic and Pair logic: assume a cell is a
+              mine (or safe) and follow the chain until it hits a contradiction,
+              or find a cell forced in both cases.
               <div class="board border_out mini_board_frame">
                 <div
                   class="minefield border_in mini_board"
@@ -338,8 +361,12 @@
               </div>
             </li>
             <li>
-              <strong>Complex:</strong> Deep multi-clue (4+ clues) deductions
-              that go beyond 3-clue patterns and simple trial and contradiction.
+              <strong>Complex:</strong>
+              <a class="practice_link" href="./?practice=complex"
+                >Practice &rarr;</a
+              >
+              Deep multi-clue (4+ clues) deductions that go beyond 3-clue
+              patterns and simple trial and contradiction.
               <div class="mini_boards_row">
                 <div class="board border_out mini_board_frame">
                   <div
@@ -393,6 +420,45 @@
                   </div>
                 </div>
               </div>
+            </li>
+          </ul>
+        </section>
+
+        <section id="practice-menu">
+          <h2>Practice Menu (Top-Left)</h2>
+          <p>
+            Click any solve level to immediately generate a 12&times;12
+            (30-mine) no-guess board requiring that deduction, auto-play up to
+            that move with Basic mines flagged, and hand it over for you to
+            solve. Your regular Board Configuration is left unchanged.
+          </p>
+          <ul>
+            <li>
+              <strong>Hell-mode enforcement:</strong> Non-inferred clicks fail
+              just like <em>Hell</em> mode so you have to solve each step
+              logically (your saved Fate setting is restored when you exit).
+            </li>
+            <li>
+              <strong>Monocle emoji (🧐):</strong> Shown on the reset button
+              while playing in practice mode.
+            </li>
+            <li>
+              <strong>Reset button:</strong> Starts a fresh practice board at
+              the same solve level.
+            </li>
+            <li>
+              <strong>Exit Practice:</strong> Use the top-left
+              <em>Exit Practice</em> pill (or the button inside the Practice or
+              Board menu) to return immediately to normal play.
+            </li>
+            <li>
+              <strong>Direct links &amp; sharing:</strong> The
+              <code>practice=&lt;level&gt;</code> URL parameter (for example,
+              <code>?practice=complex</code> or any of the
+              <em>Practice &rarr;</em> links in
+              <a href="#solving-strategies">Solve Levels</a> above) stays in the
+              URL across refreshes and shared links so practice mode is
+              preserved.
             </li>
           </ul>
         </section>
