@@ -177,11 +177,11 @@
               </div>
             </li>
             <li>
-              <strong>Endgame Mine Count:</strong> Trivial endgame deductions
-              using the global remaining mine count&mdash;when the remaining
-              mines equal <code>0</code> (all remaining cells are safe) or equal
-              the total number of remaining unopened cells (all remaining cells
-              are mines).
+              <strong>Simple Mine Count:</strong> Simple endgame deductions
+              using the total mines left&mdash;when there are <code>0</code>
+              mines left (every unopened cell is safe) or when the remaining
+              mines equal the number of unopened cells (every unopened cell is a
+              mine).
               <div class="mini_board_note"><em>(game mine count: 1)</em></div>
               <div class="board border_out mini_board_frame">
                 <div
@@ -195,9 +195,9 @@
               </div>
             </li>
             <li>
-              <strong>Triple Linear:</strong> Three-clue additive subset
-              deductions, where combining three clues linearly isolates mines or
-              safe cells that no pair alone can prove.
+              <strong>Triple Linear:</strong> A deduction using three
+              overlapping numbers in a straight chain, narrowing down mines or
+              safe cells that no two numbers alone can prove.
               <div class="mini_boards_row">
                 <div class="board border_out mini_board_frame">
                   <div
@@ -272,9 +272,9 @@
               </div>
             </li>
             <li>
-              <strong>Triple Coupled:</strong> Three-clue coupled deductions
-              (such as 3-cycles and parity constraints) where three clues
-              interact in a loop or coupled system.
+              <strong>Triple Coupled:</strong> A deduction where three numbers
+              tightly constrain each other (like a loop or parity pattern), so
+              their mine counts must be solved together.
               <div class="board border_out mini_board_frame">
                 <div
                   class="minefield border_in mini_board"
@@ -293,9 +293,10 @@
               </div>
             </li>
             <li>
-              <strong>Mine Count:</strong> Partition-coupled global mine-count
-              deductions that combine the global remaining mine count with
-              multiple disjoint frontier regions to bound mines in each region.
+              <strong>Coupled Mine Count:</strong> An endgame deduction that
+              combines the total remaining mines with two or more separate
+              regions of the board to figure out where mines must (or cannot)
+              go.
               <div class="mini_board_note"><em>(mine count: 1)</em></div>
               <div class="board border_out mini_board_frame">
                 <div
@@ -311,10 +312,11 @@
               </div>
             </li>
             <li>
-              <strong>Bifurcation:</strong> Deductions proved by 1-step human
-              bifurcation: assuming a candidate cell is a mine (or safe) and
-              following the resulting chain of logic to a contradiction, or
-              identifying cells forced in both branches.
+              <strong>Trial &amp; Contradiction:</strong> A 4+ cell solve that
+              can be handled by simple trial and contradiction using only Basic
+              and Pair logic: assume a cell is a mine (or safe) and follow the
+              chain until it hits a contradiction, or find a cell forced in both
+              cases.
               <div class="board border_out mini_board_frame">
                 <div
                   class="minefield border_in mini_board"
@@ -337,7 +339,7 @@
             </li>
             <li>
               <strong>Complex:</strong> Deep multi-clue (4+ clues) deductions
-              that go beyond 3-clue patterns and 1-step bifurcation.
+              that go beyond 3-clue patterns and simple trial and contradiction.
               <div class="mini_boards_row">
                 <div class="board border_out mini_board_frame">
                   <div
@@ -462,14 +464,14 @@
                 <li>
                   <strong>Medium (<code>2.0&ndash;6.0</code>):</strong> Moderate
                   <em>Pair</em> / corner / hole / triangle density or occasional
-                  <em>Triple Linear</em> / <em>Endgame Mine Count</em> steps
+                  <em>Triple Linear</em> / <em>Simple Mine Count</em> steps
                   (centered around Expert's 3.53 median up to ~p80).
                 </li>
                 <li>
                   <strong>Hard (<code>6.0&ndash;10.0</code>):</strong> Heavy
                   <em>Pair</em> / <em>Triple Linear</em> / <em>Mine Count</em> /
-                  <em>Bifurcation</em> deductions (~80th&ndash;98th percentile
-                  on Expert).
+                  <em>Trial &amp; Contradiction</em> deductions
+                  (~80th&ndash;98th percentile on Expert).
                 </li>
                 <li>
                   <strong>Very Hard (<code>10.0&ndash;16.0</code>):</strong>
@@ -485,10 +487,11 @@
             </li>
             <li>
               <strong>Difficulty Levels:</strong> Set each deduction type
-              (<em>Pair</em>, <em>Endgame Mine Count</em>,
+              (<em>Pair</em>, <em>Simple Mine Count</em>,
               <em>Triple Linear</em>, <em>Triple Coupled</em>,
-              <em>Mine Count</em>, <em>Bifurcation</em>, <em>Complex</em>) to
-              <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em> (see
+              <em>Coupled Mine Count</em>, <em>Trial &amp; Contradiction</em>,
+              <em>Complex</em>) to <em>Allowed</em>, <em>Prohibited</em>, or
+              <em>Required</em> (see
               <a href="#solving-strategies">Solve Levels</a> above).
             </li>
             <li>
@@ -657,8 +660,8 @@
                 </li>
                 <li>
                   🤔 <strong>Thinking:</strong> Higher-level logic required
-                  (Endgame Mine Count, Triple, Mine Count, Bifurcation, or
-                  Complex).
+                  (Simple Mine Count, Triple, Coupled Mine Count, Trial &amp;
+                  Contradiction, or Complex).
                 </li>
                 <li>
                   🤨 <strong>Raised eyebrow:</strong> Guessing required (best

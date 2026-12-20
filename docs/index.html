@@ -350,15 +350,15 @@
                     </div>
                     <div class="difficulty_level_row">
                       <label
-                        for="difficulty_level_endgame_mine_count"
-                        title="Trivial endgame mine_count deductions."
-                        >Endgame Mine Count</label
+                        for="difficulty_level_simple_mine_count"
+                        title="Simple endgame mine-count deductions when remaining mines equal 0 or the number of unopened cells."
+                        >Simple Mine Count</label
                       >
                       <select
-                        id="difficulty_level_endgame_mine_count"
+                        id="difficulty_level_simple_mine_count"
                         data-level="3"
                         tabindex="-1"
-                        title="Trivial endgame mine_count deductions."
+                        title="Simple endgame mine-count deductions when remaining mines equal 0 or the number of unopened cells."
                       >
                         <option value="ALLOWED" selected>Allowed</option>
                         <option value="PROHIBITED">Prohibited</option>
@@ -402,14 +402,14 @@
                     <div class="difficulty_level_row">
                       <label
                         for="difficulty_level_mine_count"
-                        title="Partition-coupled global mine_count deductions."
-                        >Mine Count</label
+                        title="Endgame mine-count deductions combining multiple separate regions with the remaining mine total."
+                        >Coupled Mine Count</label
                       >
                       <select
                         id="difficulty_level_mine_count"
                         data-level="6"
                         tabindex="-1"
-                        title="Partition-coupled global mine_count deductions."
+                        title="Endgame mine-count deductions combining multiple separate regions with the remaining mine total."
                       >
                         <option value="ALLOWED" selected>Allowed</option>
                         <option value="PROHIBITED">Prohibited</option>
@@ -418,15 +418,15 @@
                     </div>
                     <div class="difficulty_level_row">
                       <label
-                        for="difficulty_level_bifurcation"
-                        title="Deductions proved by 1-step human bifurcation."
-                        >Bifurcation</label
+                        for="difficulty_level_contradiction"
+                        title="A 4+ cell solve that can be handled by simple trial and contradiction, using only Basic and Pair logic."
+                        >Contradiction</label
                       >
                       <select
-                        id="difficulty_level_bifurcation"
+                        id="difficulty_level_contradiction"
                         data-level="7"
                         tabindex="-1"
-                        title="Deductions proved by 1-step human bifurcation."
+                        title="A 4+ cell solve that can be handled by simple trial and contradiction, using only Basic and Pair logic."
                       >
                         <option value="ALLOWED" selected>Allowed</option>
                         <option value="PROHIBITED">Prohibited</option>
@@ -436,14 +436,14 @@
                     <div class="difficulty_level_row">
                       <label
                         for="difficulty_level_complex"
-                        title="Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under Fast."
+                        title="Deep multi-clue (4+ clues) deductions, not solvable via simple contradiction test."
                         >Complex</label
                       >
                       <select
                         id="difficulty_level_complex"
                         data-level="8"
                         tabindex="-1"
-                        title="Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under Fast."
+                        title="Deep multi-clue (4+ clues) deductions, not solvable via simple contradiction test."
                       >
                         <option value="ALLOWED" selected>Allowed</option>
                         <option value="PROHIBITED">Prohibited</option>
@@ -480,11 +480,11 @@
               tabindex="-1"
             >
               <option value="2">Pair</option>
-              <option value="3">Endgame Mine Count</option>
+              <option value="3">Simple Mine Count</option>
               <option value="4">Triple Linear</option>
               <option value="5">Triple Coupled</option>
-              <option value="6">Mine Count</option>
-              <option value="7">Bifurcation</option>
+              <option value="6">Coupled Mine Count</option>
+              <option value="7">Contradiction</option>
               <option value="8" selected>Complex</option>
             </select>
             <button
@@ -696,10 +696,11 @@
             </li>
             <li>
               <strong>Difficulty Levels:</strong> Set each deduction type
-              (<em>Pair</em>, <em>Endgame Mine Count</em>,
+              (<em>Pair</em>, <em>Simple Mine Count</em>,
               <em>Triple Linear</em>, <em>Triple Coupled</em>,
-              <em>Mine Count</em>, <em>Bifurcation</em>, <em>Complex</em>) to
-              <em>Allowed</em>, <em>Prohibited</em>, or <em>Required</em>. See
+              <em>Coupled Mine Count</em>, <em>Trial &amp; Contradiction</em>,
+              <em>Complex</em>) to <em>Allowed</em>, <em>Prohibited</em>, or
+              <em>Required</em>. See
               <a href="./help.html#solving-strategies"
                 >Full Help &rarr; Solve Levels</a
               >
@@ -1669,11 +1670,11 @@
           title="Stop when the next move requires at least this solve level"
         >
           <option value="2">Pair</option>
-          <option value="3">Endgame Mine Count</option>
+          <option value="3">Simple Mine Count</option>
           <option value="4" selected>Triple Linear</option>
           <option value="5">Triple Coupled</option>
-          <option value="6">Mine Count</option>
-          <option value="7">Bifurcation</option>
+          <option value="6">Coupled Mine Count</option>
+          <option value="7">Contradiction</option>
           <option value="8">Complex</option>
           <option value="9">Guess / Complete</option>
         </select>
