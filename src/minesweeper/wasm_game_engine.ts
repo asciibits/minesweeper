@@ -1,4 +1,5 @@
 import {
+  AdvanceStop,
   Board,
   BoardConfig,
   BoardHunter,
@@ -17,6 +18,7 @@ import {
   Game as WasmGame,
 } from 'minesweeper_solver_wasm';
 import {
+  AdvanceToLevelResult,
   AutoPlayChordStrategy,
   AutoPlayConfig,
   BoardCriteriaConfig,
@@ -682,14 +684,26 @@ export class WasmGameEngine implements GameEngine {
     return moves;
   }
 
-  advanceToLevelWithBasicFlags(targetLevel: number): void {
+  verifyPracticeLevel(targetLevel: number): boolean {
     if (!this.wasmGame || !this.started || this.exploded || this.complete) {
-      return;
+      return false;
+    }
+    return this.wasmGame.verify_practice_level_with_timeout(
+      targetLevel as DifficultyLevel,
+      5000,
+    );
+  }
+
+  advanceToLevelWithBasicFlags(targetLevel: number): AdvanceToLevelResult {
+    if (!this.wasmGame || !this.started || this.exploded || this.complete) {
+      return {reachedTarget: false};
     }
     const result = this.wasmGame.advance_to_level_with_timeout(
       targetLevel as DifficultyLevel,
       5000,
     );
+    const stop = result.stop();
+    const nextHintLevel = result.next_hint_level();
     result.free();
 
     const basicOpts = new SolveOptions();
@@ -727,6 +741,10 @@ export class WasmGameEngine implements GameEngine {
       this.clockStartedAt = Date.now();
     }
     this.emitBoardEvent(BoardEventType.TIME_ELAPSED);
+    return {
+      reachedTarget: stop === AdvanceStop.ReachedTarget,
+      nextHintLevel,
+    };
   }
 
   private async huntAndOpen(

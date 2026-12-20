@@ -4177,15 +4177,24 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.syncResetEmojiAnimation();
   }
 
-  private startPracticeGame(targetLevel: number) {
+  private startPracticeGame(targetLevel: number, retriesLeft = 5) {
     const width = PRACTICE_WIDTH;
     const height = PRACTICE_HEIGHT;
     const mines = PRACTICE_MINES;
+    const levelRules: Record<number, DifficultyLevelRule> = {
+      [targetLevel]: 'REQUIRED',
+    };
+    // Prohibit all other advanced levels (3..8) so play stays strictly within
+    // Basic, Pair, and targetLevel.
+    for (let lvl = 3; lvl <= 8; lvl++) {
+      if (lvl === targetLevel) continue;
+      levelRules[lvl] = 'PROHIBITED';
+    }
     const boardCriteria: BoardCriteriaConfig = {
       noGuess: true,
       minDifficulty: 0,
       maxDifficulty: MAX_DIFFICULTY_SCORE,
-      levelRules: {[targetLevel]: 'REQUIRED'},
+      levelRules,
     };
     this.stopAutoPlay(true);
     this.setPracticeMode(targetLevel);
@@ -4222,6 +4231,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.huntThoughtBubbleElement.hidden = false;
       this.stopHuntElement.hidden = false;
     }, 100);
+    let retrying = false;
     void Promise.resolve(this.game.openCell(startPos))
       .then(() => {
         if (
@@ -4229,7 +4239,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
           !this.game.isComplete() &&
           !this.game.isExploded()
         ) {
-          this.game.advanceToLevelWithBasicFlags(targetLevel);
+          if (!this.game.verifyPracticeLevel(targetLevel) && retriesLeft > 0) {
+            retrying = true;
+            this.startPracticeGame(targetLevel, retriesLeft - 1);
+            return;
+          }
+          const adv = this.game.advanceToLevelWithBasicFlags(targetLevel);
+          if (
+            (!adv.reachedTarget || adv.nextHintLevel !== targetLevel) &&
+            retriesLeft > 0
+          ) {
+            retrying = true;
+            this.startPracticeGame(targetLevel, retriesLeft - 1);
+            return;
+          }
           this.requestBoardEncode();
           this.updateResetFace();
         }
@@ -4240,6 +4263,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }
       })
       .finally(() => {
+        if (retrying) return;
         this.clearHuntState();
         this.syncResetEmojiAnimation();
         this.updateBoardStats();

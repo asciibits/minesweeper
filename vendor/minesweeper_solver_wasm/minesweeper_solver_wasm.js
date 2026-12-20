@@ -1373,9 +1373,9 @@ export const DifficultyLevel = Object.freeze({
      */
     MineCount: 6, "6": "MineCount",
     /**
-     * Deductions proved by 1-step human bifurcation.
+     * Deductions proved by 1-step contradiction.
      */
-    Bifurcation: 7, "7": "Bifurcation",
+    Contradiction: 7, "7": "Contradiction",
     /**
      * Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under `Fast`.
      */
@@ -2420,6 +2420,41 @@ export class Game {
     unknown_count() {
         const ret = wasm.game_unknown_count(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * Verifies that advancing this `Game` to `target_level` stops at a clean handover state
+     * where the next move requires exactly `target_level`, and that solving forward stays within
+     * `{Basic, Pair, target_level}`. Does not mutate `self`.
+     * @param {DifficultyLevel} target_level
+     * @returns {boolean}
+     */
+    verify_practice_level(target_level) {
+        const ret = wasm.game_verify_practice_level(this.__wbg_ptr, target_level);
+        return ret !== 0;
+    }
+    /**
+     * Like `verify_practice_level`, governed by `options`.
+     * @param {DifficultyLevel} target_level
+     * @param {SolveOptions} options
+     * @returns {boolean}
+     */
+    verify_practice_level_with_options(target_level, options) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.game_verify_practice_level_with_options(this.__wbg_ptr, target_level, options.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Like `verify_practice_level`, bounding search to `timeout_ms` milliseconds.
+     * @param {DifficultyLevel} target_level
+     * @param {number} timeout_ms
+     * @returns {boolean}
+     */
+    verify_practice_level_with_timeout(target_level, timeout_ms) {
+        const ret = wasm.game_verify_practice_level_with_timeout(this.__wbg_ptr, target_level, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] !== 0;
     }
     /**
      * Returns a flat row-major `Int8Array` of visible cell states:
@@ -3673,7 +3708,7 @@ export const LevelGranularity = Object.freeze({
      */
     Fast: 0, "0": "Fast",
     /**
-     * Post-hoc classifies `TripleLinear`, `TripleCoupled`, and `Bifurcation` out of `Complex`.
+     * Post-hoc classifies `TripleLinear`, `TripleCoupled`, and `Contradiction` out of `Complex`.
      */
     Detailed: 1, "1": "Detailed",
 });

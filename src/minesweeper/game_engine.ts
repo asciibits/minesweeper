@@ -159,6 +159,11 @@ export type GameCellListener = (event: GameCellEvent) => void;
  * Coordinate-based game engine interface decoupling the UI from the underlying
  * Minesweeper board/solver implementation.
  */
+export interface AdvanceToLevelResult {
+  reachedTarget: boolean;
+  nextHintLevel?: number;
+}
+
 export interface GameEngine {
   getWidth(): number;
   getHeight(): number;
@@ -194,7 +199,8 @@ export interface GameEngine {
     autoPlayConfig?: AutoPlayConfig,
     attributes?: Record<string, unknown>,
   ): number;
-  advanceToLevelWithBasicFlags(targetLevel: number): void;
+  advanceToLevelWithBasicFlags(targetLevel: number): AdvanceToLevelResult;
+  verifyPracticeLevel(targetLevel: number): boolean;
   chordCell(pos: Position, attributes?: Record<string, unknown>): void;
   setCellFlagged(
     pos: Position,

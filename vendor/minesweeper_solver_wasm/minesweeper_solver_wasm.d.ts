@@ -591,9 +591,9 @@ export enum DifficultyLevel {
      */
     MineCount = 6,
     /**
-     * Deductions proved by 1-step human bifurcation.
+     * Deductions proved by 1-step contradiction.
      */
-    Bifurcation = 7,
+    Contradiction = 7,
     /**
      * Deep multi-clue (4+ clues) deductions, or unsplit complex deductions under `Fast`.
      */
@@ -980,6 +980,20 @@ export class Game {
      * cells).
      */
     unknown_count(): number;
+    /**
+     * Verifies that advancing this `Game` to `target_level` stops at a clean handover state
+     * where the next move requires exactly `target_level`, and that solving forward stays within
+     * `{Basic, Pair, target_level}`. Does not mutate `self`.
+     */
+    verify_practice_level(target_level: DifficultyLevel): boolean;
+    /**
+     * Like `verify_practice_level`, governed by `options`.
+     */
+    verify_practice_level_with_options(target_level: DifficultyLevel, options: SolveOptions): boolean;
+    /**
+     * Like `verify_practice_level`, bounding search to `timeout_ms` milliseconds.
+     */
+    verify_practice_level_with_timeout(target_level: DifficultyLevel, timeout_ms: number): boolean;
     /**
      * Returns a flat row-major `Int8Array` of visible cell states:
      * `-1 = Unknown`, `-2 = Mine`, `-3 = Wall`, `0..=8 = Opened(n)`.
@@ -1583,7 +1597,7 @@ export enum LevelGranularity {
      */
     Fast = 0,
     /**
-     * Post-hoc classifies `TripleLinear`, `TripleCoupled`, and `Bifurcation` out of `Complex`.
+     * Post-hoc classifies `TripleLinear`, `TripleCoupled`, and `Contradiction` out of `Complex`.
      */
     Detailed = 1,
 }
@@ -2171,6 +2185,9 @@ export interface InitOutput {
     readonly game_solve_with_timeout: (a: number, b: number) => [number, number, number];
     readonly game_to_spec: (a: number) => [number, number];
     readonly game_unknown_count: (a: number) => number;
+    readonly game_verify_practice_level: (a: number, b: number) => number;
+    readonly game_verify_practice_level_with_options: (a: number, b: number, c: number) => number;
+    readonly game_verify_practice_level_with_timeout: (a: number, b: number, c: number) => [number, number, number];
     readonly game_visible_cells: (a: number) => [number, number];
     readonly game_wall_count: (a: number) => number;
     readonly game_walls: (a: number) => [number, number];
