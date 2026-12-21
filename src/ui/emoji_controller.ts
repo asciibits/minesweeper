@@ -1,0 +1,322 @@
+import lottie, {AnimationItem, LottiePlayer} from 'lottie-web';
+import {FateMode} from '../minesweeper/game_engine.js';
+
+/**
+ * Canonical list of emoji asset basenames shared across SVG and Lottie
+ * preloading.
+ */
+export const EMOJI_NAMES = [
+  'cowboy',
+  'dizzy_face',
+  'halo',
+  'imp_smile',
+  'monocle',
+  'nerd_face',
+  'rage',
+  'raised_eyebrow',
+  'sleep',
+  'slightly_happy',
+  'smile',
+  'sunglasses_face',
+  'thinking_face',
+  'x_eyes',
+] as const;
+
+type EmojiName = (typeof EMOJI_NAMES)[number];
+
+/**
+ * Menu icons that animate when emoji animations are enabled and their container
+ * is open.
+ */
+const STATIC_EMOJI_MAP: ReadonlyArray<readonly [selector: string, EmojiName]> =
+  [
+    ['.heaven_icon', 'halo'],
+    ['.normal_icon', 'slightly_happy'],
+    ['.hell_icon', 'imp_smile'],
+  ];
+
+function emojiLottiePath(name: EmojiName): string {
+  return `./images/${name}.json`;
+}
+
+function getLottiePlayer(): LottiePlayer {
+  return (
+    (lottie as unknown as {default?: LottiePlayer}).default ??
+    (lottie as unknown as LottiePlayer)
+  );
+}
+
+/** Game/UI state inputs used to select the active reset-button Lottie animation. */
+export interface ResetEmojiState {
+  animationsEnabled: boolean;
+  isHuntingUi: boolean;
+  isPaused: boolean;
+  isExploded: boolean;
+  isComplete: boolean;
+  isStarted: boolean;
+  fateFailed: boolean;
+  isAutoPlaying: boolean;
+  isPracticeMode: boolean;
+  fateMode: FateMode;
+  hintClass:
+    | 'guess-estimated'
+    | 'guess-unlikely'
+    | 'guess-likely'
+    | 'hard'
+    | 'easy'
+    | undefined;
+}
+
+/**
+ * Pure mapping from game/UI state to the reset button's Lottie JSON path (if
+ * enabled).
+ */
+export function resolveResetLottiePath(
+  state: ResetEmojiState,
+): string | undefined {
+  if (!state.animationsEnabled) return undefined;
+  if (state.isHuntingUi) return emojiLottiePath('nerd_face');
+  if (state.isPaused) return emojiLottiePath('sleep');
+  if (state.isExploded) return emojiLottiePath('x_eyes');
+  if (state.isComplete) return emojiLottiePath('sunglasses_face');
+  if (!state.isStarted) return emojiLottiePath('smile');
+  if (state.fateFailed) return emojiLottiePath('dizzy_face');
+  if (state.isAutoPlaying) return emojiLottiePath('cowboy');
+  if (state.isPracticeMode) return emojiLottiePath('monocle');
+  if (state.fateMode === 'HELL') return emojiLottiePath('imp_smile');
+  if (state.fateMode === 'HEAVEN') return emojiLottiePath('halo');
+  if (state.hintClass === 'guess-estimated') {
+    return emojiLottiePath('dizzy_face');
+  }
+  if (state.hintClass === 'guess-unlikely') return emojiLottiePath('rage');
+  if (state.hintClass === 'guess-likely') {
+    return emojiLottiePath('raised_eyebrow');
+  }
+  if (state.hintClass === 'hard') return emojiLottiePath('thinking_face');
+  return emojiLottiePath('slightly_happy');
+}
+
+/**
+ * Manages font/SVG/Lottie resource preloading, Lottie JSON caching, the
+ * animated reset button emoji, and animated Fate-menu emoji icons.
+ */
+export class EmojiController {
+  private resetLottie?: AnimationItem;
+  private resetLottiePath?: string;
+  private readonly lottieDataCache = new Map<string, unknown>();
+  private readonly lottieDataPending = new Map<string, Promise<unknown>>();
+  private staticLottieEnabled?: boolean;
+  private staticLottieAnimations: Array<{
+    anim: AnimationItem;
+    el: Element;
+  }> = [];
+
+  constructor(
+    private readonly win: Window,
+    private readonly resetButton: HTMLElement,
+    private readonly getState: () => ResetEmojiState,
+    private readonly isAnimationsEnabled: () => boolean,
+  ) {}
+
+  /**
+   * Preloads custom fonts, SVG assets, and Lottie JSON payloads (with a 2 s
+   * cap).
+   */
+  preloadResources(): Promise<void> {
+    const svgPaths = [
+      './images/mine.svg',
+      './images/flag.svg',
+      ...EMOJI_NAMES.map(name => `./images/${name}.svg`),
+    ];
+    const lottiePaths = EMOJI_NAMES.map(emojiLottiePath);
+
+    const fontPromises: Promise<unknown>[] = [];
+    const fonts = this.win.document.fonts;
+    if (fonts) {
+      fontPromises.push(
+        fonts.load('800 1em "Big Shoulders Stencil Display"'),
+        fonts.load('400 1em "Minesweeper"'),
+        fonts.ready,
+      );
+    }
+
+    const svgPromises = svgPaths.map(
+      path =>
+        new Promise<void>(resolve => {
+          const img = this.win.document.createElement('img');
+          img.onload = () => resolve();
+          img.onerror = () => resolve();
+          img.src = path;
+          if (typeof img.decode === 'function') {
+            void img.decode().then(resolve, resolve);
+          }
+        }),
+    );
+
+    const lottiePromises = lottiePaths.map(path => this.loadLottieData(path));
+
+    const all = Promise.allSettled([
+      ...fontPromises,
+      ...svgPromises,
+      ...lottiePromises,
+    ]).then(() => undefined);
+    const timeout = new Promise<void>(resolve => {
+      setTimeout(resolve, 2000);
+    });
+    return Promise.race([all, timeout]);
+  }
+
+  /**
+   * Pauses or resumes reset and menu Lottie animations on page visibility
+   * changes.
+   */
+  handleVisibilityChange(): void {
+    if (!this.resetLottie) return;
+    if (this.win.document.hidden) {
+      this.resetLottie.pause();
+    } else {
+      this.resetLottie.play();
+    }
+    this.syncStaticEmojiVisibility();
+  }
+
+  /**
+   * Updates the reset button's Lottie animation to match the current game/UI
+   * state.
+   */
+  syncResetEmojiAnimation(): void {
+    const path = resolveResetLottiePath(this.getState());
+    if (!path) {
+      if (this.resetLottie) {
+        this.resetLottie.destroy();
+        this.resetLottie = undefined;
+      }
+      this.resetLottiePath = undefined;
+      this.resetButton.classList.remove('lottie-active');
+      this.resetButton.replaceChildren();
+      return;
+    }
+    if (path === this.resetLottiePath) {
+      return;
+    }
+    this.resetLottiePath = path;
+    const cached = this.lottieDataCache.get(path);
+    if (cached !== undefined) {
+      this.applyResetLottieData(cached);
+      return;
+    }
+    void this.loadLottieData(path).then(data => {
+      if (this.resetLottiePath === path) {
+        this.applyResetLottieData(data);
+      }
+    });
+  }
+
+  /**
+   * Plays static/menu Lottie icons only while their containing overlay is open
+   * and tab is visible.
+   */
+  syncStaticEmojiVisibility(): void {
+    for (const {anim, el} of this.staticLottieAnimations) {
+      const inSettings = el.closest('#settings_menu.active') !== null;
+      const inHelp = el.closest('dialog[open]') !== null;
+      if (!this.win.document.hidden && (inSettings || inHelp)) {
+        anim.play();
+      } else {
+        anim.pause();
+      }
+    }
+  }
+
+  /**
+   * Creates or destroys animated Fate-menu emoji icons when the Animate toggle
+   * changes.
+   */
+  syncStaticEmojiAnimations(): void {
+    const enabled = this.isAnimationsEnabled();
+    if (enabled === this.staticLottieEnabled) {
+      return;
+    }
+    this.staticLottieEnabled = enabled;
+    for (const {anim} of this.staticLottieAnimations) {
+      anim.destroy();
+    }
+    this.staticLottieAnimations = [];
+    for (const el of this.win.document.querySelectorAll('.lottie-active')) {
+      if (el !== this.resetButton) {
+        el.classList.remove('lottie-active');
+        el.replaceChildren();
+      }
+    }
+    if (!enabled) {
+      return;
+    }
+    const lottiePlayer = getLottiePlayer();
+    for (const [selector, name] of STATIC_EMOJI_MAP) {
+      const path = emojiLottiePath(name);
+      void this.loadLottieData(path).then(animationData => {
+        if (this.staticLottieEnabled !== true) {
+          return;
+        }
+        for (const el of this.win.document.querySelectorAll(selector)) {
+          const container = this.win.document.createElement('span');
+          container.className = 'lottie-emoji';
+          container.style.display = 'block';
+          el.replaceChildren(container);
+          el.classList.add('lottie-active');
+          const anim = lottiePlayer.loadAnimation({
+            container,
+            renderer: 'canvas',
+            loop: true,
+            autoplay: false,
+            animationData,
+          });
+          anim.setSubframe(false);
+          this.staticLottieAnimations.push({anim, el});
+        }
+        this.syncStaticEmojiVisibility();
+      });
+    }
+  }
+
+  private loadLottieData(path: string): Promise<unknown> {
+    if (this.lottieDataCache.has(path)) {
+      return Promise.resolve(this.lottieDataCache.get(path));
+    }
+    let pending = this.lottieDataPending.get(path);
+    if (!pending) {
+      pending = fetch(path)
+        .then(res => res.json())
+        .then(data => {
+          this.lottieDataCache.set(path, data);
+          this.lottieDataPending.delete(path);
+          return data;
+        })
+        .catch(err => {
+          this.lottieDataPending.delete(path);
+          throw err;
+        });
+      this.lottieDataPending.set(path, pending);
+    }
+    return pending;
+  }
+
+  private applyResetLottieData(animationData: unknown): void {
+    if (this.resetLottie) {
+      this.resetLottie.destroy();
+      this.resetLottie = undefined;
+    }
+    const container = this.win.document.createElement('div');
+    container.className = 'lottie-emoji';
+    this.resetButton.replaceChildren(container);
+    this.resetButton.classList.add('lottie-active');
+    this.resetLottie = getLottiePlayer().loadAnimation({
+      container,
+      renderer: 'canvas',
+      loop: true,
+      autoplay: !this.win.document.hidden,
+      animationData,
+    });
+    this.resetLottie.setSubframe(false);
+  }
+}

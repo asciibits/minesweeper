@@ -1,8 +1,6 @@
 import initWasm from 'minesweeper_solver_wasm';
-import lottie, {AnimationItem, LottiePlayer} from 'lottie-web';
 import {
   AutoPlayChordStrategy,
-  AutoPlayConfig,
   AutoPlayFlagLevel,
   BoardCriteriaConfig,
   BoardEvent,
@@ -33,90 +31,26 @@ import {
   decodeBoardState,
   decodeTiming,
   decodeView,
-  encodeTiming,
-  encodeView,
   ViewCell,
 } from '../minesweeper/minesweeper_storage.js';
+import {EmojiController, ResetEmojiState} from './emoji_controller.js';
+import {
+  AutoPlayController,
+  DEFAULT_AUTO_PLAY_DELAY_MS,
+} from './auto_play_controller.js';
+import {InputPanController} from './input_pan_controller.js';
+import {
+  PRACTICE_LEVEL_LABELS,
+  buildBoardUrl,
+  buildShareUrl,
+  parsePracticeParam,
+  parseStartParam,
+} from './url_share_controller.js';
+import {Menu, hide, isVisible, show} from './menu.js';
 
-/** Default delay between automated moves (ms). */
-const DEFAULT_AUTO_PLAY_DELAY_MS = 200;
-const MAX_AUTO_PLAY_DELAY_MS = 5000;
-/** Default Solve Level for Play Until when no Difficulty Level is REQUIRED. */
-const DEFAULT_AUTO_PLAY_LEVEL = 4;
-const AUTO_PLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, Infinity] as const;
-const AUTO_PLAY_SPEED_LABELS = [
-  '0.25x',
-  '0.5x',
-  '1x',
-  '2x',
-  '4x',
-  '8x',
-  '∞',
-] as const;
-const NORMAL_AUTO_PLAY_SPEED_INDEX = 2;
 const PRACTICE_WIDTH = 12;
 const PRACTICE_HEIGHT = 12;
 const PRACTICE_MINES = 30;
-const PRACTICE_PARAM_LEVELS: Record<string, number> = {
-  basic: 1,
-  pair: 2,
-  simple_mine_count: 3,
-  triple_linear: 4,
-  triple_coupled: 5,
-  coupled_mine_count: 6,
-  contradiction: 7,
-  complex: 8,
-};
-
-const PRACTICE_LEVEL_SLUGS: Record<number, string> = Object.fromEntries(
-  Object.entries(PRACTICE_PARAM_LEVELS).map(([slug, level]) => [level, slug]),
-);
-
-const PRACTICE_LEVEL_LABELS: Record<number, string> = {
-  1: 'Basic',
-  2: 'Pair',
-  3: 'Simple Mine Count',
-  4: 'Triple Linear',
-  5: 'Triple Coupled',
-  6: 'Coupled Mine Count',
-  7: 'Contradiction',
-  8: 'Complex',
-};
-
-function formatPracticeParam(level: number): string {
-  return PRACTICE_LEVEL_SLUGS[level] ?? String(level);
-}
-
-function parsePracticeParam(raw: string | null): number | undefined {
-  if (!raw) return undefined;
-  const normalized = raw.trim().toLowerCase().replace(/-/g, '_');
-  if (normalized in PRACTICE_PARAM_LEVELS) {
-    return PRACTICE_PARAM_LEVELS[normalized];
-  }
-  const num = Number(normalized);
-  if (Number.isInteger(num) && num >= 1 && num <= 8) {
-    return num;
-  }
-  return undefined;
-}
-
-function getDefaultAutoPlayLevel(
-  levelRules?: Record<number, DifficultyLevelRule>,
-): number {
-  for (let level = 2; level <= 8; level++) {
-    if (levelRules?.[level] === 'REQUIRED') {
-      return level;
-    }
-  }
-  return DEFAULT_AUTO_PLAY_LEVEL;
-}
-
-function parseStartParam(raw: string | null): Position | undefined {
-  if (!raw) return undefined;
-  const match = /^(\d+),(\d+)$/.exec(raw.trim());
-  if (!match) return undefined;
-  return {x: Number(match[1]), y: Number(match[2])};
-}
 
 /** Initialize the UI */
 export async function initUi(win: Window) {
@@ -282,74 +216,33 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly timerDisplay: DigitalDisplay;
   private readonly debugElement: HTMLElement;
   private readonly helpDialog: HTMLDialogElement;
+  private readonly menuBackdrop: HTMLElement;
+  private readonly boardMenu: HTMLElement;
+  private readonly practiceMenu: HTMLElement;
+  private readonly settingsMenuElement: HTMLElement;
+  private readonly shareMenu: HTMLElement;
+  private readonly shareBoardCopy: HTMLButtonElement;
+  private readonly shareStateCopy: HTMLButtonElement;
+  private readonly shareViewCopy: HTMLButtonElement;
+  private readonly emojiController: EmojiController;
+  private readonly autoPlay: AutoPlayController;
+  private readonly inputPan: InputPanController;
 
   // handler state
   private cellMouseDownButtons = 0;
   private cellMouseReleasedButtons = 0;
-  private cellTouchStart?: {
-    identifier: number;
-    screenX: number;
-    screenY: number;
-    clientX: number;
-    clientY: number;
-  };
-  private longPressTimer?: ReturnType<typeof setTimeout>;
-  private longPressTriggered = false;
-  private touchPanning = false;
-  private isScrolling = false;
-  private scrollEndTimer?: ReturnType<typeof setTimeout>;
-  private activeTouchIdentifiers = new Set<number>();
-  private pinchStartDist?: number;
-  private pinchStartZoom = 1;
-  private spacePanKeyHeld = false;
   private suppressNextCellMouseUp = false;
-  private mousePan?: {
-    button: number;
-    pos?: Position;
-    startX: number;
-    startY: number;
-    scrollLeft: number;
-    scrollTop: number;
-    active: boolean;
-  };
   private mobileFlagMode = false;
   private mobileHintsActive = false;
   private boardZoom = 1;
-  private autoPlayMode?: 'NEXT' | 'UNTIL';
-  private autoPlayTimer?: ReturnType<typeof setTimeout>;
-  private autoPlayScrollRaf?: number;
-  private autoPlayHighlightElems: HTMLButtonElement[] = [];
-  private autoPlayMoves = 0;
-  private autoPlaySpeedIndex = NORMAL_AUTO_PLAY_SPEED_INDEX;
-  private autoPlayPendingStep?: {
-    pos: Position;
-    mines: Position[];
-    basicMines?: Position[];
-    isChord: boolean;
-    phase: 'MINES' | 'ACTION' | 'BASIC_MINES';
-    targetLevel: number;
-    startedAt: number;
-  };
-  private activeGameDefaultAutoPlayLevel = DEFAULT_AUTO_PLAY_LEVEL;
-  private autoPlayLevelOverridden = false;
   private activePracticeLevel?: number;
   private lastPracticeLevel = 2;
   private startHintPos?: Position;
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
-  private hasOpenOverlay: () => boolean;
   private fateMode: FateMode = 'NORMAL';
   private fateFailedTimer?: ReturnType<typeof setTimeout>;
-  private resetLottie?: AnimationItem;
-  private resetLottiePath?: string;
-  private readonly lottieDataCache = new Map<string, unknown>();
-  private readonly lottieDataPending = new Map<string, Promise<unknown>>();
   private readonly resourcesReady: Promise<void>;
-  private staticLottieEnabled?: boolean;
-  private staticLottieAnimations: Array<{
-    anim: AnimationItem;
-    el: Element;
-  }> = [];
 
   constructor(
     private readonly win: Window,
@@ -449,6 +342,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.resetCriteriaElement = elements.resetCriteriaElement;
     this.boardConfigMenu = elements.boardConfigMenu;
     this.practiceConfigMenu = elements.practiceConfigMenu;
+    this.menuBackdrop = elements.menuBackdrop;
+    this.boardMenu = elements.boardMenu;
+    this.practiceMenu = elements.practiceMenu;
+    this.settingsMenuElement = elements.settingsMenuElement;
+    this.shareMenu = elements.shareMenu;
+    this.shareBoardCopy = elements.shareBoardCopy;
+    this.shareStateCopy = elements.shareStateCopy;
+    this.shareViewCopy = elements.shareViewCopy;
+    this.helpDialog = elements.helpDialog;
     this.practiceLevelButtons = elements.practiceLevelButtons;
     this.practiceToggleButton = elements.practiceToggleButton;
     this.practiceExitButton = elements.practiceExitButton;
@@ -457,25 +359,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
     for (const btn of this.practiceLevelButtons) {
       btn.addEventListener('click', () => {
         const targetLevel = Number(btn.dataset['practiceLevel']) || 2;
-        this.practiceConfigMenu.close(false);
-        elements.menuBackdrop.hidden = true;
+        this.closeDropdownOverlays();
+        this.syncOverlayPause();
         this.startPracticeGame(targetLevel);
       });
     }
     const handleExitPractice = () => {
-      this.practiceConfigMenu.close(false);
-      elements.boardConfigMenu.close(false);
-      elements.menuBackdrop.hidden = true;
+      this.closeDropdownOverlays();
+      this.syncOverlayPause();
       this.rebuildMineField();
     };
     this.practiceToggleButton.addEventListener('click', () => {
       if (this.activePracticeLevel !== undefined) {
         handleExitPractice();
       } else {
-        this.practiceConfigMenu.close(false);
-        elements.boardConfigMenu.close(false);
-        elements.settingsMenu.close(false);
-        elements.menuBackdrop.hidden = true;
+        this.closeDropdownOverlays();
+        this.syncOverlayPause();
         this.startPracticeGame(this.lastPracticeLevel);
       }
     });
@@ -577,6 +476,66 @@ class MinesweeperUi implements EncodeBoardIdListener {
     );
     this.timerDisplay = new DigitalDisplay(elements.timerElements);
     this.debugElement = elements.debugElement;
+
+    this.emojiController = new EmojiController(
+      win,
+      this.resetButton,
+      () => this.getResetEmojiState(),
+      () => this.enableEmojiAnimationsElement.checked,
+    );
+    this.autoPlay = new AutoPlayController(
+      win,
+      this.game,
+      {
+        bodyElement: this.bodyElement,
+        minefieldScrollElement: this.minefieldScrollElement,
+        enableAutoPlayElement: this.enableAutoPlayElement,
+        autoPlayDelayMsElement: this.autoPlayDelayMsElement,
+        autoPlayChordStrategySelect: this.autoPlayChordStrategySelect,
+        autoPlayIncludeMinesElement: this.autoPlayIncludeMinesElement,
+        autoPlayFlagLevelSelect: this.autoPlayFlagLevelSelect,
+        autoPlayNextButton: this.autoPlayNextButton,
+        autoPlaySpeedGroup: this.autoPlaySpeedGroup,
+        autoPlaySlowerButton: this.autoPlaySlowerButton,
+        autoPlaySpeedResetButton: this.autoPlaySpeedResetButton,
+        autoPlayFasterButton: this.autoPlayFasterButton,
+        autoPlayUntilButton: this.autoPlayUntilButton,
+        autoPlayLevelSelect: this.autoPlayLevelSelect,
+      },
+      {
+        getCellElement: pos => this.getCellElement(pos),
+        isPaused: () => this.isPaused(),
+        onSyncResetEmoji: () => this.syncResetEmojiAnimation(),
+        onUpdateResetFace: () => this.updateResetFace(),
+        onRequestBoardEncode: () => this.requestBoardEncode(),
+        onEnsureSettingsMenuState: () => this.settingsMenu?.ensureState(),
+        onSyncOverScroll: () => this.syncOverScroll(),
+      },
+    );
+    this.inputPan = new InputPanController(
+      win,
+      this.bodyElement,
+      this.minefieldScrollElement,
+      this.mineFieldBoard,
+      this.game,
+      {
+        getCellForUiEvent: e => this.getCellForUiEvent(e),
+        isOpenOnPress: () => this.openOnPressElement.checked,
+        isMobileControlsEnabled: () => this.mobileControlsElement.checked,
+        getBoardZoom: () => this.boardZoom,
+        setBoardZoom: zoom => this.setBoardZoom(zoom),
+        processClick: (pos, allowChord, allowOpen) =>
+          this.processClick(pos, allowChord, allowOpen),
+        onCancelCellMouseButtons: () => {
+          this.cellMouseDownButtons = 0;
+          this.cellMouseReleasedButtons = 0;
+        },
+        onSuppressNextCellMouseUp: () => {
+          this.suppressNextCellMouseUp = true;
+        },
+        onSaveState: () => this.saveState(),
+      },
+    );
 
     // set up the UI listeners
 
@@ -697,7 +656,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.setBoardZoom(this.boardZoom + 0.2);
       this.saveState();
     });
-    this.initBoardPinchZoom();
+    this.inputPan.initBoardPinchZoom();
     for (const el of [
       this.enableSingleHintElement,
       this.enableInferencesElement,
@@ -708,49 +667,50 @@ class MinesweeperUi implements EncodeBoardIdListener {
     ]) {
       el.addEventListener('change', () => {
         this.updateResetFace();
-        this.syncStaticEmojiAnimations();
+        this.emojiController.syncStaticEmojiAnimations();
         this.syncMobileHintOverlays();
         this.saveState();
       });
     }
     this.enableAutoPlayElement.addEventListener('change', () => {
-      this.setAutoPlayEnabled(this.enableAutoPlayElement.checked);
+      this.autoPlay.setEnabled(this.enableAutoPlayElement.checked);
       this.saveState();
     });
     this.autoPlayDelayMsElement.addEventListener('change', () => {
-      this.setAutoPlayDelayMs(this.autoPlayDelayMsElement.valueAsNumber);
+      this.autoPlay.setDelayMs(this.autoPlayDelayMsElement.valueAsNumber);
       this.saveState();
     });
     this.autoPlayChordStrategySelect.addEventListener('change', () => {
-      this.syncAutoPlaySettingsUI();
+      this.autoPlay.syncSettingsUI();
       this.saveState();
     });
     this.autoPlayIncludeMinesElement.addEventListener('change', () => {
       this.saveState();
     });
     this.autoPlayFlagLevelSelect.addEventListener('change', () => {
-      this.syncAutoPlaySettingsUI();
+      this.autoPlay.syncSettingsUI();
       this.saveState();
     });
     this.autoPlayNextButton.addEventListener('click', () =>
-      this.playNextAutoStep(),
+      this.autoPlay.playNextStep(),
     );
     this.autoPlaySlowerButton.addEventListener('click', () =>
-      this.setAutoPlaySpeedIndex(this.autoPlaySpeedIndex - 1),
+      this.autoPlay.setSpeedIndex(this.autoPlay.getSpeedIndex() - 1),
     );
     this.autoPlaySpeedResetButton.addEventListener('click', () =>
-      this.setAutoPlaySpeedIndex(NORMAL_AUTO_PLAY_SPEED_INDEX),
+      this.autoPlay.resetSpeedToNormal(),
     );
     this.autoPlayFasterButton.addEventListener('click', () =>
-      this.setAutoPlaySpeedIndex(this.autoPlaySpeedIndex + 1),
+      this.autoPlay.setSpeedIndex(this.autoPlay.getSpeedIndex() + 1),
     );
     this.autoPlayUntilButton.addEventListener('click', () =>
-      this.toggleAutoPlayUntil(),
+      this.autoPlay.toggleUntil(),
     );
     this.autoPlayLevelSelect.addEventListener('change', () => {
-      this.autoPlayLevelOverridden =
+      this.autoPlay.setLevelOverridden(
         Number(this.autoPlayLevelSelect.value) !==
-        this.activeGameDefaultAutoPlayLevel;
+          this.autoPlay.getActiveGameDefaultLevel(),
+      );
     });
 
     this.win.addEventListener('keydown', e => this.handleHintKeyEvent(e, true));
@@ -759,144 +719,79 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.cellMouseDownButtons = 0;
     });
     this.win.document.addEventListener('visibilitychange', () => {
-      if (!this.resetLottie) return;
-      if (this.win.document.hidden) {
-        this.resetLottie.pause();
-      } else {
-        this.resetLottie.play();
-      }
-      this.syncStaticEmojiVisibility();
+      this.emojiController.handleVisibilityChange();
     });
     this.win.addEventListener('blur', () => {
       this.cellMouseDownButtons = 0;
-      this.clearLongPressTimer();
       this.clearHintOverlays();
-      this.touchPanning = false;
-      this.isScrolling = false;
-      this.cellTouchStart = undefined;
-      this.activeTouchIdentifiers.clear();
+      this.inputPan.resetTouchTracking();
     });
 
-    this.helpDialog = elements.helpDialog;
-    const hasOpenDropdown = () =>
-      isVisible(elements.shareMenu) ||
-      elements.boardConfigMenu.isOpen() ||
-      elements.practiceConfigMenu.isOpen() ||
-      elements.settingsMenu.isOpen();
-    const hasOpenOverlay = () => this.helpDialog.open || hasOpenDropdown();
-    this.hasOpenOverlay = hasOpenOverlay;
-    const syncOverlayPause = () => {
-      elements.menuBackdrop.hidden = !hasOpenDropdown();
-      this.syncStaticEmojiVisibility();
-      if (hasOpenOverlay()) {
-        if (!this.isPaused()) {
-          this.pauseGame();
-          if (this.isPaused()) {
-            this.pausedByOverlay = true;
-          }
-        }
-      } else if (this.pausedByOverlay) {
-        this.resumeGame();
-      }
-    };
-    const closeDropdownOverlays = (except?: HTMLElement) => {
-      if (except !== elements.boardMenu) {
-        elements.boardConfigMenu.close(false);
-      }
-      if (except !== elements.practiceMenu) {
-        elements.practiceConfigMenu.close(false);
-      }
-      if (except !== elements.settingsMenuElement) {
-        elements.settingsMenu.close(false);
-      }
-      if (except !== elements.shareMenu && isVisible(elements.shareMenu)) {
-        hideShareMenu();
-      }
-    };
-    const closeAllOverlays = () => {
-      closeDropdownOverlays();
-      if (this.helpDialog.open) {
-        this.helpDialog.close();
-      }
-      syncOverlayPause();
-    };
     const toggleMenu = (menu: Menu, menuEl: HTMLElement, keyboard: boolean) => {
       if (menu.isOpen()) {
         menu.close(false);
       } else {
         this.clearHintOverlays();
-        closeDropdownOverlays(menuEl);
+        this.closeDropdownOverlays(menuEl);
         if (this.helpDialog.open) {
           this.helpDialog.close();
         }
         menu.open(keyboard);
       }
-      syncOverlayPause();
+      this.syncOverlayPause();
     };
+    const onOverlayClose = () => this.syncOverlayPause();
     elements.boardConfigMenu.setOnToggle(keyboard =>
       toggleMenu(elements.boardConfigMenu, elements.boardMenu, keyboard),
     );
-    elements.boardConfigMenu.setOnClose(syncOverlayPause);
+    elements.boardConfigMenu.setOnClose(onOverlayClose);
     elements.practiceConfigMenu.setOnToggle(keyboard =>
       toggleMenu(elements.practiceConfigMenu, elements.practiceMenu, keyboard),
     );
-    elements.practiceConfigMenu.setOnClose(syncOverlayPause);
+    elements.practiceConfigMenu.setOnClose(onOverlayClose);
     elements.settingsMenu.setOnToggle(keyboard =>
       toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard),
     );
-    elements.settingsMenu.setOnClose(syncOverlayPause);
+    elements.settingsMenu.setOnClose(onOverlayClose);
     const openHelp = () => {
       this.clearHintOverlays();
-      closeDropdownOverlays();
+      this.closeDropdownOverlays();
       if (!this.helpDialog.open) {
         this.helpDialog.showModal();
       }
-      syncOverlayPause();
-    };
-    const showShareMenu = () => {
-      show(elements.shareMenu);
-      elements.shareBoardCopy.tabIndex = 0;
-      elements.shareStateCopy.tabIndex = 0;
-      elements.shareViewCopy.tabIndex = 0;
-      elements.shareBoardCopy.focus();
-    };
-    const hideShareMenu = () => {
-      hide(elements.shareMenu);
-      elements.shareBoardCopy.tabIndex = -1;
-      elements.shareStateCopy.tabIndex = -1;
-      elements.shareViewCopy.tabIndex = -1;
+      this.syncOverlayPause();
     };
     elements.shareMenu.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
-        hideShareMenu();
+        this.hideShareMenu();
         elements.shareButton.focus();
-        syncOverlayPause();
+        this.syncOverlayPause();
         e.preventDefault();
         e.stopPropagation();
       } else if (e.key === 'Tab') {
         if (e.shiftKey && e.target === elements.shareBoardCopy) {
-          hideShareMenu();
+          this.hideShareMenu();
           elements.shareButton.focus();
-          syncOverlayPause();
+          this.syncOverlayPause();
           e.preventDefault();
         } else if (!e.shiftKey && e.target === elements.shareViewCopy) {
-          hideShareMenu();
-          syncOverlayPause();
+          this.hideShareMenu();
+          this.syncOverlayPause();
         }
       }
     });
     const toggleShare = () => {
       if (isVisible(elements.shareMenu)) {
-        hideShareMenu();
+        this.hideShareMenu();
       } else {
         this.clearHintOverlays();
-        closeDropdownOverlays(elements.shareMenu);
+        this.closeDropdownOverlays(elements.shareMenu);
         if (this.helpDialog.open) {
           this.helpDialog.close();
         }
-        showShareMenu();
+        this.showShareMenu();
       }
-      syncOverlayPause();
+      this.syncOverlayPause();
     };
     elements.shareButton.addEventListener('click', toggleShare);
     const wireCopyButton = (
@@ -906,60 +801,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const defaultLabel = button.textContent ?? '';
       let resetTimer: ReturnType<typeof setTimeout> | undefined;
       button.addEventListener('click', () => {
-        const url = new URL(this.win.location.href);
-        if (mode === 'board') {
-          url.searchParams.delete('view_state');
-          url.searchParams.delete('timing');
-          const startPos = this.game.getFirstClick() ?? this.startHintPos;
-          if (startPos) {
-            url.searchParams.set('start', `${startPos.x},${startPos.y}`);
-          } else {
-            url.searchParams.delete('start');
-          }
-        } else if (mode === 'state') {
-          url.searchParams.delete('start');
-          if (!this.game.isComplete() && !this.game.isExploded()) {
-            url.searchParams.delete('timing');
-          }
-        } else {
-          url.searchParams.delete('board_id');
-          url.searchParams.delete('view_state');
-          url.searchParams.delete('timing');
-          url.searchParams.delete('start');
-          const boardState = this.game.getBoardState();
-          const mineCount = boardState.cellData.filter(c => c.isMine).length;
-          const cells: ViewCell[] = [];
-          for (let y = 0; y < boardState.height; y++) {
-            for (let x = 0; x < boardState.width; x++) {
-              const cell = this.game.getCellState({x, y});
-              if (cell.isOpened && cell.value >= 0) {
-                cells.push({kind: 'opened', adjacentMines: cell.value});
-              } else if (cell.isFlagged) {
-                cells.push({kind: 'flag'});
-              } else {
-                cells.push({kind: 'unknown'});
-              }
-            }
-          }
-          url.searchParams.set(
-            'view',
-            encodeView({
-              width: boardState.width,
-              height: boardState.height,
-              mineCount,
-              cells,
-            }),
-          );
-        }
-        if (this.activePracticeLevel !== undefined) {
-          url.searchParams.set(
-            'practice',
-            formatPracticeParam(this.activePracticeLevel),
-          );
-        } else {
-          url.searchParams.delete('practice');
-        }
-        void this.win.navigator.clipboard?.writeText(url.href);
+        const href = buildShareUrl({
+          href: this.win.location.href,
+          mode,
+          startPos: this.game.getFirstClick() ?? this.startHintPos,
+          includeTiming: this.game.isComplete() || this.game.isExploded(),
+          activePracticeLevel: this.activePracticeLevel,
+          buildVisibleView:
+            mode === 'view' ? () => this.buildCurrentVisibleView() : undefined,
+        });
+        void this.win.navigator.clipboard?.writeText(href);
         button.textContent = 'Copied!';
         clearTimeout(resetTimer);
         resetTimer = setTimeout(() => {
@@ -973,8 +824,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     elements.pauseButton.addEventListener('click', () => this.togglePause());
     elements.menuBackdrop.addEventListener('click', e => {
       e.stopPropagation();
-      closeDropdownOverlays();
-      syncOverlayPause();
+      this.closeDropdownOverlays();
+      this.syncOverlayPause();
       if (this.win.document.activeElement !== this.bodyElement) {
         (this.win.document.activeElement as HTMLElement | null)?.blur?.();
       }
@@ -988,14 +839,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
       {passive: true},
     );
     this.win.document.addEventListener('pointerdown', e => {
-      if (!this.isPaused() || hasOpenOverlay()) {
+      if (!this.isPaused() || this.hasOpenOverlay()) {
         pausedPointerOrigin = undefined;
         return;
       }
       pausedPointerOrigin = {x: e.screenX, y: e.screenY};
     });
     this.win.document.addEventListener('click', e => {
-      if (!this.isPaused() || hasOpenOverlay()) return;
+      if (!this.isPaused() || this.hasOpenOverlay()) return;
       const origin = pausedPointerOrigin;
       pausedPointerOrigin = undefined;
       const target = e.target as Node | null;
@@ -1022,7 +873,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
       this.resumeGame();
     });
-    this.helpDialog.addEventListener('close', syncOverlayPause);
+    this.helpDialog.addEventListener('close', () => this.syncOverlayPause());
     const toggleHelp = () => {
       if (this.helpDialog.open) {
         this.helpDialog.close();
@@ -1053,9 +904,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
         return;
       }
       if (e.key === 'Escape') {
-        if (hasOpenOverlay()) {
+        if (this.hasOpenOverlay()) {
           e.preventDefault();
-          closeAllOverlays();
+          this.closeAllOverlays();
           return;
         }
         if (this.isPaused()) {
@@ -1067,7 +918,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (
         (e.key === 'p' || e.key === 'P') &&
         !inTextInput &&
-        !hasOpenOverlay()
+        !this.hasOpenOverlay()
       ) {
         e.preventDefault();
         this.togglePause();
@@ -1076,7 +927,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (
         (e.key === 'g' || e.key === 'G') &&
         !inTextInput &&
-        !hasOpenOverlay()
+        !this.hasOpenOverlay()
       ) {
         if (this.enableAutoFlagElement.checked) {
           e.preventDefault();
@@ -1087,16 +938,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (
         e.code === 'Space' &&
         !inTextInput &&
-        !hasOpenOverlay() &&
-        this.hasMinefieldOverflow()
+        !this.hasOpenOverlay() &&
+        this.inputPan.hasMinefieldOverflow()
       ) {
-        this.spacePanKeyHeld = true;
+        this.inputPan.spacePanKeyHeld = true;
         this.bodyElement.classList.add('space_pan');
         e.preventDefault();
         return;
       }
       if (
-        !hasOpenOverlay() &&
+        !this.hasOpenOverlay() &&
         this.win.document.activeElement === this.win.document.body &&
         this.previousActiveCell
       ) {
@@ -1105,17 +956,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
     });
     this.win.addEventListener('keyup', e => {
       if (e.code === 'Space') {
-        this.spacePanKeyHeld = false;
+        this.inputPan.spacePanKeyHeld = false;
         this.bodyElement.classList.remove('space_pan');
       }
     });
     this.win.addEventListener('blur', () => {
-      this.spacePanKeyHeld = false;
+      this.inputPan.spacePanKeyHeld = false;
       this.bodyElement.classList.remove('space_pan');
-      this.clearMousePan();
+      this.inputPan.clearMousePan();
     });
-    this.setupDesktopPan();
-    this.setupTouchPan();
+    this.inputPan.setupDesktopPan();
+    this.inputPan.setupTouchPan();
 
     this.tooltipElement = win.document.createElement('div');
     this.tooltipElement.className = 'tooltip';
@@ -1144,7 +995,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     elements.settingsMenu.ensureState();
 
     // preload fonts, SVGs, and emoji animations before revealing the board
-    this.resourcesReady = this.preloadResources();
+    this.resourcesReady = this.emojiController.preloadResources();
 
     // perform the initial game build
     if (boardId) {
@@ -1208,7 +1059,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         setTimeout(() => {
           if (
             !this.enableAutoPlayElement.checked ||
-            this.getAutoPlayConfig().flagLevel === 'FULL_FLAGS'
+            this.autoPlay.getConfig().flagLevel === 'FULL_FLAGS'
           ) {
             this.game.exposeCompletedBoard();
           }
@@ -1275,7 +1126,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         break;
       case BoardEventType.CELLS_OPENED:
         this.requestBoardEncode(e.attributes);
-        if (this.autoPlayMode !== 'UNTIL') {
+        if (!this.autoPlay.isRunningUntil()) {
           this.updateResetFace();
         }
         this.syncMobileHintOverlays();
@@ -1360,80 +1211,117 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
   }
 
-  private hasMinefieldOverflow(): boolean {
-    const el = this.minefieldScrollElement;
+  private hasOpenDropdown(): boolean {
     return (
-      el.scrollWidth > el.clientWidth + 1 ||
-      el.scrollHeight > el.clientHeight + 1
+      isVisible(this.shareMenu) ||
+      this.boardConfigMenu.isOpen() ||
+      this.practiceConfigMenu.isOpen() ||
+      this.settingsMenu.isOpen()
     );
   }
 
-  private clearMousePan() {
-    this.mousePan = undefined;
-    this.bodyElement.classList.remove('panning');
+  private hasOpenOverlay(): boolean {
+    return this.helpDialog.open || this.hasOpenDropdown();
   }
 
-  private setupDesktopPan() {
-    this.minefieldScrollElement.addEventListener(
-      'mousedown',
-      (e: MouseEvent) => {
-        if (!this.hasMinefieldOverflow()) return;
-        const canPan =
-          e.button === 1 ||
-          (e.button === 0 &&
-            (this.spacePanKeyHeld || !this.openOnPressElement.checked));
-        if (!canPan) return;
-        if (e.button === 1 || this.spacePanKeyHeld) {
-          e.preventDefault();
-        }
-        const pos = this.getCellForUiEvent(e);
-        this.mousePan = {
-          button: e.button,
-          pos,
-          startX: e.clientX,
-          startY: e.clientY,
-          scrollLeft: this.minefieldScrollElement.scrollLeft,
-          scrollTop: this.minefieldScrollElement.scrollTop,
-          active: false,
-        };
-      },
-    );
-
-    this.win.addEventListener('mousemove', (e: MouseEvent) => {
-      const pan = this.mousePan;
-      if (!pan) return;
-      const dx = e.clientX - pan.startX;
-      const dy = e.clientY - pan.startY;
-      if (!pan.active) {
-        if (Math.hypot(dx, dy) < 5) return;
-        pan.active = true;
-        this.bodyElement.classList.add('panning');
-        this.cellMouseDownButtons = 0;
-        this.cellMouseReleasedButtons = 0;
-        if (pan.pos) {
-          this.game.pressCellOrChord(pan.pos, false);
+  private syncOverlayPause(): void {
+    this.menuBackdrop.hidden = !this.hasOpenDropdown();
+    this.emojiController.syncStaticEmojiVisibility();
+    if (this.hasOpenOverlay()) {
+      if (!this.isPaused()) {
+        this.pauseGame();
+        if (this.isPaused()) {
+          this.pausedByOverlay = true;
         }
       }
-      this.minefieldScrollElement.scrollLeft = pan.scrollLeft - dx;
-      this.minefieldScrollElement.scrollTop = pan.scrollTop - dy;
-    });
+    } else if (this.pausedByOverlay) {
+      this.resumeGame();
+    }
+  }
 
-    this.win.addEventListener('mouseup', (e: MouseEvent) => {
-      const pan = this.mousePan;
-      if (!pan || e.button !== pan.button) return;
-      if (pan.active) {
-        this.suppressNextCellMouseUp = true;
-        this.cellMouseDownButtons = 0;
-        this.cellMouseReleasedButtons = 0;
-      } else if (
-        pan.button === 1 &&
-        pan.pos &&
-        this.openOnPressElement.checked
-      ) {
-        this.processClick(pan.pos, true, false);
+  private closeDropdownOverlays(except?: HTMLElement): void {
+    if (except !== this.boardMenu) {
+      this.boardConfigMenu.close(false);
+    }
+    if (except !== this.practiceMenu) {
+      this.practiceConfigMenu.close(false);
+    }
+    if (except !== this.settingsMenuElement) {
+      this.settingsMenu.close(false);
+    }
+    if (except !== this.shareMenu && isVisible(this.shareMenu)) {
+      this.hideShareMenu();
+    }
+  }
+
+  private closeAllOverlays(): void {
+    this.closeDropdownOverlays();
+    if (this.helpDialog.open) {
+      this.helpDialog.close();
+    }
+    this.syncOverlayPause();
+  }
+
+  private showShareMenu(): void {
+    show(this.shareMenu);
+    this.shareBoardCopy.tabIndex = 0;
+    this.shareStateCopy.tabIndex = 0;
+    this.shareViewCopy.tabIndex = 0;
+    this.shareBoardCopy.focus();
+  }
+
+  private hideShareMenu(): void {
+    hide(this.shareMenu);
+    this.shareBoardCopy.tabIndex = -1;
+    this.shareStateCopy.tabIndex = -1;
+    this.shareViewCopy.tabIndex = -1;
+  }
+
+  private buildCurrentVisibleView(): {
+    width: number;
+    height: number;
+    mineCount: number;
+    cells: ViewCell[];
+  } {
+    const boardState = this.game.getBoardState();
+    const mineCount = boardState.cellData.filter(c => c.isMine).length;
+    const cells: ViewCell[] = [];
+    for (let y = 0; y < boardState.height; y++) {
+      for (let x = 0; x < boardState.width; x++) {
+        const cell = this.game.getCellState({x, y});
+        if (cell.isOpened && cell.value >= 0) {
+          cells.push({kind: 'opened', adjacentMines: cell.value});
+        } else if (cell.isFlagged) {
+          cells.push({kind: 'flag'});
+        } else {
+          cells.push({kind: 'unknown'});
+        }
       }
-      this.clearMousePan();
-    });
+    }
+    return {
+      width: boardState.width,
+      height: boardState.height,
+      mineCount,
+      cells,
+    };
+  }
+
+  /**
+   * Synchronizes board status body classes and refreshes stats/timer/hints
+   * after URL decoding.
+   */
+  private syncBoardStateUi(isPausedState = false): void {
+    this.bodyElement.classList.toggle('in_progress', this.game.isStarted());
+    this.bodyElement.classList.toggle('complete', this.game.isComplete());
+    this.bodyElement.classList.toggle('explode', this.game.isExploded());
+    this.bodyElement.classList.toggle('paused', isPausedState);
+    this.bodyElement.classList.remove('fate-failed');
+    this.updateMinesRemaining();
+    this.updateTimer();
+    this.updateBoardStats();
+    this.syncOverScroll();
+    this.updateResetFace();
+    this.syncMobileHintOverlays();
   }
 
   private handleCellMouseEvent(event: MouseEvent) {
@@ -1444,8 +1332,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     switch (event.type) {
       case 'mousedown':
         if (
-          this.hasMinefieldOverflow() &&
-          (event.button === 1 || (event.button === 0 && this.spacePanKeyHeld))
+          this.inputPan.hasMinefieldOverflow() &&
+          (event.button === 1 ||
+            (event.button === 0 && this.inputPan.spacePanKeyHeld))
         ) {
           event.preventDefault();
           return;
@@ -1480,7 +1369,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // to fire, which handles focus properly
         return;
       case 'mouseup':
-        if (this.suppressNextCellMouseUp || this.mousePan?.active) {
+        if (this.suppressNextCellMouseUp || this.inputPan.mousePan?.active) {
           this.suppressNextCellMouseUp = false;
           this.cellMouseDownButtons = 0;
           this.cellMouseReleasedButtons = 0;
@@ -1507,7 +1396,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.getCellElement(pos)?.blur();
         break;
       case 'mouseenter':
-        if (this.mousePan?.active) return;
+        if (this.inputPan.mousePan?.active) return;
         this.cellMouseDownButtons &= event.buttons;
         this.cellMouseReleasedButtons = 0;
         // use `buttons` (plural) which has info for enter events
@@ -1525,108 +1414,40 @@ class MinesweeperUi implements EncodeBoardIdListener {
     event.preventDefault();
   }
 
-  private startTouchPan() {
-    this.touchPanning = true;
-    this.clearLongPressTimer();
-    this.cellTouchStart = undefined;
-    this.longPressTriggered = false;
-  }
-
-  private handleMinefieldScroll() {
-    this.isScrolling = true;
-    if (this.cellTouchStart || this.activeTouchIdentifiers.size > 0) {
-      this.startTouchPan();
-    }
-    clearTimeout(this.scrollEndTimer);
-    this.scrollEndTimer = setTimeout(() => {
-      this.handleMinefieldScrollEnd();
-    }, 120);
-  }
-
-  private handleMinefieldScrollEnd() {
-    clearTimeout(this.scrollEndTimer);
-    this.isScrolling = false;
-    if (this.activeTouchIdentifiers.size === 0) {
-      this.touchPanning = false;
-    }
-  }
-
-  private setupTouchPan() {
-    this.minefieldScrollElement.addEventListener(
-      'scroll',
-      () => this.handleMinefieldScroll(),
-      {passive: true},
-    );
-    this.minefieldScrollElement.addEventListener(
-      'scrollend',
-      () => this.handleMinefieldScrollEnd(),
-      {passive: true},
-    );
-    this.minefieldScrollElement.addEventListener(
-      'touchstart',
-      e => {
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          this.activeTouchIdentifiers.add(e.changedTouches[i].identifier);
-        }
-      },
-      {passive: true},
-    );
-    const onTouchEnd = (e: TouchEvent) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        this.activeTouchIdentifiers.delete(e.changedTouches[i].identifier);
-      }
-      if (e.touches.length === 0) {
-        this.activeTouchIdentifiers.clear();
-        if (!this.isScrolling) {
-          this.touchPanning = false;
-        }
-      }
-    };
-    this.win.addEventListener('touchend', onTouchEnd, {passive: true});
-    this.win.addEventListener('touchcancel', onTouchEnd, {passive: true});
-  }
-
-  private clearLongPressTimer() {
-    if (this.longPressTimer !== undefined) {
-      clearTimeout(this.longPressTimer);
-      this.longPressTimer = undefined;
-    }
-  }
-
   private handleCellTouchEvent(event: TouchEvent) {
     const pos = this.getCellForUiEvent(event);
     if (!pos) {
-      this.clearLongPressTimer();
+      this.inputPan.clearLongPressTimer();
       return;
     }
     const touches = event.touches.length ? event.touches : event.changedTouches;
     if (touches.length !== 1) {
       // only handle single press
-      this.startTouchPan();
+      this.inputPan.startTouchPan();
       return;
     }
     const touch = touches[0];
     if (
-      this.cellTouchStart &&
-      touch.identifier !== this.cellTouchStart.identifier
+      this.inputPan.cellTouchStart &&
+      touch.identifier !== this.inputPan.cellTouchStart.identifier
     ) {
       // different touch action - clear the start state
-      this.startTouchPan();
+      this.inputPan.startTouchPan();
     }
 
     switch (event.type) {
       case 'touchstart': {
-        this.activeTouchIdentifiers.add(touch.identifier);
-        this.clearLongPressTimer();
-        this.longPressTriggered = false;
+        this.inputPan.addTouchIdentifier(touch.identifier);
+        this.inputPan.clearLongPressTimer();
+        this.inputPan.longPressTriggered = false;
 
-        if (this.touchPanning || this.isScrolling) {
-          this.startTouchPan();
+        if (this.inputPan.touchPanning || this.inputPan.isScrolling) {
+          this.inputPan.startTouchPan();
           return;
         }
 
         const {identifier, screenX, screenY, clientX, clientY} = touch;
-        this.cellTouchStart = {
+        this.inputPan.cellTouchStart = {
           identifier,
           screenX,
           screenY,
@@ -1637,17 +1458,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.mobileControlsElement.checked &&
           !this.bodyElement.classList.contains('paused')
         ) {
-          this.longPressTimer = setTimeout(() => {
-            this.longPressTimer = undefined;
+          this.inputPan.setLongPressTimer(() => {
             if (
-              !this.cellTouchStart ||
-              this.touchPanning ||
-              this.isScrolling ||
+              !this.inputPan.cellTouchStart ||
+              this.inputPan.touchPanning ||
+              this.inputPan.isScrolling ||
               this.bodyElement.classList.contains('paused')
             ) {
               return;
             }
-            this.longPressTriggered = true;
+            this.inputPan.longPressTriggered = true;
             const cell = this.game.getCellState(pos);
             if (cell.isOpened) {
               this.processClick(pos, true, false);
@@ -1664,43 +1484,43 @@ class MinesweeperUi implements EncodeBoardIdListener {
         return;
       }
       case 'touchmove': {
-        if (!this.cellTouchStart) return;
-        const dx = touch.clientX - this.cellTouchStart.clientX;
-        const dy = touch.clientY - this.cellTouchStart.clientY;
-        const sDx = touch.screenX - this.cellTouchStart.screenX;
-        const sDy = touch.screenY - this.cellTouchStart.screenY;
+        if (!this.inputPan.cellTouchStart) return;
+        const dx = touch.clientX - this.inputPan.cellTouchStart.clientX;
+        const dy = touch.clientY - this.inputPan.cellTouchStart.clientY;
+        const sDx = touch.screenX - this.inputPan.cellTouchStart.screenX;
+        const sDy = touch.screenY - this.inputPan.cellTouchStart.screenY;
         const dist = Math.max(Math.hypot(dx, dy), Math.hypot(sDx, sDy));
         if (dist >= 6) {
-          this.startTouchPan();
+          this.inputPan.startTouchPan();
         }
         return;
       }
       case 'touchcancel': {
-        this.activeTouchIdentifiers.delete(touch.identifier);
-        this.clearLongPressTimer();
-        this.cellTouchStart = undefined;
-        this.longPressTriggered = false;
+        this.inputPan.deleteTouchIdentifier(touch.identifier);
+        this.inputPan.clearLongPressTimer();
+        this.inputPan.cellTouchStart = undefined;
+        this.inputPan.longPressTriggered = false;
         this.suppressNextCellMouseUp = true;
-        if (event.touches.length === 0 && !this.isScrolling) {
-          this.touchPanning = false;
+        if (event.touches.length === 0 && !this.inputPan.isScrolling) {
+          this.inputPan.touchPanning = false;
         }
         return;
       }
       case 'touchend': {
-        this.activeTouchIdentifiers.delete(touch.identifier);
-        this.clearLongPressTimer();
-        if (this.longPressTriggered) {
-          this.longPressTriggered = false;
-          this.cellTouchStart = undefined;
+        this.inputPan.deleteTouchIdentifier(touch.identifier);
+        this.inputPan.clearLongPressTimer();
+        if (this.inputPan.longPressTriggered) {
+          this.inputPan.longPressTriggered = false;
+          this.inputPan.cellTouchStart = undefined;
           if (event.cancelable) {
             event.preventDefault();
           }
           return;
         }
-        if (this.touchPanning) {
-          this.cellTouchStart = undefined;
-          if (event.touches.length === 0 && !this.isScrolling) {
-            this.touchPanning = false;
+        if (this.inputPan.touchPanning) {
+          this.inputPan.cellTouchStart = undefined;
+          if (event.touches.length === 0 && !this.inputPan.isScrolling) {
+            this.inputPan.touchPanning = false;
           }
           this.suppressNextCellMouseUp = true;
           if (event.cancelable) {
@@ -1708,7 +1528,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           }
           return;
         }
-        if (!this.cellTouchStart) {
+        if (!this.inputPan.cellTouchStart) {
           // no matching start for this end - nothing to do
           return undefined;
         }
@@ -1719,9 +1539,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
           height: 0,
         };
         const scale = this.win.visualViewport?.scale ?? 1;
-        const dx = Math.abs(touch.clientX - this.cellTouchStart.clientX);
-        const dy = Math.abs(touch.clientY - this.cellTouchStart.clientY);
-        this.cellTouchStart = undefined;
+        const dx = Math.abs(
+          touch.clientX - this.inputPan.cellTouchStart.clientX,
+        );
+        const dy = Math.abs(
+          touch.clientY - this.inputPan.cellTouchStart.clientY,
+        );
+        this.inputPan.cellTouchStart = undefined;
         if (dx <= width * scale && dy <= height * scale) {
           // we have a legit touch!
           if (event.cancelable) {
@@ -2022,42 +1846,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   /** Update the URL parameters for a new board id */
   private updateBoardId(state?: EncodedBoardState) {
-    const url = new URL(location.href);
-    const initialSearch = url.search;
-    if (state?.boardId) {
-      url.searchParams.set('board_id', state?.boardId);
-      if (state?.viewState) {
-        url.searchParams.set('view_state', state?.viewState);
-      } else {
-        url.searchParams.delete('view_state');
-      }
-      const timing = encodeTiming({
-        accumulatedElapsedTime: this.game.getAccumulatedElapsedTime(),
-        startTime: this.game.getStartTime(),
-      });
-      if (timing) {
-        url.searchParams.set('timing', timing);
-      } else {
-        url.searchParams.delete('timing');
-      }
-    } else {
-      url.searchParams.delete('board_id');
-      url.searchParams.delete('view_state');
-      url.searchParams.delete('timing');
-    }
-    if (this.activePracticeLevel !== undefined) {
-      url.searchParams.set(
-        'practice',
-        formatPracticeParam(this.activePracticeLevel),
-      );
-    } else {
-      url.searchParams.delete('practice');
-    }
-    url.searchParams.delete('elapsed_time');
-    url.searchParams.delete('start_time');
-    url.searchParams.delete('start');
-    if (initialSearch === url.search) {
-      // nothing to do
+    const {url, changed, initialSearch} = buildBoardUrl({
+      href: location.href,
+      state,
+      accumulatedElapsedTime: this.game.getAccumulatedElapsedTime(),
+      startTime: this.game.getStartTime(),
+      activePracticeLevel: this.activePracticeLevel,
+    });
+    if (!changed) {
       return;
     }
     if (this.allowUndoElement.checked || (initialSearch?.length ?? 0) <= 1) {
@@ -2304,9 +2100,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.hints?.hintFaceEnabled ?? true;
     this.enableEmojiAnimationsElement.checked =
       configState?.emojiAnimations ?? true;
-    this.syncStaticEmojiAnimations();
-    this.setAutoPlayEnabled(configState?.autoPlayEnabled ?? false);
-    this.setAutoPlayDelayMs(
+    this.emojiController.syncStaticEmojiAnimations();
+    this.autoPlay.setEnabled(configState?.autoPlayEnabled ?? false);
+    this.autoPlay.setDelayMs(
       configState?.autoPlayDelayMs ?? DEFAULT_AUTO_PLAY_DELAY_MS,
     );
     this.autoPlayChordStrategySelect.value =
@@ -2315,7 +2111,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.autoPlayIncludeMines ?? false;
     this.autoPlayFlagLevelSelect.value =
       configState?.autoPlayFlagLevel ?? 'FULL_FLAGS';
-    this.syncAutoPlaySettingsUI();
+    this.autoPlay.syncSettingsUI();
     this.multiWorkerHuntElement.checked = configState?.multiWorkerHunt ?? true;
     this.huntWorker.setWorkerCount(
       this.multiWorkerHuntElement.checked ? undefined : 1,
@@ -2724,253 +2520,51 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.syncResetEmojiAnimation();
   }
 
-  private getResetLottiePath(): string | undefined {
-    if (!this.enableEmojiAnimationsElement.checked) {
-      return undefined;
+  private getResetEmojiState(): ResetEmojiState {
+    const clz = this.bodyElement.classList;
+    let hintClass: ResetEmojiState['hintClass'];
+    if (clz.contains('guess-estimated')) {
+      hintClass = 'guess-estimated';
+    } else if (clz.contains('guess-unlikely')) {
+      hintClass = 'guess-unlikely';
+    } else if (clz.contains('guess-likely')) {
+      hintClass = 'guess-likely';
+    } else if (clz.contains('hard')) {
+      hintClass = 'hard';
+    } else if (clz.contains('easy')) {
+      hintClass = 'easy';
     }
-    if (this.bodyElement.classList.contains('hunting-ui')) {
-      return './images/nerd_face.json';
-    }
-    if (this.isPaused()) {
-      return './images/sleep.json';
-    }
-    if (this.game.isExploded()) {
-      return './images/x_eyes.json';
-    }
-    if (this.game.isComplete()) {
-      return './images/sunglasses_face.json';
-    }
-    if (!this.game.isStarted()) {
-      return './images/smile.json';
-    }
-    if (this.bodyElement.classList.contains('fate-failed')) {
-      return './images/dizzy_face.json';
-    }
-    if (this.bodyElement.classList.contains('auto-playing')) {
-      return './images/cowboy.json';
-    }
-    if (this.bodyElement.classList.contains('practice-mode')) {
-      return './images/monocle.json';
-    }
-    if (this.fateMode === 'HELL') {
-      return './images/imp_smile.json';
-    }
-    if (this.fateMode === 'HEAVEN') {
-      return './images/halo.json';
-    }
-    if (this.bodyElement.classList.contains('guess-estimated')) {
-      return './images/dizzy_face.json';
-    }
-    if (this.bodyElement.classList.contains('guess-unlikely')) {
-      return './images/rage.json';
-    }
-    if (this.bodyElement.classList.contains('guess-likely')) {
-      return './images/raised_eyebrow.json';
-    }
-    if (this.bodyElement.classList.contains('hard')) {
-      return './images/thinking_face.json';
-    }
-    return './images/slightly_happy.json';
+    return {
+      animationsEnabled: this.enableEmojiAnimationsElement.checked,
+      isHuntingUi: clz.contains('hunting-ui'),
+      isPaused: this.isPaused(),
+      isExploded: this.game.isExploded(),
+      isComplete: this.game.isComplete(),
+      isStarted: this.game.isStarted(),
+      fateFailed: clz.contains('fate-failed'),
+      isAutoPlaying: clz.contains('auto-playing'),
+      isPracticeMode: clz.contains('practice-mode'),
+      fateMode: this.fateMode,
+      hintClass,
+    };
   }
 
-  private preloadResources(): Promise<void> {
-    const emojiNames = [
-      'cowboy',
-      'dizzy_face',
-      'halo',
-      'imp_smile',
-      'monocle',
-      'nerd_face',
-      'rage',
-      'raised_eyebrow',
-      'sleep',
-      'slightly_happy',
-      'smile',
-      'sunglasses_face',
-      'thinking_face',
-      'x_eyes',
-    ];
-    const svgPaths = [
-      './images/mine.svg',
-      './images/flag.svg',
-      ...emojiNames.map(name => `./images/${name}.svg`),
-    ];
-    const lottiePaths = emojiNames.map(name => `./images/${name}.json`);
-
-    const fontPromises: Promise<unknown>[] = [];
-    const fonts = this.win.document.fonts;
-    if (fonts) {
-      fontPromises.push(
-        fonts.load('800 1em "Big Shoulders Stencil Display"'),
-        fonts.load('400 1em "Minesweeper"'),
-        fonts.ready,
-      );
-    }
-
-    const svgPromises = svgPaths.map(
-      path =>
-        new Promise<void>(resolve => {
-          const img = this.win.document.createElement('img');
-          img.onload = () => resolve();
-          img.onerror = () => resolve();
-          img.src = path;
-          if (typeof img.decode === 'function') {
-            void img.decode().then(resolve, resolve);
-          }
-        }),
-    );
-
-    const lottiePromises = lottiePaths.map(path => this.loadLottieData(path));
-
-    const all = Promise.allSettled([
-      ...fontPromises,
-      ...svgPromises,
-      ...lottiePromises,
-    ]).then(() => undefined);
-    const timeout = new Promise<void>(resolve => {
-      setTimeout(resolve, 2000);
-    });
-    return Promise.race([all, timeout]);
+  private syncResetEmojiAnimation(): void {
+    this.emojiController.syncResetEmojiAnimation();
   }
 
-  private loadLottieData(path: string): Promise<unknown> {
-    if (this.lottieDataCache.has(path)) {
-      return Promise.resolve(this.lottieDataCache.get(path));
-    }
-    let pending = this.lottieDataPending.get(path);
-    if (!pending) {
-      pending = fetch(path)
-        .then(res => res.json())
-        .then(data => {
-          this.lottieDataCache.set(path, data);
-          this.lottieDataPending.delete(path);
-          return data;
-        })
-        .catch(err => {
-          this.lottieDataPending.delete(path);
-          throw err;
-        });
-      this.lottieDataPending.set(path, pending);
-    }
-    return pending;
+  private stopAutoPlay(skipEncode = false): void {
+    this.autoPlay.stop(skipEncode);
   }
 
-  private applyResetLottieData(animationData: unknown) {
-    if (this.resetLottie) {
-      this.resetLottie.destroy();
-      this.resetLottie = undefined;
-    }
-    const container = this.win.document.createElement('div');
-    container.className = 'lottie-emoji';
-    this.resetButton.replaceChildren(container);
-    this.resetButton.classList.add('lottie-active');
-    const lottiePlayer =
-      (lottie as unknown as {default?: LottiePlayer}).default ??
-      (lottie as unknown as LottiePlayer);
-    this.resetLottie = lottiePlayer.loadAnimation({
-      container,
-      renderer: 'canvas',
-      loop: true,
-      autoplay: !this.win.document.hidden,
-      animationData,
-    });
-    this.resetLottie.setSubframe(false);
+  private syncAutoPlayDefaultForNewGame(
+    levelRules?: Record<number, DifficultyLevelRule>,
+  ): void {
+    this.autoPlay.syncDefaultForNewGame(levelRules);
   }
 
-  private syncResetEmojiAnimation() {
-    const path = this.getResetLottiePath();
-    if (!path) {
-      if (this.resetLottie) {
-        this.resetLottie.destroy();
-        this.resetLottie = undefined;
-      }
-      this.resetLottiePath = undefined;
-      this.resetButton.classList.remove('lottie-active');
-      this.resetButton.replaceChildren();
-      return;
-    }
-    if (path === this.resetLottiePath) {
-      return;
-    }
-    this.resetLottiePath = path;
-    const cached = this.lottieDataCache.get(path);
-    if (cached !== undefined) {
-      this.applyResetLottieData(cached);
-      return;
-    }
-    void this.loadLottieData(path).then(data => {
-      if (this.resetLottiePath === path) {
-        this.applyResetLottieData(data);
-      }
-    });
-  }
-
-  private syncStaticEmojiVisibility() {
-    for (const {anim, el} of this.staticLottieAnimations) {
-      const inSettings = el.closest('#settings_menu.active') !== null;
-      const inHelp = el.closest('dialog[open]') !== null;
-      if (!this.win.document.hidden && (inSettings || inHelp)) {
-        anim.play();
-      } else {
-        anim.pause();
-      }
-    }
-  }
-
-  private syncStaticEmojiAnimations() {
-    const enabled = this.enableEmojiAnimationsElement.checked;
-    if (enabled === this.staticLottieEnabled) {
-      return;
-    }
-    this.staticLottieEnabled = enabled;
-    for (const {anim} of this.staticLottieAnimations) {
-      anim.destroy();
-    }
-    this.staticLottieAnimations = [];
-    for (const el of this.win.document.querySelectorAll('.lottie-active')) {
-      if (el !== this.resetButton) {
-        el.classList.remove('lottie-active');
-        el.replaceChildren();
-      }
-    }
-    if (!enabled) {
-      return;
-    }
-    const emojiMap: Array<[string, string]> = [
-      ['.heaven_icon', './images/halo.json'],
-      ['.normal_icon', './images/slightly_happy.json'],
-      ['.hell_icon', './images/imp_smile.json'],
-    ];
-    if (emojiMap.length === 0) {
-      return;
-    }
-    const lottiePlayer =
-      (lottie as unknown as {default?: LottiePlayer}).default ??
-      (lottie as unknown as LottiePlayer);
-    for (const [selector, path] of emojiMap) {
-      void this.loadLottieData(path).then(animationData => {
-        if (this.staticLottieEnabled !== true) {
-          return;
-        }
-        for (const el of this.win.document.querySelectorAll(selector)) {
-          const container = this.win.document.createElement('span');
-          container.className = 'lottie-emoji';
-          container.style.display = 'block';
-          el.replaceChildren(container);
-          el.classList.add('lottie-active');
-          const anim = lottiePlayer.loadAnimation({
-            container,
-            renderer: 'canvas',
-            loop: true,
-            autoplay: false,
-            animationData,
-          });
-          anim.setSubframe(false);
-          this.staticLottieAnimations.push({anim, el});
-        }
-        this.syncStaticEmojiVisibility();
-      });
-    }
+  private getAutoPlayDelayMs(): number {
+    return this.autoPlay.getDelayMs();
   }
 
   private isActiveHintModifier(key: HintModifierKey): boolean {
@@ -3196,610 +2790,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.mobileLongPressMsElement.value = String(clamped);
   }
 
-  private setAutoPlayEnabled(enabled: boolean) {
-    this.enableAutoPlayElement.checked = enabled;
-    this.bodyElement.classList.toggle('auto_play_enabled', enabled);
-    if (!enabled) {
-      this.stopAutoPlay();
-    }
-    this.syncAutoPlaySettingsUI();
-    this.syncOverScroll();
-  }
-
-  private getAutoPlayConfig(): AutoPlayConfig {
-    const chordStrategy =
-      (this.autoPlayChordStrategySelect?.value as AutoPlayChordStrategy) ??
-      'NONE';
-    let flagLevel =
-      (this.autoPlayFlagLevelSelect?.value as AutoPlayFlagLevel) ??
-      'FULL_FLAGS';
-    if (chordStrategy !== 'NONE' && flagLevel === 'NO_FLAGS') {
-      flagLevel = 'PARTIAL_FLAGS';
-    }
-    const includeRelatedMines =
-      flagLevel === 'NO_FLAGS'
-        ? false
-        : (this.autoPlayIncludeMinesElement?.checked ?? false);
-    return {
-      chordStrategy,
-      includeRelatedMines,
-      flagLevel,
-    };
-  }
-
-  private syncAutoPlaySettingsUI() {
-    const autoPlayEnabled = this.enableAutoPlayElement.checked;
-    this.autoPlayDelayMsElement.disabled = !autoPlayEnabled;
-    this.autoPlayChordStrategySelect.disabled = !autoPlayEnabled;
-    this.autoPlayFlagLevelSelect.disabled = !autoPlayEnabled;
-
-    const chordStrategy = this.autoPlayChordStrategySelect
-      .value as AutoPlayChordStrategy;
-    const noFlagsOption = this.autoPlayFlagLevelSelect.querySelector(
-      'option[value="NO_FLAGS"]',
-    ) as HTMLOptionElement | null;
-    if (chordStrategy !== 'NONE') {
-      if (noFlagsOption) {
-        noFlagsOption.disabled = true;
-      }
-      if (this.autoPlayFlagLevelSelect.value === 'NO_FLAGS') {
-        this.autoPlayFlagLevelSelect.value = 'PARTIAL_FLAGS';
-      }
-    } else if (noFlagsOption) {
-      noFlagsOption.disabled = false;
-    }
-
-    const isNoFlags = this.autoPlayFlagLevelSelect.value === 'NO_FLAGS';
-    this.autoPlayIncludeMinesElement.disabled = !autoPlayEnabled || isNoFlags;
-    this.autoPlayIncludeMinesElement
-      .closest('.no_guess_row')
-      ?.classList.toggle('disabled', isNoFlags);
-    this.settingsMenu?.ensureState();
-  }
-
-  private getAutoPlayDelayMs(): number {
-    const raw = this.autoPlayDelayMsElement.valueAsNumber;
-    if (isNaN(raw)) return DEFAULT_AUTO_PLAY_DELAY_MS;
-    return Math.min(Math.max(Math.round(raw), 0), MAX_AUTO_PLAY_DELAY_MS);
-  }
-
-  private setAutoPlayDelayMs(ms: number) {
-    const clamped = isNaN(ms)
-      ? DEFAULT_AUTO_PLAY_DELAY_MS
-      : Math.min(Math.max(Math.round(ms), 0), MAX_AUTO_PLAY_DELAY_MS);
-    this.autoPlayDelayMsElement.value = String(clamped);
-  }
-
-  private syncAutoPlayDefaultForNewGame(
-    levelRules?: Record<number, DifficultyLevelRule>,
-  ) {
-    const nextDefault = getDefaultAutoPlayLevel(levelRules);
-    if (
-      !this.autoPlayLevelOverridden ||
-      nextDefault !== this.activeGameDefaultAutoPlayLevel
-    ) {
-      this.autoPlayLevelSelect.value = String(nextDefault);
-      this.autoPlayLevelOverridden = false;
-    }
-    this.activeGameDefaultAutoPlayLevel = nextDefault;
-  }
-
-  private getEffectiveAutoPlayUntilDelayMs(): number {
-    const speed = AUTO_PLAY_SPEEDS[this.autoPlaySpeedIndex];
-    if (!Number.isFinite(speed)) {
-      return 0;
-    }
-    return Math.round(this.getAutoPlayDelayMs() / speed);
-  }
-
-  private setAutoPlaySpeedIndex(nextIndex: number) {
-    this.autoPlaySpeedIndex = Math.min(
-      Math.max(nextIndex, 0),
-      AUTO_PLAY_SPEEDS.length - 1,
-    );
-    this.syncAutoPlayControls();
-    if (this.autoPlayMode !== 'UNTIL' || !this.autoPlayPendingStep) {
-      return;
-    }
-    if (this.autoPlayTimer !== undefined) {
-      clearTimeout(this.autoPlayTimer);
-      this.autoPlayTimer = undefined;
-    }
-    const newDelay = this.getEffectiveAutoPlayUntilDelayMs();
-    if (newDelay === 0) {
-      this.flushAutoPlayUntilInMemory();
-      return;
-    }
-    const elapsed = performance.now() - this.autoPlayPendingStep.startedAt;
-    const remaining = Math.max(0, Math.round(newDelay - elapsed));
-    this.autoPlayTimer = setTimeout(
-      () => this.executePendingAutoPlayUntilStep(),
-      remaining,
-    );
-  }
-
-  private syncAutoPlayControls() {
-    const runningUntil = this.autoPlayMode === 'UNTIL';
-    const busy = this.autoPlayMode !== undefined;
-    this.autoPlayNextButton.disabled = busy;
-    this.autoPlayNextButton.hidden = runningUntil;
-    this.autoPlaySpeedGroup.hidden = !runningUntil;
-    this.autoPlaySlowerButton.disabled = this.autoPlaySpeedIndex <= 0;
-    this.autoPlayFasterButton.disabled =
-      this.autoPlaySpeedIndex >= AUTO_PLAY_SPEEDS.length - 1;
-    const prevLabel =
-      this.autoPlaySpeedIndex > 0
-        ? AUTO_PLAY_SPEED_LABELS[this.autoPlaySpeedIndex - 1]
-        : undefined;
-    const nextLabel =
-      this.autoPlaySpeedIndex < AUTO_PLAY_SPEEDS.length - 1
-        ? AUTO_PLAY_SPEED_LABELS[this.autoPlaySpeedIndex + 1]
-        : undefined;
-    const slowerTip = prevLabel
-      ? `Slow down auto play to ${prevLabel}`
-      : 'Slow down auto play';
-    const fasterTip =
-      nextLabel === '∞'
-        ? 'Fast-forward to instant solve (∞)'
-        : nextLabel
-          ? `Speed up auto play to ${nextLabel}`
-          : 'Speed up auto play';
-    this.autoPlaySlowerButton.dataset['tooltip'] = slowerTip;
-    this.autoPlayFasterButton.dataset['tooltip'] = fasterTip;
-    this.autoPlayFasterButton.textContent = nextLabel === '∞' ? '∞' : '»';
-    this.autoPlayFasterButton.classList.toggle(
-      'auto_play_instant_next',
-      nextLabel === '∞',
-    );
-    this.autoPlaySpeedResetButton.textContent =
-      AUTO_PLAY_SPEED_LABELS[this.autoPlaySpeedIndex];
-    this.autoPlaySpeedResetButton.setAttribute(
-      'aria-pressed',
-      String(this.autoPlaySpeedIndex !== NORMAL_AUTO_PLAY_SPEED_INDEX),
-    );
-    this.autoPlayLevelSelect.disabled = runningUntil;
-    this.autoPlayUntilButton.textContent = runningUntil ? 'Stop' : 'Play Until';
-    this.autoPlayUntilButton.setAttribute('aria-pressed', String(runningUntil));
-  }
-
-  private setAutoPlayHighlights(
-    safePos?: Position,
-    minePositions?: Position[],
-  ) {
-    for (const elem of this.autoPlayHighlightElems) {
-      elem.classList.remove('auto_play_target', 'auto_play_mine');
-    }
-    this.autoPlayHighlightElems = [];
-    if (safePos) {
-      const elem = this.getCellElement(safePos);
-      if (elem) {
-        elem.classList.add('auto_play_target');
-        this.autoPlayHighlightElems.push(elem);
-      }
-    }
-    if (minePositions) {
-      for (const mPos of minePositions) {
-        const elem = this.getCellElement(mPos);
-        if (elem) {
-          elem.classList.add('auto_play_mine');
-          this.autoPlayHighlightElems.push(elem);
-        }
-      }
-    }
-  }
-
-  private cancelAutoPlayScroll() {
-    if (this.autoPlayScrollRaf !== undefined) {
-      this.win.cancelAnimationFrame(this.autoPlayScrollRaf);
-      this.autoPlayScrollRaf = undefined;
-    }
-  }
-
-  private scrollCellIntoViewIfNeeded(elem: HTMLButtonElement, delayMs: number) {
-    this.cancelAutoPlayScroll();
-    const container = this.minefieldScrollElement;
-    const containerRect = container.getBoundingClientRect();
-    const cellRect = elem.getBoundingClientRect();
-    const visLeft = containerRect.left;
-    const visTop = containerRect.top;
-    const visRight = visLeft + container.clientWidth;
-    const visBottom = visTop + container.clientHeight;
-    if (
-      cellRect.left >= visLeft &&
-      cellRect.right <= visRight &&
-      cellRect.top >= visTop &&
-      cellRect.bottom <= visBottom
-    ) {
-      return;
-    }
-
-    const deltaX =
-      cellRect.left +
-      cellRect.width / 2 -
-      (visLeft + container.clientWidth / 2);
-    const deltaY =
-      cellRect.top +
-      cellRect.height / 2 -
-      (visTop + container.clientHeight / 2);
-    const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
-    const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
-    const startLeft = container.scrollLeft;
-    const startTop = container.scrollTop;
-    const targetLeft = Math.min(Math.max(0, startLeft + deltaX), maxLeft);
-    const targetTop = Math.min(Math.max(0, startTop + deltaY), maxTop);
-    if (
-      Math.abs(targetLeft - startLeft) < 1 &&
-      Math.abs(targetTop - startTop) < 1
-    ) {
-      return;
-    }
-
-    const durationMs = Math.min(120, Math.max(40, Math.floor(delayMs * 0.55)));
-    const startTime = performance.now();
-    const step = (now: number) => {
-      const elapsed = now - startTime;
-      const t = Math.min(elapsed / durationMs, 1);
-      const eased = 1 - (1 - t) ** 3;
-      container.scrollLeft = startLeft + (targetLeft - startLeft) * eased;
-      container.scrollTop = startTop + (targetTop - startTop) * eased;
-      if (t < 1) {
-        this.autoPlayScrollRaf = this.win.requestAnimationFrame(step);
-      } else {
-        this.autoPlayScrollRaf = undefined;
-      }
-    };
-    this.autoPlayScrollRaf = this.win.requestAnimationFrame(step);
-  }
-
-  private playNextAutoStep() {
-    if (
-      !this.game.isStarted() ||
-      this.game.isComplete() ||
-      this.game.isExploded() ||
-      this.isPaused() ||
-      this.autoPlayMode !== undefined
-    ) {
-      return;
-    }
-    const config = this.getAutoPlayConfig();
-    const hint = this.game.getPlayerHint(config);
-    if (!hint) {
-      return;
-    }
-    if (config.flagLevel !== 'NO_FLAGS') {
-      const unflaggedMines = hint.mines.filter(
-        m => !this.game.getCellState(m).isFlagged,
-      );
-      for (const m of unflaggedMines) {
-        this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
-      }
-    }
-    if (hint.isChord) {
-      this.game.chordAutoPlayCell(hint.position);
-    } else {
-      this.game.openAutoPlayCell(hint.position);
-    }
-    if (config.flagLevel === 'FULL_FLAGS') {
-      const basicMines = this.game.getDirectBasicMines();
-      for (const m of basicMines) {
-        this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
-      }
-    }
-    const elem = this.getCellElement(hint.position);
-    if (elem) {
-      this.scrollCellIntoViewIfNeeded(elem, DEFAULT_AUTO_PLAY_DELAY_MS);
-    }
-  }
-
-  private toggleAutoPlayUntil() {
-    if (this.autoPlayMode === 'UNTIL') {
-      this.stopAutoPlay();
-      return;
-    }
-    if (
-      this.autoPlayMode !== undefined ||
-      !this.game.isStarted() ||
-      this.game.isComplete() ||
-      this.game.isExploded() ||
-      this.isPaused()
-    ) {
-      return;
-    }
-    const targetLevel =
-      Number(this.autoPlayLevelSelect.value) || DEFAULT_AUTO_PLAY_LEVEL;
-    const config = this.getAutoPlayConfig();
-    const delay = this.getEffectiveAutoPlayUntilDelayMs();
-    if (delay === 0) {
-      this.game.autoPlayUntil(targetLevel, config);
-      if (this.autoPlaySpeedIndex > NORMAL_AUTO_PLAY_SPEED_INDEX) {
-        this.autoPlaySpeedIndex = NORMAL_AUTO_PLAY_SPEED_INDEX;
-      }
-      return;
-    }
-    const firstHint = this.game.getPlayerHint(config);
-    if (
-      !firstHint ||
-      !firstHint.isLogical ||
-      firstHint.level === undefined ||
-      firstHint.level >= targetLevel
-    ) {
-      return;
-    }
-    this.autoPlayMode = 'UNTIL';
-    this.autoPlayMoves = 0;
-    this.bodyElement.classList.add('auto-playing');
-    this.syncResetEmojiAnimation();
-    this.syncAutoPlayControls();
-    const firstMines =
-      config.flagLevel !== 'NO_FLAGS'
-        ? firstHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
-        : [];
-    this.scheduleAutoPlayUntilStep(
-      firstHint.position,
-      firstMines,
-      firstHint.isChord,
-      targetLevel,
-    );
-  }
-
-  private scheduleAutoPlayUntilStep(
-    pos: Position,
-    mines: Position[],
-    isChord: boolean,
-    targetLevel: number,
-    phase: 'MINES' | 'ACTION' | 'BASIC_MINES' = mines.length > 0
-      ? 'MINES'
-      : 'ACTION',
-    basicMines?: Position[],
-  ) {
-    const delayMs = this.getEffectiveAutoPlayUntilDelayMs();
-    this.autoPlayPendingStep = {
-      pos,
-      mines,
-      basicMines,
-      isChord,
-      phase,
-      targetLevel,
-      startedAt: performance.now(),
-    };
-    if (delayMs === 0) {
-      this.flushAutoPlayUntilInMemory();
-      return;
-    }
-    if (phase === 'MINES') {
-      const nextMine = mines[0];
-      this.setAutoPlayHighlights(undefined, [nextMine]);
-      const mineElem = this.getCellElement(nextMine);
-      if (mineElem) {
-        this.scrollCellIntoViewIfNeeded(mineElem, delayMs);
-      }
-    } else if (phase === 'ACTION') {
-      this.setAutoPlayHighlights(pos);
-      const elem = this.getCellElement(pos);
-      if (elem) {
-        this.scrollCellIntoViewIfNeeded(elem, delayMs);
-      }
-    } else if (phase === 'BASIC_MINES' && basicMines && basicMines.length > 0) {
-      const nextMine = basicMines[0];
-      this.setAutoPlayHighlights(undefined, [nextMine]);
-      const mineElem = this.getCellElement(nextMine);
-      if (mineElem) {
-        this.scrollCellIntoViewIfNeeded(mineElem, delayMs);
-      }
-    }
-    this.autoPlayTimer = setTimeout(
-      () => this.executePendingAutoPlayUntilStep(),
-      delayMs,
-    );
-  }
-
-  private executePendingAutoPlayUntilStep() {
-    this.autoPlayTimer = undefined;
-    const pending = this.autoPlayPendingStep;
-    this.autoPlayPendingStep = undefined;
-    if (this.autoPlayMode !== 'UNTIL' || !pending) {
-      return;
-    }
-    this.cancelAutoPlayScroll();
-    this.setAutoPlayHighlights(undefined);
-    if (pending.phase === 'MINES') {
-      this.game.setCellFlagged(pending.mines[0], true, {AUTO_PLAYING: true});
-      const remaining = pending.mines.slice(1);
-      if (remaining.length > 0) {
-        this.scheduleAutoPlayUntilStep(
-          pending.pos,
-          remaining,
-          pending.isChord,
-          pending.targetLevel,
-          'MINES',
-        );
-      } else {
-        this.scheduleAutoPlayUntilStep(
-          pending.pos,
-          [],
-          pending.isChord,
-          pending.targetLevel,
-          'ACTION',
-        );
-      }
-      return;
-    }
-    if (pending.phase === 'ACTION') {
-      this.autoPlayMoves++;
-      if (pending.isChord) {
-        this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
-      } else {
-        this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
-      }
-      if (
-        this.autoPlayMode !== 'UNTIL' ||
-        !this.game.isStarted() ||
-        this.game.isComplete() ||
-        this.game.isExploded()
-      ) {
-        this.stopAutoPlay(true);
-        return;
-      }
-      const config = this.getAutoPlayConfig();
-      if (config.flagLevel === 'FULL_FLAGS') {
-        const basicMines = this.game.getDirectBasicMines();
-        if (basicMines.length > 0) {
-          this.scheduleAutoPlayUntilStep(
-            pending.pos,
-            [],
-            pending.isChord,
-            pending.targetLevel,
-            'BASIC_MINES',
-            basicMines,
-          );
-          return;
-        }
-      }
-      this.advanceToNextAutoPlayStep(pending.targetLevel);
-      return;
-    }
-    if (pending.phase === 'BASIC_MINES') {
-      const basicMines = pending.basicMines ?? [];
-      if (basicMines.length > 0) {
-        this.game.setCellFlagged(basicMines[0], true, {AUTO_PLAYING: true});
-        const remaining = basicMines.slice(1);
-        if (remaining.length > 0) {
-          this.scheduleAutoPlayUntilStep(
-            pending.pos,
-            [],
-            pending.isChord,
-            pending.targetLevel,
-            'BASIC_MINES',
-            remaining,
-          );
-          return;
-        }
-      }
-      if (
-        this.autoPlayMode !== 'UNTIL' ||
-        !this.game.isStarted() ||
-        this.game.isComplete() ||
-        this.game.isExploded()
-      ) {
-        this.stopAutoPlay(true);
-        return;
-      }
-      this.advanceToNextAutoPlayStep(pending.targetLevel);
-      return;
-    }
-  }
-
-  private advanceToNextAutoPlayStep(targetLevel: number) {
-    const config = this.getAutoPlayConfig();
-    const nextHint = this.game.getPlayerHint(config);
-    if (
-      !nextHint ||
-      !nextHint.isLogical ||
-      nextHint.level === undefined ||
-      nextHint.level >= targetLevel
-    ) {
-      this.stopAutoPlay();
-      return;
-    }
-    const nextMines =
-      config.flagLevel !== 'NO_FLAGS'
-        ? nextHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
-        : [];
-    this.scheduleAutoPlayUntilStep(
-      nextHint.position,
-      nextMines,
-      nextHint.isChord,
-      targetLevel,
-    );
-  }
-
-  private flushAutoPlayUntilInMemory() {
-    const pending = this.autoPlayPendingStep;
-    this.autoPlayPendingStep = undefined;
-    this.cancelAutoPlayScroll();
-    this.setAutoPlayHighlights(undefined);
-    const config = this.getAutoPlayConfig();
-    if (pending) {
-      if (pending.phase === 'MINES') {
-        if (config.flagLevel !== 'NO_FLAGS') {
-          for (const m of pending.mines) {
-            this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
-          }
-        }
-        this.autoPlayMoves++;
-        if (pending.isChord) {
-          this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
-        } else {
-          this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
-        }
-        if (config.flagLevel === 'FULL_FLAGS') {
-          for (const bm of this.game.getDirectBasicMines()) {
-            this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
-          }
-        }
-      } else if (pending.phase === 'ACTION') {
-        this.autoPlayMoves++;
-        if (pending.isChord) {
-          this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
-        } else {
-          this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
-        }
-        if (config.flagLevel === 'FULL_FLAGS') {
-          for (const bm of this.game.getDirectBasicMines()) {
-            this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
-          }
-        }
-      } else if (pending.phase === 'BASIC_MINES') {
-        if (pending.basicMines) {
-          for (const bm of pending.basicMines) {
-            this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
-          }
-        }
-      }
-      if (
-        this.autoPlayMode === 'UNTIL' &&
-        this.game.isStarted() &&
-        !this.game.isComplete() &&
-        !this.game.isExploded()
-      ) {
-        this.autoPlayMoves += this.game.autoPlayUntil(
-          pending.targetLevel,
-          config,
-          {AUTO_PLAYING: true},
-        );
-      }
-    }
-    if (this.autoPlayMode === 'UNTIL') {
-      this.stopAutoPlay();
-    }
-  }
-
-  private stopAutoPlay(skipEncode = false) {
-    const hadMode = this.autoPlayMode !== undefined;
-    const wasUntil = this.autoPlayMode === 'UNTIL';
-    const moves = this.autoPlayMoves;
-    if (this.autoPlayTimer !== undefined) {
-      clearTimeout(this.autoPlayTimer);
-      this.autoPlayTimer = undefined;
-    }
-    this.autoPlayPendingStep = undefined;
-    this.cancelAutoPlayScroll();
-    this.setAutoPlayHighlights(undefined);
-    this.autoPlayMode = undefined;
-    this.autoPlayMoves = 0;
-    if (wasUntil && this.autoPlaySpeedIndex > NORMAL_AUTO_PLAY_SPEED_INDEX) {
-      this.autoPlaySpeedIndex = NORMAL_AUTO_PLAY_SPEED_INDEX;
-    }
-    this.bodyElement.classList.remove('auto-playing');
-    if (hadMode) {
-      this.syncAutoPlayControls();
-      this.updateResetFace();
-      if (!skipEncode && moves > 0 && this.game.isStarted()) {
-        this.requestBoardEncode();
-      }
-    }
-  }
-
   private updateMobileFlagModeButton() {
     const isTempDisabled = this.mobileFlagMode && !this.game.isStarted();
     this.mobileFlagModeButton.setAttribute(
@@ -3897,52 +2887,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.boardZoom = clamped;
     this.mineFieldBoard.style.setProperty('--board-zoom', String(clamped));
     this.syncOverScroll();
-  }
-
-  private initBoardPinchZoom() {
-    const getDist = (t1: Touch, t2: Touch) =>
-      Math.hypot(t2.screenX - t1.screenX, t2.screenY - t1.screenY);
-
-    this.mineFieldBoard.addEventListener(
-      'touchstart',
-      e => {
-        if (this.mobileControlsElement.checked && e.touches.length === 2) {
-          this.startTouchPan();
-          this.pinchStartDist = getDist(e.touches[0], e.touches[1]);
-          this.pinchStartZoom = this.boardZoom;
-        }
-      },
-      {passive: true},
-    );
-    this.mineFieldBoard.addEventListener(
-      'touchmove',
-      e => {
-        if (
-          this.mobileControlsElement.checked &&
-          e.touches.length === 2 &&
-          this.pinchStartDist &&
-          this.pinchStartDist > 0
-        ) {
-          if (e.cancelable) {
-            e.preventDefault();
-          }
-          const dist = getDist(e.touches[0], e.touches[1]);
-          this.setBoardZoom(this.pinchStartZoom * (dist / this.pinchStartDist));
-        }
-      },
-      {passive: false},
-    );
-    const endPinch = (e: TouchEvent) => {
-      if (this.pinchStartDist !== undefined && e.touches.length < 2) {
-        this.pinchStartDist = undefined;
-        this.saveState();
-        if (e.touches.length === 0 && !this.isScrolling) {
-          this.touchPanning = false;
-        }
-      }
-    };
-    this.mineFieldBoard.addEventListener('touchend', endPinch);
-    this.mineFieldBoard.addEventListener('touchcancel', endPinch);
   }
 
   private applyStartHint() {
@@ -4345,19 +3289,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.setPracticeMode(practiceLevel);
         try {
           this.game.applyViewBoardState(decodeView(view), {DECODING: true});
-          this.bodyElement.classList.toggle(
-            'in_progress',
-            this.game.isStarted(),
-          );
-          this.bodyElement.classList.toggle('complete', this.game.isComplete());
-          this.bodyElement.classList.toggle('explode', this.game.isExploded());
-          this.bodyElement.classList.remove('fate-failed', 'paused');
-          this.updateMinesRemaining();
-          this.updateTimer();
-          this.updateBoardStats();
-          this.syncOverScroll();
-          this.updateResetFace();
-          this.syncMobileHintOverlays();
+          this.syncBoardStateUi(false);
         } catch (e) {
           console.error('Failed to load view from URL:', e);
           this.rebuildMineField();
@@ -4380,28 +3312,18 @@ class MinesweeperUi implements EncodeBoardIdListener {
             decodedTiming.startTime,
           );
         }
-        this.bodyElement.classList.toggle('in_progress', this.game.isStarted());
-        this.bodyElement.classList.toggle('complete', this.game.isComplete());
-        this.bodyElement.classList.toggle('explode', this.game.isExploded());
         const isPausedState =
           decodedTiming !== undefined &&
           decodedTiming.startTime === undefined &&
           this.game.isStarted() &&
           !this.game.isComplete() &&
           !this.game.isExploded();
-        this.bodyElement.classList.toggle('paused', isPausedState);
-        this.bodyElement.classList.remove('fate-failed');
-        this.updateMinesRemaining();
-        this.updateTimer();
-        this.updateBoardStats();
-        this.syncOverScroll();
         if (!this.game.isStarted()) {
           this.applyStartHint();
         } else {
           this.clearStartHint();
         }
-        this.updateResetFace();
-        this.syncMobileHintOverlays();
+        this.syncBoardStateUi(isPausedState);
       },
     });
     boardIdWorker.addEncodeListener(this);
@@ -4413,21 +3335,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const message = e instanceof Error ? e.message : JSON.stringify(e);
     this.debugElement.textContent += message + '\n';
   }
-}
-
-function hide(menu: HTMLElement) {
-  menu.classList.remove('active');
-  if (menu.contains(document.activeElement)) {
-    (document.activeElement as HTMLElement).blur();
-  }
-}
-
-function show(menu: HTMLElement) {
-  menu.classList.add('active');
-}
-
-function isVisible(element: HTMLElement) {
-  return element.classList.contains('active');
 }
 
 function getPosition(cell: unknown): Position | null {
@@ -4520,168 +3427,6 @@ class DigitalDisplay {
       }
     }
     return changed;
-  }
-}
-
-function isMenuItemVisible(el: HTMLElement | null | undefined): boolean {
-  if (!el) {
-    return false;
-  }
-  if ((el as HTMLInputElement).disabled) {
-    return false;
-  }
-  if (el.hidden || el.closest?.('[hidden]')) {
-    return false;
-  }
-  const foldBody = el.closest?.('.settings_fold_body, .advanced_criteria_body');
-  if (foldBody) {
-    const foldSection = foldBody.closest(
-      '.settings_fold_section, .advanced_criteria_section',
-    );
-    if (foldSection && !foldSection.classList.contains('expanded')) {
-      return false;
-    }
-  }
-  return true;
-}
-
-class Menu {
-  private onToggle?: (keyboard: boolean) => void;
-  private onClose?: () => void;
-
-  constructor(
-    private readonly menu: HTMLElement,
-    private readonly menuButton: HTMLButtonElement,
-    private readonly menuGroups: HTMLElement[][],
-  ) {
-    this.menu.addEventListener('keydown', e => this.handleKeyEvent(e));
-    this.menuButton.addEventListener('keydown', e => {
-      if (this.isOpen() && e.key === 'Escape') {
-        this.close();
-        this.menuButton.focus();
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    });
-    this.menu.addEventListener('change', () => {
-      if (this.isOpen()) {
-        this.ensureState();
-      }
-    });
-    this.menuButton.addEventListener('click', e => {
-      if (e.defaultPrevented) return;
-      if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
-      if (this.onToggle) {
-        this.onToggle(false);
-      } else if (this.isOpen()) {
-        this.close();
-      } else {
-        this.open(false);
-      }
-    });
-  }
-
-  setOnToggle(callback: (keyboard: boolean) => void) {
-    this.onToggle = callback;
-  }
-
-  setOnClose(callback: () => void) {
-    this.onClose = callback;
-  }
-
-  isOpen(): boolean {
-    return isVisible(this.menu);
-  }
-
-  open(focusFirst = false) {
-    if (this.isOpen()) return;
-    show(this.menu);
-    this.ensureState();
-    if (focusFirst) {
-      const first = this.menu.querySelector(
-        '.menu_content [tabindex="0"]',
-      ) as HTMLElement | null;
-      first?.focus();
-    }
-  }
-
-  close(notify = true) {
-    if (!this.isOpen()) return;
-    hide(this.menu);
-    this.ensureState();
-    if (notify) {
-      this.onClose?.();
-    }
-  }
-
-  private getTabbableElements(): HTMLElement[] {
-    const list: HTMLElement[] = [this.menuButton];
-    for (const group of this.menuGroups) {
-      for (const item of group) {
-        if (isMenuItemVisible(item)) {
-          list.push(item);
-        }
-      }
-    }
-    return list;
-  }
-
-  private handleKeyEvent(e: KeyboardEvent) {
-    if (!this.isOpen() || e.defaultPrevented) return;
-    if (e.key === 'Escape') {
-      this.close();
-      this.menuButton.focus();
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
-
-    if (e.key === 'Tab') {
-      const tabbable = this.getTabbableElements();
-      const current = (this.menu.ownerDocument.activeElement ??
-        e.target) as HTMLElement;
-      let currentIndex = tabbable.indexOf(current);
-      if (currentIndex === -1) {
-        currentIndex = tabbable.findIndex(el => el.contains(current));
-      }
-
-      if (currentIndex !== -1) {
-        if (e.shiftKey) {
-          if (currentIndex > 0) {
-            tabbable[currentIndex - 1].focus();
-            e.preventDefault();
-          } else {
-            this.close();
-          }
-        } else {
-          if (currentIndex < tabbable.length - 1) {
-            tabbable[currentIndex + 1].focus();
-            e.preventDefault();
-          } else {
-            this.close();
-          }
-        }
-      }
-    }
-  }
-
-  ensureState() {
-    this.menuButton.tabIndex = 0;
-    const allItems = this.menuGroups.flatMap(g => g);
-    if (!this.isOpen()) {
-      allItems.forEach(e => {
-        if (e) e.tabIndex = -1;
-      });
-      return;
-    }
-
-    for (const group of this.menuGroups) {
-      for (const item of group) {
-        if (item) {
-          item.tabIndex = isMenuItemVisible(item) ? 0 : -1;
-        }
-      }
-    }
   }
 }
 
