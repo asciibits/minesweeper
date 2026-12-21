@@ -19,8 +19,9 @@ test.describe('Menus, tab order, overlays & help docs', () => {
     await expect(page.locator('#board_menu')).toHaveClass(/\bactive\b/);
     await page.locator('#board_menu_pulldown').focus();
 
-    const forward = await tabCollectIds(page, 11);
+    const forward = await tabCollectIds(page, 12);
     expect(forward).toEqual([
+      'board_menu_close',
       'expert_preset',
       'intermediate_preset',
       'beginner_preset',
@@ -35,7 +36,7 @@ test.describe('Menus, tab order, overlays & help docs', () => {
     ]);
     expect(forward).not.toContain('board_practice_exit');
 
-    const backward = await tabCollectIds(page, 11, true);
+    const backward = await tabCollectIds(page, 12, true);
     expect(backward).toEqual([
       'difficulty_max',
       'difficulty_min',
@@ -47,6 +48,7 @@ test.describe('Menus, tab order, overlays & help docs', () => {
       'beginner_preset',
       'intermediate_preset',
       'expert_preset',
+      'board_menu_close',
       'board_menu_pulldown',
     ]);
     expect(backward).not.toContain('board_practice_exit');
@@ -147,6 +149,23 @@ test.describe('Menus, tab order, overlays & help docs', () => {
     expect(await page.evaluate(() => document.activeElement?.id)).toBe(
       'settings_menu_pulldown',
     );
+    await expect(page.locator('body')).not.toHaveClass(/\bpaused\b/);
+
+    // Explicit header close buttons dismiss Board, Settings, and Share menus.
+    await page.locator('#board_menu_pulldown').click();
+    await expect(page.locator('#board_menu_close')).toBeVisible();
+    await page.locator('#board_menu_close').click();
+    await expect(page.locator('#board_menu')).not.toHaveClass(/\bactive\b/);
+
+    await page.locator('#settings_menu_pulldown').click();
+    await expect(page.locator('#settings_menu_close')).toBeVisible();
+    await page.locator('#settings_menu_close').click();
+    await expect(page.locator('#settings_menu')).not.toHaveClass(/\bactive\b/);
+
+    await page.locator('#share_button').click();
+    await expect(page.locator('#share_menu_close')).toBeVisible();
+    await page.locator('#share_menu_close').click();
+    await expect(page.locator('#share_menu')).not.toHaveClass(/\bactive\b/);
     await expect(page.locator('body')).not.toHaveClass(/\bpaused\b/);
   });
 

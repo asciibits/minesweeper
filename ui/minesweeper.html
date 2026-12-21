@@ -59,6 +59,18 @@
         ></button>
       </div>
       <div class="menu_content">
+        <div class="menu_header">
+          <span class="menu_header_title">Board</span>
+          <button
+            type="button"
+            id="board_menu_close"
+            class="help_close_button menu_close_button"
+            aria-label="Close Board menu"
+            tabindex="-1"
+          >
+            &times;
+          </button>
+        </div>
         <div class="in_progress_message">
           <em>Note:</em> Changes will apply to next game
         </div>
@@ -506,13 +518,24 @@
         ></span>
       </button>
       <div class="menu_content">
+        <div class="menu_header">
+          <span class="menu_header_title">Practice</span>
+          <button
+            type="button"
+            id="practice_menu_close"
+            class="help_close_button menu_close_button"
+            aria-label="Close Practice menu"
+            tabindex="-1"
+          >
+            &times;
+          </button>
+        </div>
         <fieldset class="practice_config">
           <legend
             title="Hunt a 12x12 board (30 mines) for the selected solve level. Higher levels auto-play up to that move with Basic mines flagged; Basic prohibits Pair and higher levels."
           >
-            Practice
+            12&times;12 &middot; 30 mines
           </legend>
-          <div class="practice_subtitle">12&times;12 &middot; 30 mines</div>
           <div class="practice_level_list">
             <button
               type="button"
@@ -633,6 +656,18 @@
 
     <div id="share_menu" class="share_menu">
       <div class="share_menu_content">
+        <div class="menu_header">
+          <span class="menu_header_title">Share</span>
+          <button
+            type="button"
+            id="share_menu_close"
+            class="help_close_button menu_close_button"
+            aria-label="Close Share menu"
+            tabindex="-1"
+          >
+            &times;
+          </button>
+        </div>
         <div
           class="share_row"
           title="Copy a link to play this same board from the beginning, keeping the starting cell highlight and Practice mode when active (without progress or timer)"
@@ -785,6 +820,18 @@
         ></button>
       </div>
       <div class="menu_content">
+        <div class="menu_header">
+          <span class="menu_header_title">Settings</span>
+          <button
+            type="button"
+            id="settings_menu_close"
+            class="help_close_button menu_close_button"
+            aria-label="Close Settings menu"
+            tabindex="-1"
+          >
+            &times;
+          </button>
+        </div>
         <fieldset class="color_palette radio_group">
           <legend
             title="Display theme: choose between System default, Light, or Dark color schemes"

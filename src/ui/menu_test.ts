@@ -278,7 +278,8 @@ describe('Menu tab navigation', () => {
       'reset_criteria',
     ]);
 
-    // Shift+Tab reverses cleanly without getting trapped on board_practice_exit.
+    // Shift+Tab reverses cleanly without getting trapped on board_practice_exit,
+    // and closes the menu when stepping back past the first visible item.
     const visitedBackward: string[] = [];
     for (let i = 0; i < 4; i++) {
       f.doc.activeElement.dispatchKey('Tab', {shiftKey: true});
@@ -288,8 +289,9 @@ describe('Menu tab navigation', () => {
       'advanced_criteria_toggle',
       'width',
       'expert_preset',
-      'board_menu_pulldown',
+      '',
     ]);
+    expect(f.menu.isOpen()).toBe(false);
   });
 
   it('focuses the first visible item on keyboard open(true)', () => {
@@ -464,7 +466,10 @@ describe('HTML & Menu wiring integrity', () => {
       }
     }
     const missing = htmlIds.filter(
-      id => !id.startsWith('difficulty_level_') && !registeredIds.has(id),
+      id =>
+        !id.startsWith('difficulty_level_') &&
+        !id.endsWith('_menu_close') &&
+        !registeredIds.has(id),
     );
     expect(missing).toEqual([]);
   });

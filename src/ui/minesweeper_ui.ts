@@ -808,6 +808,29 @@ class MinesweeperUi implements EncodeBoardIdListener {
       toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard),
     );
     elements.settingsMenu.setOnClose(onOverlayClose);
+    const wireMenuClose = (id: string, close: () => void) => {
+      win.document.getElementById(id)?.addEventListener('click', e => {
+        e.stopPropagation();
+        close();
+      });
+    };
+    wireMenuClose('board_menu_close', () => {
+      elements.boardConfigMenu.close();
+      elements.boardMenuPulldown.focus();
+    });
+    wireMenuClose('practice_menu_close', () => {
+      elements.practiceConfigMenu.close();
+      elements.practiceModeBadge.focus();
+    });
+    wireMenuClose('settings_menu_close', () => {
+      elements.settingsMenu.close();
+      elements.settingsMenuPulldown.focus();
+    });
+    wireMenuClose('share_menu_close', () => {
+      this.hideShareMenu();
+      elements.shareButton.focus();
+      this.syncOverlayPause();
+    });
     const openHelp = () => {
       this.clearHintOverlays();
       this.closeDropdownOverlays();
@@ -3359,7 +3382,18 @@ function getDocumentElements(win: Window) {
     'emoji_toggle',
   ) as HTMLButtonElement;
 
+  const boardMenuClose = win.document.getElementById(
+    'board_menu_close',
+  ) as HTMLButtonElement;
+  const practiceMenuClose = win.document.getElementById(
+    'practice_menu_close',
+  ) as HTMLButtonElement;
+  const settingsMenuClose = win.document.getElementById(
+    'settings_menu_close',
+  ) as HTMLButtonElement;
+
   const boardConfigMenu = new Menu(boardMenu, boardMenuPulldown, [
+    [boardMenuClose],
     [boardPracticeExitButton],
     [expertPreset, intermediatePreset, beginnerPreset],
     [widthElement, heightElement, mineCountElement],
@@ -3375,11 +3409,13 @@ function getDocumentElements(win: Window) {
   ]);
 
   const practiceConfigMenu = new Menu(practiceMenu, practiceModeBadge, [
+    [practiceMenuClose],
     practiceLevelButtons,
     [practiceExitButton],
   ]);
 
   const settingsMenu = new Menu(settingsMenuElement, settingsMenuPulldown, [
+    [settingsMenuClose],
     [systemColor, lightColor, darkColor],
     [heavenFate, normalFate, hellFate],
     [playStyleToggle],

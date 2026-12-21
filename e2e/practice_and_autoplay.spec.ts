@@ -22,11 +22,15 @@ test.describe('Practice Mode & Auto Play', () => {
     await expect(page.locator('#minefield .cell')).toHaveCount(12 * 12);
     await expect(page).toHaveURL(/practice=pair/);
 
-    // In Practice Mode, #board_practice_exit IS the first tab stop in Board menu.
+    // In Practice Mode, #board_menu_close is first, then #board_practice_exit.
     await page.locator('#board_menu_pulldown').click();
     await page.locator('#board_menu_pulldown').focus();
-    const boardTabs = await tabCollectIds(page, 2);
-    expect(boardTabs).toEqual(['board_practice_exit', 'expert_preset']);
+    const boardTabs = await tabCollectIds(page, 3);
+    expect(boardTabs).toEqual([
+      'board_menu_close',
+      'board_practice_exit',
+      'expert_preset',
+    ]);
     await page.keyboard.press('Escape');
 
     // Switch to Basic via the Practice badge menu.

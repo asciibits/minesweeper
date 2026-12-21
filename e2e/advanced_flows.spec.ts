@@ -163,6 +163,10 @@ test.describe('Advanced flows & regressions', () => {
     await page.locator('#practice_toggle_button').click();
     await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
     await page.locator('#practice_mode_badge').click();
+    await expect(page.locator('#practice_menu_close')).toBeVisible();
+    await page.locator('#practice_menu_close').click();
+    await expect(page.locator('#practice_menu')).not.toHaveClass(/\bactive\b/);
+    await page.locator('#practice_mode_badge').click();
     await page.locator('#practice_exit').click();
     await expect(page.locator('body')).not.toHaveClass(/\bpractice-mode\b/);
 

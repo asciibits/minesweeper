@@ -101,12 +101,13 @@ export class Menu {
     this.menuButton.addEventListener('click', e => {
       if (e.defaultPrevented) return;
       if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
+      const keyboard = e.detail === 0;
       if (this.onToggle) {
-        this.onToggle(false);
+        this.onToggle(keyboard);
       } else if (this.isOpen()) {
         this.close();
       } else {
-        this.open(false);
+        this.open(keyboard);
       }
     });
   }
@@ -174,11 +175,12 @@ export class Menu {
 
       if (currentIndex !== -1) {
         if (e.shiftKey) {
-          if (currentIndex > 0) {
+          if (currentIndex > 1) {
             tabbable[currentIndex - 1].focus();
             e.preventDefault();
           } else {
             this.close();
+            this.menuButton.focus();
           }
         } else {
           if (currentIndex < tabbable.length - 1) {

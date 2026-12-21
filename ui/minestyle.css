@@ -370,11 +370,10 @@ input:active + .radio_group_item {
 input:focus-visible + .radio_group_item::after {
   content: '';
   position: absolute;
-  top: 8%;
-  left: 8%;
-  width: 79%;
-  height: 79%;
+  inset: 0.15rem;
+  border-radius: 0.35rem;
   border: 0.05rem dashed var(--text-color);
+  pointer-events: none;
   border-radius: 0.3rem;
   pointer-events: none;
 }
@@ -768,6 +767,63 @@ input:invalid {
   );
   width: 1.8rem;
   height: 1.8rem;
+}
+#board_menu.menu.active .menu_pulldown_wrapper,
+#settings_menu.menu.active .menu_pulldown_wrapper {
+  opacity: 0;
+  pointer-events: none;
+}
+#board_menu.menu.active
+  .menu_pulldown_wrapper:has(.menu_pulldown:focus-visible),
+#settings_menu.menu.active
+  .menu_pulldown_wrapper:has(.menu_pulldown:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+  background-color: var(--background-color);
+  outline: dashed 0.05rem var(--text-highlight);
+  outline-offset: -0.15rem;
+}
+#board_menu.menu.active
+  .menu_pulldown_wrapper:has(.menu_pulldown:focus-visible)
+  .menu_pulldown,
+#settings_menu.menu.active
+  .menu_pulldown_wrapper:has(.menu_pulldown:focus-visible)
+  .menu_pulldown {
+  background-color: var(--text-highlight);
+}
+.menu_header {
+  position: sticky;
+  top: -0.75rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: -0.75rem -0.75rem 0.6rem -0.75rem;
+  padding: 0.45rem 0.5rem 0.35rem 0.75rem;
+  border-bottom: 0.06rem solid
+    color-mix(in srgb, var(--text-subdued) 30%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--background-color) 92%,
+    transparent
+  );
+  backdrop-filter: blur(10px);
+}
+.share_menu_content .menu_header {
+  grid-column: 1 / -1;
+  top: -0.6rem;
+  margin: -0.6rem -0.75rem 0.2rem -0.75rem;
+  padding: 0.35rem 0.45rem 0.3rem 0.75rem;
+}
+.menu_header_title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-highlight);
+}
+.menu_close_button {
+  font-size: 1.25rem;
+  padding: 0.05rem 0.35rem;
 }
 .menu_pulldown {
   display: block;
@@ -2378,8 +2434,12 @@ body:not(.in_progress) .share_button_wrapper {
   background-color: color-mix(in srgb, var(--text-subdued) 18%, transparent);
 }
 
-.help_close_button:focus-visible {
+.help_close_button:focus-visible,
+.menu_close_button:focus-visible,
+.menu_close_button:focus {
+  color: var(--text-highlight);
   outline: dashed 0.05rem var(--text-highlight);
+  outline-offset: 0.05rem;
 }
 
 .help_dialog_body {
@@ -2906,5 +2966,11 @@ body.mobile_controls .share_menu {
 
   .menu.active .menu_content {
     padding: 0.55rem;
+  }
+
+  .menu_content .menu_header {
+    top: -0.55rem;
+    margin: -0.55rem -0.55rem 0.5rem -0.55rem;
+    padding: 0.4rem 0.4rem 0.3rem 0.55rem;
   }
 }
