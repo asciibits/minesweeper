@@ -12,7 +12,7 @@
     "prettier-format": "prettier --config .prettierrc '**/*.ts' '**/*.html' '**/*.css' --write",
     "dist": "./dist.sh",
     "dist-full": "npm run clean && npm run build && npm run dist",
-    "lint": "oxlint src && prettier --config .prettierrc --check '**/*.ts' '**/*.html' '**/*.css'"
+    "lint": "oxlint src e2e && prettier --config .prettierrc --check '**/*.ts' '**/*.html' '**/*.css'"
   },
   "keywords": [],
   "author": "",

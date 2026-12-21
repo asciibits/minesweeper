@@ -17,8 +17,6 @@ import {
 import {
   WasmGameEngine,
   calibrateHuntSpeed,
-  estimateHuntDurationMs,
-  maxBbbvForCells,
 } from '../minesweeper/wasm_game_engine.js';
 import {
   BoardIdWorker,
@@ -47,6 +45,8 @@ import {
   parseStartParam,
 } from './url_share_controller.js';
 import {Menu, hide, isVisible, show} from './menu.js';
+import {HintController} from './hint_controller.js';
+import {BoardCriteriaController} from './board_criteria_controller.js';
 
 const PRACTICE_WIDTH = 12;
 const PRACTICE_HEIGHT = 12;
@@ -227,17 +227,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly emojiController: EmojiController;
   private readonly autoPlay: AutoPlayController;
   private readonly inputPan: InputPanController;
+  private readonly hintController: HintController;
+  private readonly boardCriteria: BoardCriteriaController;
 
   // handler state
   private cellMouseDownButtons = 0;
   private cellMouseReleasedButtons = 0;
   private suppressNextCellMouseUp = false;
   private mobileFlagMode = false;
-  private mobileHintsActive = false;
   private boardZoom = 1;
   private activePracticeLevel?: number;
   private lastPracticeLevel = 2;
-  private startHintPos?: Position;
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
   private fateMode: FateMode = 'NORMAL';
@@ -250,10 +250,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     viewState?: string,
     view?: string,
     timing?: string,
-    startPos?: Position,
+    private readonly initialStartPos?: Position,
     initialPracticeLevel?: number,
   ) {
-    this.startHintPos = startPos;
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
     this.game = new WasmGameEngine(req =>
@@ -536,6 +535,57 @@ class MinesweeperUi implements EncodeBoardIdListener {
         onSaveState: () => this.saveState(),
       },
     );
+    this.hintController = new HintController(
+      this.game,
+      {
+        bodyElement: this.bodyElement,
+        enableSingleHintElement: this.enableSingleHintElement,
+        enableInferencesElement: this.enableInferencesElement,
+        enableProbabilitiesElement: this.enableProbabilitiesElement,
+        mobileControlsElement: this.mobileControlsElement,
+        mobileHintToggleButton: this.mobileHintToggleButton,
+      },
+      {
+        getCellElement: pos => this.getCellElement(pos),
+        getCellElements: () => this.cellElements,
+        hasOpenOverlay: () => this.hasOpenOverlay(),
+        isPaused: () => this.isPaused(),
+        onStopAutoPlay: () => this.stopAutoPlay(),
+      },
+    );
+    this.hintController.startHintPos = this.initialStartPos;
+    this.boardCriteria = new BoardCriteriaController(
+      {
+        widthElement: this.widthElement,
+        heightElement: this.heightElement,
+        mineCountElement: this.mineCountElement,
+        noMineElement: this.noMineElement,
+        openAreaElement: this.openAreaElement,
+        minePossibleElement: this.minePossibleElement,
+        noGuessElement: this.noGuessElement,
+        difficultyMinElement: this.difficultyMinElement,
+        difficultyMaxElement: this.difficultyMaxElement,
+        difficultyScoreRange: this.difficultyScoreRange,
+        difficultyScoreValue: this.difficultyScoreValue,
+        bbbvMinElement: this.bbbvMinElement,
+        bbbvMaxElement: this.bbbvMaxElement,
+        bbbvRange: this.bbbvRange,
+        bbbvValue: this.bbbvValue,
+        wrBbbvElement: this.wrBbbvElement,
+        wrBbbvLabel: this.wrBbbvLabel,
+        difficultyLevelsSummary: this.difficultyLevelsSummary,
+        difficultyLevelElements: this.difficultyLevelElements,
+        huntEstimateElement: this.huntEstimateElement,
+      },
+      {
+        getBoardConfig: () => this.getBoardConfig(),
+        getWorkerCount: () => this.huntWorker.workerCount,
+        getUsPerCell: () => this.usPerCell,
+        isGameStarted: () => this.game.isStarted(),
+        onSaveState: () => this.saveState(),
+        onRebuildMineField: () => this.rebuildMineField(),
+      },
+    );
 
     // set up the UI listeners
 
@@ -566,7 +616,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.updateHuntEstimate();
       this.saveState();
     });
-    this.bindDualRange(
+    this.boardCriteria.bindDualRange(
       this.difficultyMinElement,
       this.difficultyMaxElement,
       this.difficultyScoreRange,
@@ -574,7 +624,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       0.5,
       changed => this.updateDifficultyRange(changed),
     );
-    this.bindDualRange(
+    this.boardCriteria.bindDualRange(
       this.bbbvMinElement,
       this.bbbvMaxElement,
       this.bbbvRange,
@@ -640,12 +690,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.setMobileFlagMode(!this.mobileFlagMode);
     });
     this.mobileHintToggleButton.addEventListener('click', () => {
-      if (!this.hasEnabledHintTypes()) {
-        this.mobileHintsActive = false;
+      if (!this.hintController.hasEnabledHintTypes()) {
+        this.hintController.mobileHintsActive = false;
         this.syncMobileHintOverlays();
         return;
       }
-      this.mobileHintsActive = !this.mobileHintsActive;
+      this.hintController.mobileHintsActive =
+        !this.hintController.mobileHintsActive;
       this.syncMobileHintOverlays();
     });
     this.mobileZoomOutButton.addEventListener('click', () => {
@@ -713,8 +764,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
       );
     });
 
-    this.win.addEventListener('keydown', e => this.handleHintKeyEvent(e, true));
-    this.win.addEventListener('keyup', e => this.handleHintKeyEvent(e, false));
+    this.win.addEventListener('keydown', e =>
+      this.hintController.handleKeyEvent(e, true),
+    );
+    this.win.addEventListener('keyup', e =>
+      this.hintController.handleKeyEvent(e, false),
+    );
     this.win.addEventListener('mouseup', () => {
       this.cellMouseDownButtons = 0;
     });
@@ -804,7 +859,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
         const href = buildShareUrl({
           href: this.win.location.href,
           mode,
-          startPos: this.game.getFirstClick() ?? this.startHintPos,
+          startPos:
+            this.game.getFirstClick() ?? this.hintController.startHintPos,
           includeTiming: this.game.isComplete() || this.game.isExploded(),
           activePracticeLevel: this.activePracticeLevel,
           buildVisibleView:
@@ -931,7 +987,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       ) {
         if (this.enableAutoFlagElement.checked) {
           e.preventDefault();
-          this.autoFlagDirectBasicMines();
+          this.hintController.autoFlagDirectBasicMines();
           return;
         }
       }
@@ -1107,7 +1163,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.bodyElement.classList.remove('complete');
           this.bodyElement.classList.remove('fate-failed');
           clearTimeout(this.fateFailedTimer);
-          this.startHintPos = undefined;
+          this.hintController.startHintPos = undefined;
           this.updateBoardId();
         } else {
           this.applyStartHint();
@@ -1647,15 +1703,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private handleConfigChangeEvent(e: Event) {
     if (e.defaultPrevented) return;
-    if (this.game.isStarted()) {
-      // don't make changes to an in-progress game
-      return;
-    }
 
     this.highlightActivePreset();
     this.syncBbbvBounds();
     this.updateHuntEstimate();
     this.saveState();
+
+    if (this.game.isStarted()) {
+      // don't rebuild an in-progress game; changes apply on the next reset
+      return;
+    }
 
     switch (e.target) {
       case this.widthElement:
@@ -2151,305 +2208,35 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private updateDifficultyLevelsSummary() {
-    let required = 0;
-    let prohibited = 0;
-    for (const el of this.difficultyLevelElements) {
-      if (el.value === 'REQUIRED') required++;
-      else if (el.value === 'PROHIBITED') prohibited++;
-    }
-    const parts: string[] = [];
-    if (required > 0) parts.push(`${required} req`);
-    if (prohibited > 0) parts.push(`${prohibited} excl`);
-    if (parts.length === 0) {
-      this.difficultyLevelsSummary.textContent = '';
-      this.difficultyLevelsSummary.hidden = true;
-    } else {
-      this.difficultyLevelsSummary.textContent = `(${parts.join(', ')})`;
-      this.difficultyLevelsSummary.hidden = false;
-    }
+    this.boardCriteria.updateDifficultyLevelsSummary();
   }
 
   private syncNoGuessForDifficultyCriteria() {
-    const hasDifficultyCriteria =
-      this.difficultyMinElement.valueAsNumber > 0 ||
-      this.difficultyMaxElement.valueAsNumber < MAX_DIFFICULTY_SCORE ||
-      this.difficultyLevelElements.some(el => el.value !== 'ALLOWED');
-    if (hasDifficultyCriteria) {
-      this.noGuessElement.checked = true;
-    }
-    this.noGuessElement.disabled = hasDifficultyCriteria;
-    const noGuessRow = this.noGuessElement.closest(
-      '.no_guess_row',
-    ) as HTMLElement | null;
-    if (noGuessRow) {
-      this.setDisabledTooltipReason(
-        noGuessRow,
-        hasDifficultyCriteria,
-        'Disabled: required by difficulty criteria',
-      );
-    }
-    this.syncOpeningStyleForNoGuess();
-  }
-
-  private setDisabledTooltipReason(
-    el: HTMLElement,
-    disabled: boolean,
-    reason: string,
-  ) {
-    if (el.dataset['baseTooltip'] === undefined) {
-      el.dataset['baseTooltip'] =
-        el.dataset['tooltip'] ?? el.getAttribute('title') ?? '';
-      el.removeAttribute('title');
-    }
-    const base = el.dataset['baseTooltip'];
-    el.dataset['tooltip'] = disabled ? `${base} (${reason})` : base;
+    this.boardCriteria.syncNoGuessForDifficultyCriteria();
   }
 
   private updateHuntEstimate() {
-    const rawDurationMs = estimateHuntDurationMs(
-      this.getBoardConfig(),
-      this.usPerCell,
-    );
-    const durationMs =
-      rawDurationMs !== undefined && rawDurationMs > 0
-        ? rawDurationMs / this.huntWorker.workerCount
-        : rawDurationMs;
-    this.huntEstimateElement.classList.remove('slow');
-    if (durationMs === undefined) {
-      const isTrivialOnly =
-        this.difficultyMinElement.valueAsNumber === 0 &&
-        this.difficultyMaxElement.valueAsNumber === 0 &&
-        !this.difficultyLevelElements.some(el => el.value === 'REQUIRED');
-      if (isTrivialOnly) {
-        this.huntEstimateElement.textContent = 'Est. search: ~1 ms';
-      } else {
-        this.huntEstimateElement.textContent = 'Est. search: unsatisfiable';
-        this.huntEstimateElement.classList.add('slow');
-      }
-    } else if (durationMs === 0) {
-      this.huntEstimateElement.textContent = 'Est. search: instant';
-    } else if (durationMs < 1000) {
-      this.huntEstimateElement.textContent = `Est. search: ~${Math.round(durationMs)} ms`;
-    } else if (durationMs < 60_000) {
-      const sec = durationMs / 1000;
-      this.huntEstimateElement.textContent = `Est. search: ~${sec.toFixed(1)} s`;
-      if (durationMs >= 5000) {
-        this.huntEstimateElement.classList.add('slow');
-      }
-    } else {
-      const min = durationMs / 60_000;
-      this.huntEstimateElement.textContent = `Est. search: ~${min.toFixed(1)} min`;
-      this.huntEstimateElement.classList.add('slow');
-    }
+    this.boardCriteria.updateHuntEstimate();
   }
 
   private syncOpeningStyleForNoGuess(): boolean {
-    const noGuess = this.noGuessElement.checked;
-    this.noMineElement.disabled = noGuess;
-    this.minePossibleElement.disabled = noGuess;
-    for (const input of [this.noMineElement, this.minePossibleElement]) {
-      const label = input.nextElementSibling as HTMLElement | null;
-      if (label) {
-        this.setDisabledTooltipReason(
-          label,
-          noGuess,
-          'Disabled: No Guess requires Open Area',
-        );
-      }
-    }
-    if (noGuess && !this.openAreaElement.checked) {
-      this.openAreaElement.checked = true;
-      return true;
-    }
-    return false;
-  }
-
-  private getStandardWrMinBbbv(): number | undefined {
-    const w = this.widthElement.valueAsNumber;
-    const h = this.heightElement.valueAsNumber;
-    const m = this.mineCountElement.valueAsNumber;
-    if (w === 30 && h === 16 && m === 99) return 100;
-    if (w === 16 && h === 16 && m === 40) return 30;
-    if (w === 9 && h === 9 && m === 10) return 2;
-    return undefined;
-  }
-
-  private getBbbvMinLimit(): number {
-    const wrMin = this.getStandardWrMinBbbv();
-    return wrMin !== undefined && this.wrBbbvElement.checked ? wrMin : 0;
+    return this.boardCriteria.syncOpeningStyleForNoGuess();
   }
 
   private getBbbvLimit(): number {
-    const w = Math.max(1, this.widthElement.valueAsNumber || 1);
-    const h = Math.max(1, this.heightElement.valueAsNumber || 1);
-    return maxBbbvForCells(w * h);
+    return this.boardCriteria.getBbbvLimit();
   }
 
   private syncBbbvBounds() {
-    const wrMin = this.getStandardWrMinBbbv();
-    this.wrBbbvLabel.hidden = wrMin === undefined;
-    // Read current values before updating .max so browser clamping doesn't trap
-    // minBbbv at the new board's max when switching from a larger board.
-    const prevMinVal = this.bbbvMinElement.valueAsNumber;
-    const prevMaxVal = this.bbbvMaxElement.valueAsNumber;
-    const prevEffectiveMin =
-      Number(this.bbbvMinElement.dataset['effectiveMin']) || 0;
-    const prevMax = Number(this.bbbvMaxElement.max) || 0;
-    const wasAtMin = prevMinVal <= prevEffectiveMin;
-    const wasAtMax = prevMaxVal >= prevMax;
-    const newMin = this.getBbbvMinLimit();
-    const newMax = this.getBbbvLimit();
-    this.bbbvMinElement.min = '0';
-    this.bbbvMaxElement.min = '0';
-    this.bbbvMinElement.max = String(newMax);
-    this.bbbvMaxElement.max = String(newMax);
-    if (wasAtMin || prevMinVal < newMin || prevMinVal > newMax) {
-      this.bbbvMinElement.value = String(newMin);
-    }
-    if (wasAtMax || prevMaxVal > newMax) {
-      this.bbbvMaxElement.value = String(newMax);
-    }
-    this.bbbvMinElement.dataset['effectiveMin'] = String(newMin);
-    this.updateBbbvRange();
-  }
-
-  private bindDualRange(
-    minEl: HTMLInputElement,
-    maxEl: HTMLInputElement,
-    rangeEl: HTMLElement,
-    getMaxLimit: () => number,
-    step: number,
-    update: (changed?: 'MIN' | 'MAX') => void,
-  ) {
-    minEl.addEventListener('input', () => {
-      update('MIN');
-      this.syncNoGuessForDifficultyCriteria();
-      this.updateHuntEstimate();
-    });
-    maxEl.addEventListener('input', () => {
-      update('MAX');
-      this.syncNoGuessForDifficultyCriteria();
-      this.updateHuntEstimate();
-    });
-    const onChange = () => {
-      this.saveState();
-      if (!this.game.isStarted()) {
-        this.rebuildMineField();
-      }
-    };
-    minEl.addEventListener('change', onChange);
-    maxEl.addEventListener('change', onChange);
-    rangeEl.addEventListener('pointerdown', e => {
-      if (e.target === minEl || e.target === maxEl) {
-        return;
-      }
-      const rect = rangeEl.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const maxLimit = getMaxLimit();
-      if (maxLimit <= 0) return;
-      const ratio = Math.min(
-        Math.max((e.clientX - rect.left) / rect.width, 0),
-        1,
-      );
-      const clicked = Math.round((ratio * maxLimit) / step) * step;
-      const minVal = minEl.valueAsNumber;
-      const maxVal = maxEl.valueAsNumber;
-      const moveMin =
-        clicked < minVal ||
-        (clicked <= maxVal &&
-          Math.abs(clicked - minVal) <= Math.abs(clicked - maxVal));
-      if (moveMin) {
-        minEl.value = String(clicked);
-        update('MIN');
-      } else {
-        maxEl.value = String(clicked);
-        update('MAX');
-      }
-      this.syncNoGuessForDifficultyCriteria();
-      this.updateHuntEstimate();
-      onChange();
-    });
-  }
-
-  private updateDualRange(
-    minEl: HTMLInputElement,
-    maxEl: HTMLInputElement,
-    rangeEl: HTMLElement,
-    valueEl: HTMLElement,
-    maxLimit: number,
-    minGap: number,
-    decimals: number,
-    changed?: 'MIN' | 'MAX',
-  ) {
-    const minLimit = Number(minEl.min) || 0;
-    let minVal = minEl.valueAsNumber;
-    let maxVal = maxEl.valueAsNumber;
-    if (isNaN(minVal)) minVal = minLimit;
-    if (isNaN(maxVal)) maxVal = maxLimit;
-    const gap = Math.min(minGap, Math.max(0, maxLimit - minLimit));
-
-    if (changed === 'MIN' && minVal > maxVal - gap) {
-      minVal = Math.max(minLimit, maxVal - gap);
-      minEl.value = String(minVal);
-    } else if (changed === 'MAX' && maxVal < minVal + gap) {
-      maxVal = Math.min(maxLimit, minVal + gap);
-      maxEl.value = String(maxVal);
-    } else if (maxVal - minVal < gap) {
-      maxVal = Math.min(maxLimit, minVal + gap);
-      maxEl.value = String(maxVal);
-    }
-
-    const span = maxLimit - minLimit || 1;
-    rangeEl.style.setProperty(
-      '--min-pct',
-      `${((minVal - minLimit) / span) * 100}%`,
-    );
-    rangeEl.style.setProperty(
-      '--max-pct',
-      `${((maxVal - minLimit) / span) * 100}%`,
-    );
-    valueEl.textContent = `${minVal.toFixed(decimals)} – ${maxVal.toFixed(decimals)}`;
+    this.boardCriteria.syncBbbvBounds();
   }
 
   private updateDifficultyRange(changed?: 'MIN' | 'MAX') {
-    const isZeroZero =
-      this.difficultyMinElement.valueAsNumber === 0 &&
-      this.difficultyMaxElement.valueAsNumber === 0;
-    this.updateDualRange(
-      this.difficultyMinElement,
-      this.difficultyMaxElement,
-      this.difficultyScoreRange,
-      this.difficultyScoreValue,
-      MAX_DIFFICULTY_SCORE,
-      isZeroZero ? 0 : 0.5,
-      1,
-      changed,
-    );
-    const narrow =
-      this.difficultyMaxElement.valueAsNumber -
-        this.difficultyMinElement.valueAsNumber <
-      2.0;
-    this.difficultyScoreValue.classList.toggle('narrow', narrow);
+    this.boardCriteria.updateDifficultyRange(changed);
   }
 
   private updateBbbvRange(changed?: 'MIN' | 'MAX') {
-    const minLimit = this.getBbbvMinLimit();
-    if (this.bbbvMinElement.valueAsNumber < minLimit) {
-      this.bbbvMinElement.value = String(minLimit);
-    }
-    if (this.bbbvMaxElement.valueAsNumber < minLimit) {
-      this.bbbvMaxElement.value = String(minLimit);
-    }
-    this.updateDualRange(
-      this.bbbvMinElement,
-      this.bbbvMaxElement,
-      this.bbbvRange,
-      this.bbbvValue,
-      this.getBbbvLimit(),
-      5,
-      0,
-      changed,
-    );
+    this.boardCriteria.updateBbbvRange(changed);
   }
 
   private saveState() {
@@ -2474,10 +2261,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       return undefined;
     }
     if (
-      (event.altKey && !this.isActiveHintModifier('Alt')) ||
-      (event.shiftKey && !this.isActiveHintModifier('Shift')) ||
-      (event.ctrlKey && !this.isActiveHintModifier('Control')) ||
-      (event.metaKey && !this.isActiveHintModifier('Meta'))
+      (event.altKey && !this.hintController.isActiveHintModifier('Alt')) ||
+      (event.shiftKey && !this.hintController.isActiveHintModifier('Shift')) ||
+      (event.ctrlKey && !this.hintController.isActiveHintModifier('Control')) ||
+      (event.metaKey && !this.hintController.isActiveHintModifier('Meta'))
     ) {
       // don't handle any of the modified keys unless used for hints
       return undefined;
@@ -2572,183 +2359,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     return this.autoPlay.getDelayMs();
   }
 
-  private isActiveHintModifier(key: HintModifierKey): boolean {
-    return (
-      (this.enableSingleHintElement.checked && key === 'Shift') ||
-      (this.enableInferencesElement.checked && key === 'Control') ||
-      (this.enableProbabilitiesElement.checked && key === 'Alt')
-    );
-  }
-
-  private handleHintKeyEvent(event: KeyboardEvent, isDown: boolean) {
-    if (
-      this.hasOpenOverlay() ||
-      this.bodyElement.classList.contains('paused')
-    ) {
-      return;
-    }
-    if (
-      event.key !== 'Shift' &&
-      event.key !== 'Control' &&
-      event.key !== 'Alt' &&
-      event.key !== 'Meta'
-    ) {
-      return;
-    }
-    const key = event.key as HintModifierKey;
-    if (!this.isActiveHintModifier(key)) {
-      return;
-    }
-    event.preventDefault();
-    if (!isDown) {
-      this.clearHintOverlays();
-      return;
-    }
-    if (event.repeat || !this.game.isStarted()) {
-      return;
-    }
-
-    if (this.enableSingleHintElement.checked && key === 'Shift') {
-      this.applySingleHintOverlay();
-    }
-    if (this.enableInferencesElement.checked && key === 'Control') {
-      this.applyInferencesOverlay();
-    }
-    if (this.enableProbabilitiesElement.checked && key === 'Alt') {
-      this.applyProbabilitiesOverlay();
-    }
-  }
-
-  private applySingleHintOverlay() {
-    const hint = this.game.getPlayerHint();
-    if (!hint) {
-      return;
-    }
-    if (hint.isChord) {
-      for (const pos of hint.mines) {
-        if (!this.game.getCellState(pos).isFlagged) {
-          this.getCellElement(pos)?.classList.add('hint_mine');
-        }
-      }
-      this.getCellElement(hint.position)?.classList.add('hint_safe');
-    } else {
-      const elem = this.getCellElement(hint.position);
-      if (!elem) return;
-      if (this.game.getCellState(hint.position).isFlagged) {
-        elem.classList.add('hint_wrong');
-      } else {
-        elem.classList.add('hint_safe');
-      }
-    }
-  }
-
-  private applyInferencesOverlay() {
-    const {safe, mines} = this.game.getInferences();
-    for (const pos of safe) {
-      const elem = this.getCellElement(pos);
-      if (!elem) continue;
-      if (this.game.getCellState(pos).isFlagged) {
-        elem.classList.add('hint_wrong');
-      } else {
-        elem.classList.add('hint_safe');
-      }
-    }
-    for (const pos of mines) {
-      if (!this.game.getCellState(pos).isFlagged) {
-        this.getCellElement(pos)?.classList.add('hint_mine');
-      }
-    }
-  }
-
-  private applyProbabilitiesOverlay() {
-    const probs = this.game.getProbabilities();
-    const width = this.game.getWidth();
-    for (let i = 0; i < probs.length; i++) {
-      const probInfo = probs[i];
-      if (probInfo === undefined) continue;
-      const p = probInfo.probability;
-      const pos = {x: i % width, y: Math.floor(i / width)};
-      const isFlagged = this.game.getCellState(pos).isFlagged;
-      const elem = this.cellElements[i];
-      if (!elem) continue;
-      if (p === 0) {
-        elem.classList.add(isFlagged ? 'hint_wrong' : 'hint_safe');
-        continue;
-      }
-      if (p === 1) {
-        if (!isFlagged) {
-          elem.classList.add('hint_mine');
-        }
-        continue;
-      }
-      const baseLabel =
-        p < 0.01 ? '<1' : p > 0.99 ? '>99' : String(Math.round(p * 100));
-      elem.setAttribute(
-        'data-prob',
-        probInfo.isEstimated ? `${baseLabel}?` : baseLabel,
-      );
-    }
-  }
-
-  private autoFlagDirectBasicMines() {
-    if (
-      !this.game.isStarted() ||
-      this.game.isComplete() ||
-      this.game.isExploded() ||
-      this.isPaused()
-    ) {
-      return;
-    }
-    this.stopAutoPlay();
-    const basicMines = this.game.getDirectBasicMines();
-    if (basicMines.length === 0) {
-      return;
-    }
-    for (const m of basicMines) {
-      this.game.setCellFlagged(m, true);
-    }
-  }
-
-  private hasEnabledHintTypes(): boolean {
-    return (
-      this.enableSingleHintElement.checked ||
-      this.enableInferencesElement.checked ||
-      this.enableProbabilitiesElement.checked
-    );
-  }
-
   private syncMobileHintOverlays() {
-    const hasHints = this.hasEnabledHintTypes();
-    if (!hasHints) {
-      this.mobileHintsActive = false;
-    }
-    this.mobileHintToggleButton.hidden = !hasHints;
-    this.mobileHintToggleButton.disabled = !hasHints;
-    this.mobileHintToggleButton.setAttribute(
-      'aria-pressed',
-      String(this.mobileHintsActive),
-    );
-    this.clearHintOverlays();
-    if (
-      !this.mobileControlsElement.checked ||
-      !this.mobileHintsActive ||
-      this.hasOpenOverlay() ||
-      this.bodyElement.classList.contains('paused') ||
-      !this.game.isStarted() ||
-      this.game.isComplete() ||
-      this.game.isExploded()
-    ) {
-      return;
-    }
-    if (this.enableSingleHintElement.checked) {
-      this.applySingleHintOverlay();
-    }
-    if (this.enableInferencesElement.checked) {
-      this.applyInferencesOverlay();
-    }
-    if (this.enableProbabilitiesElement.checked) {
-      this.applyProbabilitiesOverlay();
-    }
+    this.hintController.syncMobileOverlays();
   }
 
   private isMobileDevice(): boolean {
@@ -2767,7 +2379,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.bodyElement.classList.toggle('mobile_controls', enabled);
     if (!enabled) {
       this.setMobileFlagMode(false);
-      this.mobileHintsActive = false;
+      this.hintController.mobileHintsActive = false;
     }
     this.syncMobileHintOverlays();
     this.syncOverScroll();
@@ -2895,33 +2507,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private applyStartHint() {
-    if (!this.startHintPos || this.game.isStarted()) {
-      return;
-    }
-    const {x, y} = this.startHintPos;
-    if (
-      x < 0 ||
-      y < 0 ||
-      x >= this.game.getWidth() ||
-      y >= this.game.getHeight()
-    ) {
-      return;
-    }
-    this.getCellElement(this.startHintPos)?.classList.add('start_hint');
+    this.hintController.applyStartHint();
   }
 
   private clearStartHint() {
-    this.startHintPos = undefined;
-    for (const elem of this.cellElements) {
-      elem.classList.remove('start_hint');
-    }
+    this.hintController.clearStartHint();
   }
 
   private clearHintOverlays() {
-    for (const elem of this.cellElements) {
-      elem.classList.remove('hint_safe', 'hint_mine', 'hint_wrong');
-      elem.removeAttribute('data-prob');
-    }
+    this.hintController.clearOverlays();
   }
 
   private initTooltips() {
@@ -3283,7 +2877,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const boardId = url.searchParams.get('board_id');
       const viewState = url.searchParams.get('view_state') ?? undefined;
       const view = url.searchParams.get('view') ?? undefined;
-      this.startHintPos = parseStartParam(url.searchParams.get('start'));
+      this.hintController.startHintPos = parseStartParam(
+        url.searchParams.get('start'),
+      );
       const practiceLevel = parsePracticeParam(
         url.searchParams.get('practice'),
       );
@@ -3355,8 +2951,6 @@ function getPosition(cell: unknown): Position | null {
   }
   return null;
 }
-
-type HintModifierKey = 'Shift' | 'Control' | 'Alt' | 'Meta';
 
 interface HintsConfig {
   singleHintEnabled: boolean;

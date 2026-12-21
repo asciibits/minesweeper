@@ -15,9 +15,9 @@ export default defineConfig({
   },
   use: {
     baseURL,
+    serviceWorkers: 'block',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    permissions: ['clipboard-read', 'clipboard-write'],
   },
   webServer: {
     command: 'node e2e/static_server.mjs',
@@ -28,13 +28,21 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: {...devices['Desktop Chrome']},
+      use: {
+        ...devices['Desktop Chrome'],
+        permissions: ['clipboard-read', 'clipboard-write'],
+      },
       testIgnore: /mobile_and_layout\.spec\.ts/,
     },
     {
       name: 'chromium-layout',
       use: {...devices['Desktop Chrome']},
       testMatch: /mobile_and_layout\.spec\.ts/,
+    },
+    {
+      name: 'firefox',
+      use: {...devices['Desktop Firefox']},
+      testIgnore: /mobile_and_layout\.spec\.ts/,
     },
   ],
 });

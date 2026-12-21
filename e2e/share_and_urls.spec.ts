@@ -11,6 +11,7 @@ import {
 test.describe('Share URLs & solver hints', () => {
   test('copies From start, Current state, and Visible state links and reloads start highlight', async ({
     page,
+    browserName,
   }) => {
     const errors = trackPageErrors(page);
     await gotoGame(page);
@@ -23,6 +24,18 @@ test.describe('Share URLs & solver hints', () => {
     await expect(page.locator('#share_button')).toBeVisible();
     await page.locator('#share_button').click();
     await expect(page.locator('#share_menu')).toHaveClass(/\bactive\b/);
+
+    await page.locator('#share_board_copy').click();
+    await expect(page.locator('#share_board_copy')).toHaveText('Copied!');
+    await page.locator('#share_state_copy').click();
+    await expect(page.locator('#share_state_copy')).toHaveText('Copied!');
+    await page.locator('#share_view_copy').click();
+    await expect(page.locator('#share_view_copy')).toHaveText('Copied!');
+
+    if (browserName !== 'chromium') {
+      expect(errors).toEqual([]);
+      return;
+    }
 
     await page.locator('#share_board_copy').click();
     const boardUrl = new URL(
