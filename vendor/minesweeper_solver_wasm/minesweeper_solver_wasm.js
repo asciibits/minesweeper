@@ -1,7 +1,8 @@
 /* @ts-self-types="./minesweeper_solver_wasm.d.ts" */
 
 /**
- * Result of advancing a `Game` via single-cell `easiest_hint` play toward a target level.
+ * Result of advancing a `Game` by opening the simplest logical move at each step (no chording)
+ * toward a target `DifficultyLevel`.
  */
 export class AdvanceResult {
     static __wrap(ptr) {
@@ -29,7 +30,8 @@ export class AdvanceResult {
         return ret === 0 ? undefined : ret;
     }
     /**
-     * Coordinate of the next hint when `reached_target()` is `true`, or `undefined`.
+     * Coordinate of the next hint when `reached_target()` is `true` or `stop() == NeedsGuess`
+     * (when a fallback hint is available), or `undefined`.
      * @returns {Point | undefined}
      */
     next_hint_point() {
@@ -155,8 +157,8 @@ export class Board {
         return Board.__wrap(ret[0]);
     }
     /**
-     * Evaluates the difficulty of this [`Board`] from `start` using single-cell `easiest_hint`
-     * play (matching `HuntedBoard.difficulty_score()`).
+     * Evaluates the difficulty of this `Board` from `start` by opening the simplest logical move
+     * at each step (matching `HuntedBoard.difficulty_score()`).
      *
      * Returns `undefined` if `start` is a mine or interior wall. When logical deductions stall,
      * continues using the safest non-mine guess and reports the count in `guesses()`.
@@ -632,7 +634,8 @@ export class BoardConfig {
 if (Symbol.dispose) BoardConfig.prototype[Symbol.dispose] = BoardConfig.prototype.free;
 
 /**
- * Result of scoring a [`Board`] from a starting position using single-cell `easiest_hint` play.
+ * Result of scoring a `Board` from a starting position by opening the simplest logical move at
+ * each step (matching `HuntedBoard.difficulty_score()`).
  */
 export class BoardDifficulty {
     static __wrap(ptr) {
@@ -687,7 +690,7 @@ export class BoardDifficulty {
 if (Symbol.dispose) BoardDifficulty.prototype[Symbol.dispose] = BoardDifficulty.prototype.free;
 
 /**
- * Reusable board hunter backed by [`CoreBoardHunter`].
+ * Reusable board hunter that searches random boards matching `HuntCriteria`.
  */
 export class BoardHunter {
     static __wrap(ptr) {
@@ -1590,8 +1593,8 @@ export class Game {
         wasm.__wbg_game_free(ptr, 0);
     }
     /**
-     * Advances this `Game` using single-cell `easiest_hint` play (no chording) until the next
-     * logical move has `level >= target_level`, the board is won, or a guess is required.
+     * Advances this `Game` by opening the simplest logical move at each step (no chording) until
+     * the next logical move has `level >= target_level`, the board is won, or a guess is required.
      * @param {DifficultyLevel} target_level
      * @returns {AdvanceResult}
      */
@@ -2211,12 +2214,12 @@ export class Game {
         return ret !== 0;
     }
     /**
-     * Returns the total mine count, if configured.
-     * @returns {number | undefined}
+     * Total number of mines on the underlying board.
+     * @returns {number}
      */
     mine_count() {
         const ret = wasm.game_mine_count(this.__wbg_ptr);
-        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+        return ret >>> 0;
     }
     /**
      * Returns a flat row-major `Uint8Array` (`1` = mine, `0` = not mine).
@@ -2869,9 +2872,8 @@ export class HuntCriteria {
     /**
      * Sets inclusive `[min, max]` difficulty score bounds (`undefined` = unbounded).
      *
-     * Typical Expert (`30x16/99`) no-guess scores: median `3.53`, p90 `7.04`, p99 `10.79`.
-     * Rule-of-thumb bands: Easy `0..=2.0`, Medium `2.0..=6.0`, Hard `6.0..=10.0`, Very Hard
-     * `10.0..=16.0`, Insane `>= 16.0`.
+     * Typical Expert (`30x16/99`) no-guess scores: median `3.28`, p90 `5.67`, p99 `8.48`.
+     * Rule-of-thumb bands: Easy `0–2`, Medium `2–6`, Hard `6–10`, Very Hard `10–16`, Insane `16+`.
      * @param {number | null} [min]
      * @param {number | null} [max]
      */
@@ -3536,9 +3538,8 @@ export class InferenceStats {
     /**
      * Composite human-effort difficulty score normalized by `20 * sqrt(playable_cells)`.
      *
-     * Rule-of-thumb bands under `LevelGranularity::Detailed`: Easy `0..=2.0`, Medium `2.0..=6.0`,
-     * Hard `6.0..=10.0`, Very Hard `10.0..=16.0`, Insane `>= 16.0` (typical Expert median is
-     * `3.53`, p90 `7.04`).
+     * Rule-of-thumb bands under `LevelGranularity.Detailed`: Easy `0–2`, Medium `2–6`,
+     * Hard `6–10`, Very Hard `10–16`, Insane `16+` (typical Expert median is `3.28`, p90 `5.67`).
      * @param {number} playable_cells
      * @returns {number}
      */
@@ -3714,7 +3715,7 @@ export const LevelGranularity = Object.freeze({
 });
 
 /**
- * Standalone Minesweeper probability/logic solver backed by [`CoreMineField`].
+ * Standalone Minesweeper probability and logic solver for a visible board state.
  */
 export class MineField {
     static __wrap(ptr) {

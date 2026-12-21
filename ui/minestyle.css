@@ -81,20 +81,6 @@
   --text-subdued: var(--light-text-subdued);
   --input-text-color: var(--light-input-text-color);
   --input-border-color: var(--light-input-border-color);
-  --board-background-color: var(--light-board-background-color);
-  --board-border-light: var(--light-board-border-light);
-  --board-border-dark: var(--light-board-border-dark);
-  --n1-color: var(--light-n1-color);
-  --n2-color: var(--light-n2-color);
-  --n3-color: var(--light-n3-color);
-  --n4-color: var(--light-n4-color);
-  --n5-color: var(--light-n5-color);
-  --n6-color: var(--light-n6-color);
-  --n7-color: var(--light-n7-color);
-  --n8-color: var(--light-n8-color);
-  --flag-color: var(--light-flag-color);
-  --bomb-color: var(--light-bomb-color);
-  --wrong-flag-bg: var(--light-wrong-flag-bg);
   --invert-background-color: var(--dark-background-color);
   --invert-color: var(--dark-text-color);
   --tooltip-content-background-color: var(
@@ -170,20 +156,6 @@ body.light {
   --input-text-color: var(--light-input-text-color);
   --text-subdued: var(--light-text-subdued);
   --input-border-color: var(--light-input-border-color);
-  --board-background-color: var(--light-board-background-color);
-  --board-border-light: var(--light-board-border-light);
-  --board-border-dark: var(--light-board-border-dark);
-  --n1-color: var(--light-n1-color);
-  --n2-color: var(--light-n2-color);
-  --n3-color: var(--light-n3-color);
-  --n4-color: var(--light-n4-color);
-  --n5-color: var(--light-n5-color);
-  --n6-color: var(--light-n6-color);
-  --n7-color: var(--light-n7-color);
-  --n8-color: var(--light-n8-color);
-  --flag-color: var(--light-flag-color);
-  --bomb-color: var(--light-bomb-color);
-  --wrong-flag-bg: var(--light-wrong-flag-bg);
   --invert-background-color: var(--dark-background-color);
   --invert-color: var(--dark-text-color);
   --tooltip-content-background-color: var(
@@ -194,17 +166,6 @@ body.light {
   --board-background-color: var(--light-board-background-color);
   --board-border-light: var(--light-board-border-light);
   --board-border-dark: var(--light-board-border-dark);
-  --n1-color: var(--light-n1-color);
-  --n2-color: var(--light-n2-color);
-  --n3-color: var(--light-n3-color);
-  --n4-color: var(--light-n4-color);
-  --n5-color: var(--light-n5-color);
-  --n6-color: var(--light-n6-color);
-  --n7-color: var(--light-n7-color);
-  --n8-color: var(--light-n8-color);
-  --flag-color: var(--light-flag-color);
-  --bomb-color: var(--light-bomb-color);
-  --wrong-flag-bg: var(--light-wrong-flag-bg);
   --board-open-cell-color: var(--light-board-open-cell-color);
   --board-open-grid-color: var(--light-board-open-grid-color);
   --n1-color: var(--light-n1-color);
@@ -797,9 +758,6 @@ input:invalid {
     var(--background-color) 80%,
     transparent
   );
-}
-.menu.active .menu_pulldown_wrapper,
-.menu:not(.active) .menu_pulldown_wrapper:hover {
   width: 1.8rem;
   height: 1.8rem;
 }

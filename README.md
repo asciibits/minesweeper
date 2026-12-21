@@ -20,9 +20,15 @@ Play online: <https://asciibits.github.io/minesweeper/>
   - **Multi-worker search:** Parallelizes board hunting across Web Workers with live progress, search-time estimation, and **Stop & Play Best** / **Cancel** during long searches.
   - **3BV & WR min:** Filter by 3BV range, with optional world-record minimum 3BV enforcement on standard presets (Expert: 100, Intermediate: 30, Beginner: 2).
   - **Difficulty Score & Deduction Levels:** Filter by solver difficulty score (0–25) and require or prohibit specific deduction types (*Pair*, *Simple Mine Count*, *Triple Linear*, *Triple Coupled*, *Coupled Mine Count*, *Trial & Contradiction*, *Complex*).
-- **Hints & Analysis:**
-  - **Single hint**, **All inferences**, and **Probabilities** overlays triggered by `Shift`, `Ctrl`, and `Alt` (with `?` indicating estimated probabilities on overly complex frontiers).
-  - **Hint emoji:** Optional live reset-button face reflecting the easiest available move (Basic/Pair logic, harder logic, ≤30% guess, >30% guess, or estimated probability).
+- **Practice Mode:**
+  - Toggle **Practice Mode** from the top-left target button (remembers your last practiced level, defaulting to **Pair**).
+  - Generates a fixed 12×12 (30-mine) no-guess board strictly using **Basic**, **Pair**, and the selected level (*Basic*, *Pair*, *Simple Mine Count*, *Triple Linear*, *Triple Coupled*, *Coupled Mine Count*, *Trial & Contradiction*, or *Complex*), auto-played up to that move with Basic mines flagged.
+  - Enforces **Hell** mode rules while practicing (non-inferred clicks fail so you have to solve logically), shows a monocle reset emoji, and keeps `practice=<level>` in the URL across refreshes and shared links.
+  - Click the top-center **Practice** badge to switch levels or exit back to normal play.
+- **Hints, Auto Play & Analysis:**
+  - **Single hint** (`Shift`), **All inferences** (`Ctrl`), **Probabilities** (`Alt`, with `?` indicating estimated probabilities on overly complex frontiers), and **Auto flag** (`G`, Basic logic only).
+  - **Auto Play:** Optional floating **Play Next** and **Play Until** controls (with adjustable move delay and `«` / `1x` / `»` speed controls up to instant `∞`) to step through easier moves and stop at a chosen solve level.
+  - **Emoji:** Optional **Expressive** reset-button face reflecting the easiest available move (Basic/Pair logic, harder logic, ≤30% guess, >30% guess, or estimated probability) and optional **Animate** toggle (uses increased CPU).
   - Displays **3BV** and **Difficulty** stats below the board after the first click.
 - **Fate Mode:**
   - **Heaven / Normal / Hell:** Optionally coerce un-inferred (ambiguous) cells to be safe (`Heaven`) or mines (`Hell`) when opened, with a brief `😵‍💫` indicator if resampling times out.

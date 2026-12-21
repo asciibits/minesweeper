@@ -2,7 +2,8 @@
 /* eslint-disable */
 
 /**
- * Result of advancing a `Game` via single-cell `easiest_hint` play toward a target level.
+ * Result of advancing a `Game` by opening the simplest logical move at each step (no chording)
+ * toward a target `DifficultyLevel`.
  */
 export class AdvanceResult {
     private constructor();
@@ -13,7 +14,8 @@ export class AdvanceResult {
      */
     next_hint_level(): DifficultyLevel | undefined;
     /**
-     * Coordinate of the next hint when `reached_target()` is `true`, or `undefined`.
+     * Coordinate of the next hint when `reached_target()` is `true` or `stop() == NeedsGuess`
+     * (when a fallback hint is available), or `undefined`.
      */
     next_hint_point(): Point | undefined;
     /**
@@ -82,8 +84,8 @@ export class Board {
      */
     static empty(dimensions: Dimensions): Board;
     /**
-     * Evaluates the difficulty of this [`Board`] from `start` using single-cell `easiest_hint`
-     * play (matching `HuntedBoard.difficulty_score()`).
+     * Evaluates the difficulty of this `Board` from `start` by opening the simplest logical move
+     * at each step (matching `HuntedBoard.difficulty_score()`).
      *
      * Returns `undefined` if `start` is a mine or interior wall. When logical deductions stall,
      * continues using the safest non-mine guess and reports the count in `guesses()`.
@@ -258,7 +260,8 @@ export class BoardConfig {
 }
 
 /**
- * Result of scoring a [`Board`] from a starting position using single-cell `easiest_hint` play.
+ * Result of scoring a `Board` from a starting position by opening the simplest logical move at
+ * each step (matching `HuntedBoard.difficulty_score()`).
  */
 export class BoardDifficulty {
     private constructor();
@@ -283,7 +286,7 @@ export class BoardDifficulty {
 }
 
 /**
- * Reusable board hunter backed by [`CoreBoardHunter`].
+ * Reusable board hunter that searches random boards matching `HuntCriteria`.
  */
 export class BoardHunter {
     free(): void;
@@ -680,8 +683,8 @@ export class Game {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * Advances this `Game` using single-cell `easiest_hint` play (no chording) until the next
-     * logical move has `level >= target_level`, the board is won, or a guess is required.
+     * Advances this `Game` by opening the simplest logical move at each step (no chording) until
+     * the next logical move has `level >= target_level`, the board is won, or a guess is required.
      */
     advance_to_level(target_level: DifficultyLevel): AdvanceResult;
     /**
@@ -907,9 +910,9 @@ export class Game {
      */
     is_won(): boolean;
     /**
-     * Returns the total mine count, if configured.
+     * Total number of mines on the underlying board.
      */
-    mine_count(): number | undefined;
+    mine_count(): number;
     /**
      * Returns a flat row-major `Uint8Array` (`1` = mine, `0` = not mine).
      */
@@ -1188,9 +1191,8 @@ export class HuntCriteria {
     /**
      * Sets inclusive `[min, max]` difficulty score bounds (`undefined` = unbounded).
      *
-     * Typical Expert (`30x16/99`) no-guess scores: median `3.53`, p90 `7.04`, p99 `10.79`.
-     * Rule-of-thumb bands: Easy `0..=2.0`, Medium `2.0..=6.0`, Hard `6.0..=10.0`, Very Hard
-     * `10.0..=16.0`, Insane `>= 16.0`.
+     * Typical Expert (`30x16/99`) no-guess scores: median `3.28`, p90 `5.67`, p99 `8.48`.
+     * Rule-of-thumb bands: Easy `0–2`, Medium `2–6`, Hard `6–10`, Very Hard `10–16`, Insane `16+`.
      */
     with_difficulty_score(min?: number | null, max?: number | null): void;
     /**
@@ -1502,9 +1504,8 @@ export class InferenceStats {
     /**
      * Composite human-effort difficulty score normalized by `20 * sqrt(playable_cells)`.
      *
-     * Rule-of-thumb bands under `LevelGranularity::Detailed`: Easy `0..=2.0`, Medium `2.0..=6.0`,
-     * Hard `6.0..=10.0`, Very Hard `10.0..=16.0`, Insane `>= 16.0` (typical Expert median is
-     * `3.53`, p90 `7.04`).
+     * Rule-of-thumb bands under `LevelGranularity.Detailed`: Easy `0–2`, Medium `2–6`,
+     * Hard `6–10`, Very Hard `10–16`, Insane `16+` (typical Expert median is `3.28`, p90 `5.67`).
      */
     difficulty_score(playable_cells: number): number;
     /**
@@ -1603,7 +1604,7 @@ export enum LevelGranularity {
 }
 
 /**
- * Standalone Minesweeper probability/logic solver backed by [`CoreMineField`].
+ * Standalone Minesweeper probability and logic solver for a visible board state.
  */
 export class MineField {
     free(): void;

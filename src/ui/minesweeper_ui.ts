@@ -1213,12 +1213,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
             this.game.exposeCompletedBoard();
           }
           this.bodyElement.classList.add('complete');
-          // this.resetButton.innerText = '😎';
         }, 0);
         break;
       case BoardEventType.UNCOMPLETE:
         this.bodyElement.classList.remove('complete');
-        // this.resetButton.innerText = '🤔';
         break;
       case BoardEventType.EXPLODE:
         this.stopAutoPlay();
@@ -1229,12 +1227,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
         setTimeout(() => {
           this.game.exposeExplodedBoard();
           this.bodyElement.classList.add('explode');
-          // this.resetButton.innerText = '😵';
         }, 0);
         break;
       case BoardEventType.UNEXPLODE:
         this.bodyElement.classList.remove('explode');
-        // this.resetButton.innerText = '🤔';
         this.game.clearWrongStates();
         this.syncMobileHintOverlays();
         break;
@@ -1242,7 +1238,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.updateTimer();
         break;
       case BoardEventType.RESET:
-        // this.resetButton.innerText = '😀';
         this.updateMinesRemaining();
         this.updateTimer();
         this.updateBoardStats();
@@ -1272,7 +1267,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
         });
         break;
       case BoardEventType.FIRST_MOVE:
-        // this.resetButton.innerText = '🤔';
         this.clearStartHint();
         this.bodyElement.classList.add('in_progress');
         this.updateBoardStats();
@@ -1449,14 +1443,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     switch (event.type) {
       case 'mousedown':
-        if (
-          this.hasMinefieldOverflow() &&
-          (event.button === 1 || (event.button === 0 && this.spacePanKeyHeld))
-        ) {
-          event.preventDefault();
-          return;
-        }
-        this.suppressNextCellMouseUp = false;
         if (
           this.hasMinefieldOverflow() &&
           (event.button === 1 || (event.button === 0 && this.spacePanKeyHeld))
@@ -1958,6 +1944,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.updateResetFace();
   }
 
+  /**
+   * Practice Mode enforces Hell fate rules on the engine without mutating the
+   * user's saved `this.fateMode` preference (or `localStorage`).
+   */
   private syncEffectiveFateMode() {
     const effective: FateMode =
       this.activePracticeLevel !== undefined ? 'HELL' : this.fateMode;
@@ -1970,6 +1960,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
     e.preventDefault();
   }
 
+  /**
+   * Maintains the roving `tabindex` invariant: `#minefield` itself is not
+   * focusable, and exactly one cell button has `tabIndex = 0` at a time.
+   */
   private setActiveCell(cell: HTMLButtonElement | undefined) {
     if (this.previousActiveCell && this.previousActiveCell !== cell) {
       this.previousActiveCell.tabIndex = -1;
@@ -3860,6 +3854,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const oldPadLeft = wasX ? parseFloat(style.paddingLeft) || 0 : 0;
     const oldPadTop = wasY ? parseFloat(style.paddingTop) || 0 : 0;
 
+    // Measure from .board_container (minus .header_row) rather than
+    // .minefield_scroll so adding overscroll padding doesn't feed back into
+    // the viewport measurement on smaller boards.
     const container = this.minefieldBoardWrapper.parentElement;
     const headerRow = this.minefieldBoardWrapper.querySelector(
       '.header_row',
@@ -4271,6 +4268,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.huntThoughtBubbleElement.hidden = false;
       this.stopHuntElement.hidden = false;
     }, 100);
+    // Keep hunting UI active across retry recursion so finally() doesn't tear it down early.
     let retrying = false;
     void Promise.resolve(this.game.openCell(startPos))
       .then(() => {

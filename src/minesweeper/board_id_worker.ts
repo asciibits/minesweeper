@@ -7,21 +7,25 @@ import {
   assertEncodedBoardState,
 } from './minesweeper_storage.js';
 
+/** Request to decode an `EncodedBoardState` into a `KnownBoardState`. */
 export interface DecodeMessageRequest {
   messageType: 'DECODE';
   encodedBoardState: EncodedBoardState;
 }
 
+/** Worker reply carrying the decoded `KnownBoardState`. */
 export interface DecodeMessageResponse {
   messageType: 'DECODE';
   boardState: KnownBoardState;
 }
 
+/** Request to encode a `KnownBoardState` into a URL-safe `EncodedBoardState`. */
 export interface EncodeMessageRequest {
   messageType: 'ENCODE';
   boardState: KnownBoardState;
 }
 
+/** Worker reply carrying the encoded `EncodedBoardState`. */
 export interface EncodeMessageResponse {
   messageType: 'ENCODE';
   encodedBoardState: EncodedBoardState;
@@ -30,12 +34,20 @@ export interface EncodeMessageResponse {
 export type MessageRequest = DecodeMessageRequest | EncodeMessageRequest;
 export type MessageResponse = DecodeMessageResponse | EncodeMessageResponse;
 
+/** Listener notified when a board encoding request completes. */
 export interface EncodeBoardIdListener {
   handleEncodeResponse(encodedBoardState: EncodedBoardState): void;
 }
+
+/** Listener notified when a board decoding request completes. */
 export interface DecodeBoardIdListener {
   handleDecodeResponse(boardState: KnownBoardState): void;
 }
+
+/**
+ * Wraps the dedicated Web Worker that encodes and decodes URL board IDs off the
+ * main thread.
+ */
 export class BoardIdWorker {
   private readonly worker: Worker;
   private readonly encodeListeners = new Set<EncodeBoardIdListener>();

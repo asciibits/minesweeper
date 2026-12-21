@@ -56,8 +56,29 @@
             </li>
             <li>
               <strong>Board stats:</strong> After your first click, the board's
-              <em>3BV</em> (minimum clicks needed to clear) and
-              <em>Difficulty</em> are shown below the board.
+              <em>3BV</em> (the fewest clicks needed to clear the board without
+              flags—for example, a single click that opens a big blank area
+              counts as 1) and <em>Difficulty</em> are shown below the board.
+            </li>
+          </ul>
+          <p>
+            <strong>Quick Glossary:</strong>
+          </p>
+          <ul>
+            <li>
+              <strong>Chord:</strong> Pressing an open number that already has
+              that many adjacent flags to reveal all remaining unflagged
+              neighbors at once.
+            </li>
+            <li>
+              <strong>3BV:</strong> The fewest clicks needed to clear a board
+              without flags (for example, one click that clears a large empty
+              area counts as 1).
+            </li>
+            <li>
+              <strong>Guaranteed vs. Guess:</strong> A <em>guaranteed</em> move
+              is forced by logic with no risk; a <em>guess</em> requires picking
+              among uncertain cells.
             </li>
           </ul>
         </section>
@@ -449,8 +470,9 @@
             </li>
             <li>
               <strong>Hell-mode enforcement:</strong> Non-inferred clicks fail
-              just like <em>Hell</em> mode so you have to solve each step
-              logically (your saved Fate setting is restored when you exit).
+              just like <em>Hell</em> mode so you can't guess your way past the
+              pattern you're practicing (your saved Fate setting is restored
+              when you exit).
             </li>
             <li>
               <strong>Monocle emoji (🧐):</strong> Shown on the reset button
@@ -716,17 +738,32 @@
               <code>&raquo;</code> to slow down
               (<code>0.25x</code>&ndash;<code>0.5x</code>, sticky across runs)
               or fast-forward up to instant (<code>&infin;</code>; resets to
-              <code>1x</code> when stopped). While running, use
-              <code>&laquo;</code> / <code>1x</code> / <code>&raquo;</code> to
-              slow down (<code>0.25x</code>&ndash;<code>0.5x</code>, sticky
-              across runs) or fast-forward up to instant (<code>&infin;</code>;
-              resets to <code>1x</code> when stopped).
+              <code>1x</code> when stopped).
             </li>
             <li>
               <strong>Move delay:</strong> Configures the pause between
               highlighted auto-flags/auto-opens (default <code>200 ms</code>).
               Setting <code>0 ms</code> skips animation, plays through in
               memory, and displays the resulting board state immediately.
+            </li>
+            <li>
+              <strong>Chord Strategy:</strong> Controls how automated moves use
+              chords: <em>None</em> (default; single clicks only),
+              <em>Local</em> (chord when matching the current deduction),
+              <em>Skilled</em> (natural human order: ready chords, then
+              click-saving Basic/Pair flag-and-chords), or
+              <em>Aggressive</em> (chord whenever possible).
+            </li>
+            <li>
+              <strong>Include related Mines:</strong> When opening a single safe
+              cell, also flags mines that directly explain that move.
+            </li>
+            <li>
+              <strong>Flag Level:</strong> <em>Full Flags</em> (default; flags
+              move mines and all obvious Basic mines),
+              <em>Partial Flags</em> (flags only mines tied to the current
+              move), or <em>No Flags</em> (never flags; disabled when Chord
+              Strategy is not <em>None</em>).
             </li>
           </ul>
 

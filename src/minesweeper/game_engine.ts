@@ -155,15 +155,16 @@ export interface GameCellEvent {
 export type GameBoardListener = (event: BoardEvent) => void;
 export type GameCellListener = (event: GameCellEvent) => void;
 
-/**
- * Coordinate-based game engine interface decoupling the UI from the underlying
- * Minesweeper board/solver implementation.
- */
+/** Result returned by `advanceToLevelWithBasicFlags`. */
 export interface AdvanceToLevelResult {
   reachedTarget: boolean;
   nextHintLevel?: number;
 }
 
+/**
+ * Coordinate-based game engine interface decoupling the UI from the underlying
+ * Minesweeper board/solver implementation.
+ */
 export interface GameEngine {
   getWidth(): number;
   getHeight(): number;
@@ -178,8 +179,17 @@ export interface GameEngine {
   setFateMode(fate: FateMode): void;
   getBoardStats(): BoardStats | undefined;
   getFirstClick(): Position | undefined;
+  /**
+   * Returns the easiest available hint classification for UI feedback (e.g.
+   * expressive emoji).
+   */
   getHintStatus(): HintStatus | undefined;
+  /**
+   * Returns the next recommended move: a single cell to open or a chord with
+   * mines to flag first.
+   */
   getPlayerHint(autoPlayConfig?: AutoPlayConfig): PlayerHintInfo | undefined;
+  /** Returns all unopened mines directly deduced by single-clue Basic logic. */
   getDirectBasicMines(): Position[];
   getInferences(): SolverInferences;
   getProbabilities(): (CellProbabilityInfo | undefined)[];
@@ -192,14 +202,37 @@ export interface GameEngine {
     pos: Position,
     attributes?: Record<string, unknown>,
   ): void | Promise<void>;
+  /**
+   * Opens a cell chosen by Auto Play, applying auto-play attribution and fate
+   * rules.
+   */
   openAutoPlayCell(pos: Position, attributes?: Record<string, unknown>): void;
+  /**
+   * Chords an open number chosen by Auto Play, applying auto-play attribution
+   * and fate rules.
+   */
   chordAutoPlayCell(pos: Position, attributes?: Record<string, unknown>): void;
+  /**
+   * Advances the game in memory until the next move requires at least
+   * `targetLevel`, a guess, or board completion. Returns the number of moves
+   * applied.
+   */
   autoPlayUntil(
     targetLevel: number,
     autoPlayConfig?: AutoPlayConfig,
     attributes?: Record<string, unknown>,
   ): number;
+  /**
+   * Advances the game using single-cell logic up to `targetLevel`, flagging
+   * only Basic-level mines along the way, and resets the elapsed clock for
+   * handoff.
+   */
   advanceToLevelWithBasicFlags(targetLevel: number): AdvanceToLevelResult;
+  /**
+   * Non-mutating check verifying that `advanceToLevel` stops at `targetLevel`
+   * and that continuing forward stays strictly within `{Basic, Pair,
+   * targetLevel}`.
+   */
   verifyPracticeLevel(targetLevel: number): boolean;
   chordCell(pos: Position, attributes?: Record<string, unknown>): void;
   setCellFlagged(

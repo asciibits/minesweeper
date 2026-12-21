@@ -447,8 +447,8 @@ class MineTallyCoder implements ArithmeticValueCoder<MineTally> {
   private readonly closedInOpenGroupCoder: BitExtendedCoder;
 
   constructor(
-    private readonly width: number,
-    private readonly height: number,
+    width: number,
+    height: number,
     private readonly mineCount: number,
   ) {
     this.cellCount = width * height;
@@ -466,6 +466,7 @@ class MineTallyCoder implements ArithmeticValueCoder<MineTally> {
 
   encodeValue(tally: MineTally, encoder: ArithmeticEncoder): void {
     this.openCountCoder.encodeValue(tally.opened, encoder);
+    // Offset by +1 so openMines = 0 encodes as a valid positive symbol.
     this.openMineCountCoder.encodeValue(tally.openMines + 1, encoder);
     this.flagCountCoder.encodeValue(tally.flags, encoder);
     this.wrongFlagCountCoder.encodeValue(tally.wrongFlags + 1, encoder);

@@ -214,7 +214,7 @@
           </div>
           <div
             class="difficulty_score_control"
-            title="Easy &lt;= 2.0, Medium &lt;= 6.0, Hard &lt;= 10.0, Very Hard &lt;= 16.0, Insane &gt;= 16.0"
+            title="Easy &lt;= 2.0, Medium &lt;= 6.0, Hard &lt;= 10.0, Very Hard &lt;= 16.0, Insane &gt; 16.0"
           >
             <div class="difficulty_score_header">
               <span>Difficulty Score</span>
@@ -379,14 +379,14 @@
                     <div class="difficulty_level_row">
                       <label
                         for="difficulty_level_triple_linear"
-                        title="Three-clue additive subset deductions."
+                        title="Three overlapping numbers in a straight chain that together force a mine or safe cell."
                         >Triple Linear</label
                       >
                       <select
                         id="difficulty_level_triple_linear"
                         data-level="4"
                         tabindex="-1"
-                        title="Three-clue additive subset deductions."
+                        title="Three overlapping numbers in a straight chain that together force a mine or safe cell."
                       >
                         <option value="ALLOWED" selected>Allowed</option>
                         <option value="PROHIBITED">Prohibited</option>
@@ -396,14 +396,14 @@
                     <div class="difficulty_level_row">
                       <label
                         for="difficulty_level_triple_coupled"
-                        title="Three-clue coupled deductions (3-cycles, parity)."
+                        title="Three tightly linked numbers (like a loop) that must be solved together."
                         >Triple Coupled</label
                       >
                       <select
                         id="difficulty_level_triple_coupled"
                         data-level="5"
                         tabindex="-1"
-                        title="Three-clue coupled deductions (3-cycles, parity)."
+                        title="Three tightly linked numbers (like a loop) that must be solved together."
                       >
                         <option value="ALLOWED" selected>Allowed</option>
                         <option value="PROHIBITED">Prohibited</option>
@@ -512,7 +512,7 @@
       <div class="menu_content">
         <fieldset class="practice_config">
           <legend
-            title="Hunt a 12x12 board (30 mines) requiring the selected solve level, auto-play up to that move with Basic mines flagged, and hand it over"
+            title="Hunt a 12x12 board (30 mines) for the selected solve level. Higher levels auto-play up to that move with Basic mines flagged; Basic prohibits Pair and higher levels."
           >
             Practice
           </legend>
@@ -639,7 +639,7 @@
       <div class="share_menu_content">
         <div
           class="share_row"
-          title="Copy a link to play this same board from the beginning (without current progress or timer)"
+          title="Copy a link to play this same board from the beginning, keeping the starting cell highlight and Practice mode when active (without progress or timer)"
         >
           <span>From start</span>
           <button
@@ -653,7 +653,7 @@
         </div>
         <div
           class="share_row"
-          title="Copy a link to resume this board from its current revealed state (without timer)"
+          title="Copy a link to resume this board from its current revealed state (includes timer only when finished or exploded)"
         >
           <span>Current state</span>
           <button
@@ -1378,7 +1378,7 @@
             <div class="settings_fold_content hints_config">
               <div
                 class="hint_row"
-                title="Highlight a single safe cell (or best guess)"
+                title="Highlight the easiest safe move or best guess (green cell to open/chord, red mines to flag first)"
               >
                 <label for="enable_single_hint" class="switch_label"
                   >Single hint</label
@@ -1498,7 +1498,7 @@
               </div>
               <div
                 class="touch_delay_row auto_play_dependent_row"
-                title="Controls whether automated moves prioritize chords: None (openings only), Local (deduction-level chords), Skilled (natural human ordering), or Aggressive (deep chords)"
+                title="None (single clicks only), Local (chord when matching the current deduction), Skilled (natural human order), or Aggressive (chord whenever possible)."
               >
                 <label for="auto_play_chord_strategy">Chord Strategy</label>
                 <select
@@ -1514,7 +1514,7 @@
               </div>
               <div
                 class="no_guess_row auto_play_dependent_row"
-                title="Include deduced mines participating in safe openings"
+                title="Also flag mines that directly explain the next safe move"
               >
                 <label for="auto_play_include_mines" class="switch_label"
                   >Include related Mines</label
@@ -1577,7 +1577,7 @@
               </div>
               <div
                 class="no_guess_row hint_face_row"
-                title="Animate the reset button emoji when supported (uses increased CPU)"
+                title="Animate the reset and Fate menu emojis when supported (uses increased CPU)"
               >
                 <label for="enable_emoji_animations" class="switch_label"
                   >Animate</label

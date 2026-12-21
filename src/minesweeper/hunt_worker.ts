@@ -5,6 +5,7 @@ import {
 } from './game_engine.js';
 import {error, info, trace} from '../util/logging.js';
 
+/** Parameters sent to start a parallel board-hunting search. */
 export interface HuntRequest {
   width: number;
   height: number;
@@ -14,6 +15,7 @@ export interface HuntRequest {
   boardCriteria: BoardCriteriaConfig;
 }
 
+/** Throttled progress snapshot emitted across all active hunt workers. */
 export interface HuntProgressInfo {
   attempts: number;
   bestScore?: number;
@@ -21,16 +23,19 @@ export interface HuntProgressInfo {
   hasBestBoard?: boolean;
 }
 
+/** Winning (or best-so-far) board returned from a hunt. */
 export interface HuntResult {
   mineMap: Uint8Array;
   difficultyScore: number;
   attempts?: number;
 }
 
+/** Worker message payload tagging a `HuntRequest` with its correlation id. */
 export interface HuntWorkerRequest extends HuntRequest {
   requestId: number;
 }
 
+/** Message sent from an individual hunt worker back to `HuntWorker`. */
 export interface HuntWorkerResponse {
   type: 'PROGRESS' | 'RESULT';
   requestId: number;
@@ -175,6 +180,10 @@ export class HuntWorker {
     }
   }
 
+  /**
+   * Starts a parallel hunt across all workers, cancelling any in-flight search.
+   * Rejects with `Error('Hunt cancelled')` if superseded or cancelled.
+   */
   hunt(
     request: HuntRequest,
     onProgress?: (progress: HuntProgressInfo) => void,
@@ -198,6 +207,10 @@ export class HuntWorker {
     });
   }
 
+  /**
+   * Resolves the active hunt immediately with the best candidate seen so far,
+   * if any.
+   */
   useBestSoFar(): boolean {
     if (!this.pending?.bestBoard) {
       return false;
@@ -210,6 +223,10 @@ export class HuntWorker {
     return true;
   }
 
+  /**
+   * Cancels any active hunt by rejecting its promise and recycling all worker
+   * threads.
+   */
   cancelPending(): void {
     if (this.pending) {
       const {reject} = this.pending;
