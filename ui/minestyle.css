@@ -552,7 +552,7 @@ fieldset legend {
   transition:
     grid-template-rows 0.2s ease,
     opacity 0.2s ease,
-    visibility 0.2s ease;
+    visibility 0s linear 0.2s;
 }
 
 .settings_fold_section.expanded .settings_fold_body {
@@ -560,6 +560,10 @@ fieldset legend {
   opacity: 1;
   visibility: inherit;
   pointer-events: inherit;
+  transition:
+    grid-template-rows 0.2s ease,
+    opacity 0.2s ease,
+    visibility 0s linear 0s;
 }
 
 .settings_fold_content {
@@ -682,7 +686,7 @@ body:not(.practice-mode) #practice_menu {
   transition:
     opacity 0.25s ease,
     transform 0.25s ease,
-    visibility 0.25s ease;
+    visibility 0s linear 0.25s;
 }
 #practice_menu .menu_content {
   min-width: 12.5rem;
@@ -699,6 +703,10 @@ body:not(.practice-mode) #practice_menu {
   pointer-events: auto;
   opacity: 1;
   transform: translateY(0);
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease,
+    visibility 0s linear 0s;
 }
 
 body.mobile_controls .menu.active .menu_content {
@@ -1442,7 +1450,7 @@ body.practice-mode .practice_mode_notice {
   transition:
     grid-template-rows 0.2s ease,
     opacity 0.2s ease,
-    visibility 0.2s ease;
+    visibility 0s linear 0.2s;
 }
 
 .advanced_criteria_section.expanded .advanced_criteria_body {
@@ -1450,6 +1458,10 @@ body.practice-mode .practice_mode_notice {
   opacity: 1;
   visibility: inherit;
   pointer-events: inherit;
+  transition:
+    grid-template-rows 0.2s ease,
+    opacity 0.2s ease,
+    visibility 0s linear 0s;
 }
 
 .advanced_criteria_content {

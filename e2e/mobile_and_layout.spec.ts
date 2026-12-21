@@ -1,0 +1,97 @@
+import {expect, test} from '@playwright/test';
+import {gotoGame, selectBeginnerPreset, trackPageErrors} from './helpers';
+
+test.describe('Mobile touch bar, over-scroll & layout', () => {
+  test('auto-enables mobile bar on touch viewport, toggles flag mode and zooms', async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({
+      viewport: {width: 390, height: 844},
+      hasTouch: true,
+      isMobile: true,
+      baseURL,
+    });
+    const page = await context.newPage();
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+
+    await expect(page.locator('body')).toHaveClass(/\bmobile_controls\b/);
+    await expect(page.locator('#mobile_controls_bar')).toBeVisible();
+
+    const zoomBefore = await page
+      .locator('#minefield')
+      .evaluate(el =>
+        Number(getComputedStyle(el).getPropertyValue('--board-zoom') || '1'),
+      );
+    await page.locator('#mobile_zoom_in').click();
+    const zoomAfter = await page
+      .locator('#minefield')
+      .evaluate(el =>
+        Number(getComputedStyle(el).getPropertyValue('--board-zoom') || '1'),
+      );
+    expect(zoomAfter).toBeGreaterThan(zoomBefore);
+
+    // Enable over-scroll and verify even a Beginner board allows scrolling.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    await page.locator('label[for="over_scroll"].switch').click();
+    await page.keyboard.press('Escape');
+    await selectBeginnerPreset(page);
+
+    const scrollMetrics = await page
+      .locator('.minefield_scroll')
+      .evaluate(el => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+    expect(scrollMetrics.scrollWidth).toBeGreaterThan(
+      scrollMetrics.clientWidth,
+    );
+    expect(scrollMetrics.scrollHeight).toBeGreaterThan(
+      scrollMetrics.clientHeight,
+    );
+
+    // Also verify over-scroll stays active in Practice Mode on mobile.
+    await page.locator('#practice_toggle_button').click();
+    await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_mode_badge')).toBeVisible();
+    const practiceScroll = await page
+      .locator('.minefield_scroll')
+      .evaluate(el => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+    expect(practiceScroll.scrollHeight).toBeGreaterThan(
+      practiceScroll.clientHeight,
+    );
+
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  test('has no horizontal overflow and a single centered Practice badge on desktop', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoGame(page);
+
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth + 1,
+    );
+    expect(overflow).toBe(false);
+    await expect(page.locator('#practice_mode_badge')).toBeHidden();
+
+    await page.locator('#practice_toggle_button').click();
+    await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_mode_badge')).toHaveCount(1);
+    await expect(page.locator('#practice_mode_badge')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+});

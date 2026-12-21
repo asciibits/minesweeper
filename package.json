@@ -5,6 +5,8 @@
   "main": "index.js",
   "scripts": {
     "test": "npx tsx ./node_modules/jasmine/bin/jasmine.js --config=./spec/support/jasmine.json --seed=${RANDOM}",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
     "build": "./build.sh",
     "clean": "rm -rf ./lib/* ./docs/*",
     "prettier-format": "prettier --config .prettierrc '**/*.ts' '**/*.html' '**/*.css' --write",
@@ -16,6 +18,7 @@
   "author": "",
   "license": "AGPL-3.0-or-later",
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@randomorg/core": "^1.1.2",
     "@types/jasmine": "^7.0.0",
     "@types/node": "^26.6.12",

@@ -17,22 +17,17 @@ export function isVisible(element: HTMLElement): boolean {
   return element.classList.contains('active');
 }
 
-const FOLD_BODY_CLASS_NAMES = [
-  'settings_fold_body',
-  'advanced_criteria_body',
-] as const;
-
-function isFoldBody(node: HTMLElement): boolean {
-  return FOLD_BODY_CLASS_NAMES.some(cls => node.classList.contains(cls));
-}
-
 /**
  * Determines whether a menu control is currently visible and eligible for
  * keyboard tab navigation.
  *
  * Checks disabled/hidden attributes, collapsed fold sections, Practice-only
- * controls, and computed CSS `display`/`visibility` up to `.menu_content` so
+ * controls, and computed CSS `display: none` up to `.menu_content` so
  * CSS-hidden wrappers (like `.practice_mode_notice`) never trap focus.
+ *
+ * Intentionally does NOT check computed `visibility: hidden` because
+ * `.menu_content` and fold bodies animate `visibility` over 0.2s and children
+ * inherit `visibility: hidden` during those transitions.
  */
 export function isMenuItemVisible(el: HTMLElement | null | undefined): boolean {
   if (!el) {
@@ -68,13 +63,7 @@ export function isMenuItemVisible(el: HTMLElement | null | undefined): boolean {
       if (node.classList.contains('menu_content')) {
         break;
       }
-      const style = win.getComputedStyle(node);
-      if (style.display === 'none') {
-        return false;
-      }
-      // Skip visibility checks on fold bodies because they animate visibility
-      // from hidden to visible when expanded; collapsed sections are caught above.
-      if (style.visibility === 'hidden' && !isFoldBody(node)) {
+      if (win.getComputedStyle(node).display === 'none') {
         return false;
       }
     }

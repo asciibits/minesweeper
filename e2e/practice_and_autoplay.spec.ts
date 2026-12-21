@@ -1,0 +1,93 @@
+import {expect, test} from '@playwright/test';
+import {
+  gotoGame,
+  selectBeginnerPreset,
+  startGameAt,
+  tabCollectIds,
+  trackPageErrors,
+} from './helpers';
+
+test.describe('Practice Mode & Auto Play', () => {
+  test('enters, switches level, persists on reload, tabs into exit button, and exits Practice Mode', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+
+    // Toggle into Practice Mode (default level: Pair).
+    await page.locator('#practice_toggle_button').click();
+    await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_mode_badge')).toBeVisible();
+    await expect(page.locator('#practice_mode_badge')).toContainText('Pair');
+    await expect(page.locator('#minefield .cell')).toHaveCount(12 * 12);
+    await expect(page).toHaveURL(/practice=pair/);
+
+    // In Practice Mode, #board_practice_exit IS the first tab stop in Board menu.
+    await page.locator('#board_menu_pulldown').click();
+    await page.locator('#board_menu_pulldown').focus();
+    const boardTabs = await tabCollectIds(page, 2);
+    expect(boardTabs).toEqual(['board_practice_exit', 'expert_preset']);
+    await page.keyboard.press('Escape');
+
+    // Switch to Basic via the Practice badge menu.
+    await page.locator('#practice_mode_badge').click();
+    await expect(page.locator('#practice_menu')).toHaveClass(/\bactive\b/);
+    await page.locator('.practice_level_btn[data-practice-level="1"]').click();
+    await expect(page.locator('#practice_mode_badge')).toContainText('Basic');
+    await expect(page).toHaveURL(/practice=basic/);
+
+    // Reload stays in Practice Mode.
+    await page.reload();
+    await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_mode_badge')).toContainText('Basic');
+
+    // Exit via toggle button returns to normal mode and clears practice param.
+    await page.locator('#practice_toggle_button').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_mode_badge')).toBeHidden();
+    expect(new URL(page.url()).searchParams.get('practice')).toBeNull();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('enables Auto Play, enforces Flag Level constraint, steps with Play Next and instant Play Until', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+
+    // Enable Auto Play in Settings and verify Chord Strategy disables NO_FLAGS.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#auto_play_toggle').click();
+    await page.locator('label[for="enable_auto_play"].switch').click();
+    await expect(page.locator('body')).toHaveClass(/\bauto_play_enabled\b/);
+
+    await page.locator('#auto_play_chord_strategy').selectOption('LOCAL');
+    const noFlagsDisabled = await page
+      .locator('#auto_play_flag_level option[value="NO_FLAGS"]')
+      .evaluate(el => (el as HTMLOptionElement).disabled);
+    expect(noFlagsDisabled).toBe(true);
+    await page.locator('#auto_play_chord_strategy').selectOption('NONE');
+
+    // Set 0ms move delay for deterministic instant completion.
+    await page.locator('#auto_play_delay_ms').fill('0');
+    await page.locator('#auto_play_delay_ms').dispatchEvent('change');
+    await page.keyboard.press('Escape');
+
+    await selectBeginnerPreset(page);
+    await startGameAt(page, 4, 4);
+    await expect(page.locator('#auto_play_bar')).toBeVisible();
+
+    const openBefore = await page.locator('#minefield .cell.open').count();
+    await page.locator('#auto_play_next').click();
+    const openAfterNext = await page.locator('#minefield .cell.open').count();
+    expect(openAfterNext).toBeGreaterThanOrEqual(openBefore);
+
+    // Instant Play Until advances the board (or finishes it cleanly).
+    await page.locator('#auto_play_level').selectOption('8');
+    await page.locator('#auto_play_until').click();
+    await expect(page.locator('#minefield .cell.open')).not.toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+});

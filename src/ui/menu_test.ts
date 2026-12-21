@@ -338,7 +338,7 @@ describe('Menu tab navigation', () => {
     expect(f.menu.isOpen()).toBe(false);
   });
 
-  it('skips any element hidden via computed display:none or visibility:hidden', () => {
+  it('skips elements hidden via computed display:none without failing during visibility transitions', () => {
     const doc = new MockDocument();
     const content = doc.body.appendChild(
       new MockElement(doc, {classes: ['menu_content'], visibility: 'hidden'}),
@@ -349,14 +349,15 @@ describe('Menu tab navigation', () => {
     const childOfDisplayNone = hiddenByDisplay.appendChild(
       new MockElement(doc),
     );
-    const hiddenByVis = content.appendChild(
+    const midTransitionItem = content.appendChild(
       new MockElement(doc, {visibility: 'hidden'}),
     );
     const visibleItem = content.appendChild(new MockElement(doc));
 
     expect(isMenuItemVisible(asHtml(childOfDisplayNone))).toBe(false);
-    expect(isMenuItemVisible(asHtml(hiddenByVis))).toBe(false);
-    // `.menu_content` transitioning visibility should not hide valid children.
+    // Inherited visibility:hidden during CSS open/expand transitions must not
+    // prematurely remove valid menu items from Tab navigation.
+    expect(isMenuItemVisible(asHtml(midTransitionItem))).toBe(true);
     expect(isMenuItemVisible(asHtml(visibleItem))).toBe(true);
   });
 });

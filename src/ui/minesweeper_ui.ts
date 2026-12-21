@@ -2288,23 +2288,28 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private syncBbbvBounds() {
     const wrMin = this.getStandardWrMinBbbv();
     this.wrBbbvLabel.hidden = wrMin === undefined;
+    // Read current values before updating .max so browser clamping doesn't trap
+    // minBbbv at the new board's max when switching from a larger board.
+    const prevMinVal = this.bbbvMinElement.valueAsNumber;
+    const prevMaxVal = this.bbbvMaxElement.valueAsNumber;
+    const prevEffectiveMin =
+      Number(this.bbbvMinElement.dataset['effectiveMin']) || 0;
     const prevMax = Number(this.bbbvMaxElement.max) || 0;
-    const wasAtMax = this.bbbvMaxElement.valueAsNumber >= prevMax;
+    const wasAtMin = prevMinVal <= prevEffectiveMin;
+    const wasAtMax = prevMaxVal >= prevMax;
     const newMin = this.getBbbvMinLimit();
     const newMax = this.getBbbvLimit();
     this.bbbvMinElement.min = '0';
     this.bbbvMaxElement.min = '0';
     this.bbbvMinElement.max = String(newMax);
     this.bbbvMaxElement.max = String(newMax);
-    if (wasAtMax || this.bbbvMaxElement.valueAsNumber > newMax) {
-      this.bbbvMaxElement.value = String(newMax);
-    }
-    if (this.bbbvMinElement.valueAsNumber < newMin) {
+    if (wasAtMin || prevMinVal < newMin || prevMinVal > newMax) {
       this.bbbvMinElement.value = String(newMin);
     }
-    if (this.bbbvMinElement.valueAsNumber > newMax) {
-      this.bbbvMinElement.value = String(newMax);
+    if (wasAtMax || prevMaxVal > newMax) {
+      this.bbbvMaxElement.value = String(newMax);
     }
+    this.bbbvMinElement.dataset['effectiveMin'] = String(newMin);
     this.updateBbbvRange();
   }
 
