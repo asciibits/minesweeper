@@ -65,7 +65,7 @@ SVGS_TO_MINIFY=(
 )
 
 HTMLS_TO_MINIFY=(
-  ui/minesweeper.html
+  ui/index.html
   ui/help.html
   ui/board_builder.html
 )
@@ -83,11 +83,9 @@ npx svgo -i "${SVGS_TO_MINIFY[@]}" -o docs/images/
 # npx html-minifier --preset comprehensive --input-dir=./ui --output-dir=./docs
 # Minifier not working at earlier version - just copy
 cp "${HTMLS_TO_MINIFY[@]}" docs/
-mv docs/minesweeper.html docs/index.html
 
 # Fix up paths for prod
-sed -i -e 's|\.\./lib/ui/|./|g' ./docs/index.html
-sed -i -e 's|\.\./lib/ui/|./|g' ./docs/index.js
+sed -i -e 's|\.\./lib/ui/|./|g' ./docs/*.html ./docs/*.js
 
 node -e '
 const fs = require("fs");

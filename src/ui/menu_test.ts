@@ -365,7 +365,7 @@ describe('Menu tab navigation', () => {
 });
 
 describe('HTML & Menu wiring integrity', () => {
-  const html = readFileSync(resolve('ui/minesweeper.html'), 'utf8');
+  const html = readFileSync(resolve('ui/index.html'), 'utf8');
   const uiSource = readFileSync(resolve('src/ui/minesweeper_ui.ts'), 'utf8');
 
   function extractMenuContentBlock(menuId: string): string {
@@ -412,7 +412,7 @@ describe('HTML & Menu wiring integrity', () => {
     return controls;
   }
 
-  it('has no duplicate IDs or duplicate title attributes in minesweeper.html', () => {
+  it('has no duplicate IDs or duplicate title attributes in index.html', () => {
     const ids = new Map<string, number>();
     for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
       ids.set(m[1], (ids.get(m[1]) ?? 0) + 1);
