@@ -2447,6 +2447,13 @@ body:not(.in_progress) .share_button_wrapper {
   scrollbar-color: var(--text-subdued) transparent;
 }
 
+.help_emoji {
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -0.2em;
+  display: inline-block;
+}
+
 .help_dialog_body::-webkit-scrollbar {
   width: 0.45rem;
 }

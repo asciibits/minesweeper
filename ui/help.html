@@ -503,8 +503,14 @@
               the pattern you're practicing.
             </li>
             <li>
-              <strong>Monocle emoji (🧐):</strong> Shown on the reset button
-              while playing in practice mode.
+              <strong
+                >Monocle emoji (<img
+                  class="help_emoji"
+                  src="./images/monocle.svg"
+                  alt="Monocle"
+                />):</strong
+              >
+              Shown on the reset button while playing in practice mode.
             </li>
             <li>
               <strong>Reset button:</strong> Starts a fresh practice board at
@@ -568,16 +574,6 @@
               forces No Guess.
             </li>
             <li>
-              <strong>Multi-worker search:</strong> Uses parallel Web Workers to
-              speed up board generation when searching for strict criteria.
-            </li>
-            <li>
-              <strong>3BV &amp; WR min:</strong> Restricts boards to a target
-              3BV range (up to 75% of cells). When playing a standard preset,
-              <em>WR min</em> enforces world-record minimum 3BV (Expert: 100,
-              Intermediate: 30, Beginner: 2).
-            </li>
-            <li>
               <strong>Difficulty Score:</strong> Filters boards by solver
               difficulty score (0&ndash;25; typical Expert median 3.53, p90
               7.04, p99 10.79):
@@ -614,6 +610,20 @@
                   Expert).
                 </li>
               </ul>
+            </li>
+          </ul>
+
+          <h4>Advanced</h4>
+          <ul>
+            <li>
+              <strong>Multi-worker search:</strong> Uses parallel Web Workers to
+              speed up board generation when searching for strict criteria.
+            </li>
+            <li>
+              <strong>3BV &amp; WR min:</strong> Restricts boards to a target
+              3BV range (up to 75% of cells). When playing a standard preset,
+              <em>WR min</em> enforces world-record minimum 3BV (Expert: 100,
+              Intermediate: 30, Beginner: 2).
             </li>
             <li>
               <strong>Difficulty Levels:</strong> Set each deduction type
@@ -655,18 +665,32 @@
           <h3>Fate</h3>
           <ul>
             <li>
-              😇 <strong>Heaven:</strong> Welcome to Heaven. Every guess you
-              make will be correct. You're welcome!
+              <img class="help_emoji" src="./images/halo.svg" alt="" />
+              <strong>Heaven:</strong> Welcome to Heaven. Every guess you make
+              will be correct. You're welcome!
             </li>
-            <li>🙂 <strong>Normal:</strong> Standard Minesweeper behavior.</li>
             <li>
-              😈 <strong>Hell:</strong> Welcome to Hell. Every guess you make
-              will be wrong. You're welcome.
+              <img
+                class="help_emoji"
+                src="./images/slightly_happy.svg"
+                alt=""
+              />
+              <strong>Normal:</strong> Standard Minesweeper behavior.
+            </li>
+            <li>
+              <img class="help_emoji" src="./images/imp_smile.svg" alt="" />
+              <strong>Hell:</strong> Welcome to Hell. Every guess you make will
+              be wrong. You're welcome.
             </li>
           </ul>
           <p>
             If resampling takes longer than 150 ms, the board plays as-is and
-            the reset face briefly flashes 😵‍💫.
+            the reset face briefly flashes
+            <img
+              class="help_emoji"
+              src="./images/dizzy_face.svg"
+              alt="Dizzy"
+            />.
           </p>
 
           <h3>Play Style</h3>
@@ -797,29 +821,101 @@
           <h3>Emoji</h3>
           <ul>
             <li>
-              <strong>Expressive:</strong> Updates the reset face during play
-              based on the easiest available move:
+              <strong>Expressive:</strong> Updates the reset face during normal
+              play based on the easiest available move:
               <ul>
                 <li>
-                  🙂 <strong>Smiling:</strong> Basic or Pair logic available.
+                  <img
+                    class="help_emoji"
+                    src="./images/slightly_happy.svg"
+                    alt=""
+                  />
+                  <strong>Slightly happy:</strong> Basic or Pair logic
+                  available.
                 </li>
                 <li>
-                  🤔 <strong>Thinking:</strong> Higher-level logic required
-                  (Simple Mine Count, Triple, Coupled Mine Count, Trial &amp;
+                  <img
+                    class="help_emoji"
+                    src="./images/thinking_face.svg"
+                    alt=""
+                  />
+                  <strong>Thinking:</strong> Higher-level logic required (Simple
+                  Mine Count, Triple, Coupled Mine Count, Trial &amp;
                   Contradiction, or Complex).
                 </li>
                 <li>
-                  🤨 <strong>Raised eyebrow:</strong> Guessing required (best
-                  guess &le;30% mine probability).
+                  <img
+                    class="help_emoji"
+                    src="./images/raised_eyebrow.svg"
+                    alt=""
+                  />
+                  <strong>Raised eyebrow:</strong> Guessing required (best guess
+                  &le;30% mine probability).
                 </li>
                 <li>
-                  😡 <strong>Angry:</strong> Guessing required (best guess
-                  &gt;30% mine probability).
+                  <img class="help_emoji" src="./images/rage.svg" alt="" />
+                  <strong>Angry:</strong> Guessing required (best guess &gt;30%
+                  mine probability).
                 </li>
                 <li>
-                  😵‍💫 <strong>Dizzy:</strong> Guessing required with an estimated
+                  <img
+                    class="help_emoji"
+                    src="./images/dizzy_face.svg"
+                    alt=""
+                  />
+                  <strong>Dizzy:</strong> Guessing required with an estimated
                   probability (used only when the board is too large or complex
-                  for exact calculation; very rare in normal play).
+                  for exact calculation; very rare in normal play), or flashed
+                  briefly when <em>Fate</em> resampling times out.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Other reset face states:</strong> Always shown regardless
+              of the <em>Expressive</em> setting:
+              <ul>
+                <li>
+                  <img class="help_emoji" src="./images/smile.svg" alt="" />
+                  <strong>Smile:</strong> Ready to play (before your first
+                  click).
+                </li>
+                <li>
+                  <img class="help_emoji" src="./images/nerd_face.svg" alt="" />
+                  <strong>Nerd face:</strong> Searching for a board that matches
+                  your criteria.
+                </li>
+                <li>
+                  <img class="help_emoji" src="./images/sleep.svg" alt="" />
+                  <strong>Sleep:</strong> Game paused.
+                </li>
+                <li>
+                  <img class="help_emoji" src="./images/cowboy.svg" alt="" />
+                  <strong>Cowboy:</strong> Auto Play (<em>Play Until</em>) is
+                  running.
+                </li>
+                <li>
+                  <img class="help_emoji" src="./images/monocle.svg" alt="" />
+                  <strong>Monocle:</strong> Practice Mode is active.
+                </li>
+                <li>
+                  <img class="help_emoji" src="./images/halo.svg" alt="" />
+                  <strong>Halo:</strong> <em>Heaven</em> Fate mode is active.
+                </li>
+                <li>
+                  <img class="help_emoji" src="./images/imp_smile.svg" alt="" />
+                  <strong>Imp smile:</strong> <em>Hell</em> Fate mode is active.
+                </li>
+                <li>
+                  <img
+                    class="help_emoji"
+                    src="./images/sunglasses_face.svg"
+                    alt=""
+                  />
+                  <strong>Sunglasses:</strong> You won!
+                </li>
+                <li>
+                  <img class="help_emoji" src="./images/x_eyes.svg" alt="" />
+                  <strong>X eyes:</strong> Hit a mine (game over).
                 </li>
               </ul>
             </li>
