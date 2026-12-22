@@ -17,6 +17,7 @@ test.describe('Practice Mode & Auto Play', () => {
     // Toggle into Practice Mode (default level: Pair).
     await page.locator('#practice_toggle_button').click();
     await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_toggle_button')).toBeHidden();
     await expect(page.locator('#practice_mode_badge')).toBeVisible();
     await expect(page.locator('#practice_mode_badge')).toContainText('Pair');
     await expect(page.locator('#minefield .cell')).toHaveCount(12 * 12);
@@ -40,14 +41,18 @@ test.describe('Practice Mode & Auto Play', () => {
     await expect(page.locator('#practice_mode_badge')).toContainText('Basic');
     await expect(page).toHaveURL(/practice=basic/);
 
-    // Reload stays in Practice Mode.
+    // Reload stays in Practice Mode with toggle button still hidden.
     await page.reload();
     await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_toggle_button')).toBeHidden();
     await expect(page.locator('#practice_mode_badge')).toContainText('Basic');
 
-    // Exit via toggle button returns to normal mode and clears practice param.
-    await page.locator('#practice_toggle_button').click();
+    // Exit via Practice menu returns to normal mode, restores toggle button,
+    // and clears practice param.
+    await page.locator('#practice_mode_badge').click();
+    await page.locator('#practice_exit').click();
     await expect(page.locator('body')).not.toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_toggle_button')).toBeVisible();
     await expect(page.locator('#practice_mode_badge')).toBeHidden();
     expect(new URL(page.url()).searchParams.get('practice')).toBeNull();
 

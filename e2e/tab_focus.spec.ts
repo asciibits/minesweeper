@@ -192,4 +192,38 @@ test.describe('Keyboard Tab & menu close focus indicators', () => {
       expect(errors).toEqual([]);
     });
   }
+
+  test('hides #practice_toggle_button in Practice Mode and keeps Tab order consistent', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+
+    await expect(page.locator('#practice_toggle_button')).toBeVisible();
+    await page.locator('#practice_toggle_button').click();
+    await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_toggle_button')).toBeHidden();
+    await expect(page.locator('#practice_mode_badge')).toBeVisible();
+
+    // Tab from Board Menu skips hidden #practice_toggle_button and lands on #practice_mode_badge.
+    await page.locator('#board_menu_pulldown').focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+      'practice_mode_badge',
+    );
+
+    // Exiting Practice Mode restores #practice_toggle_button in the Tab order.
+    await page.locator('#practice_mode_badge').click();
+    await page.locator('#practice_exit').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_toggle_button')).toBeVisible();
+
+    await page.locator('#board_menu_pulldown').focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+      'practice_toggle_button',
+    );
+
+    expect(errors).toEqual([]);
+  });
 });

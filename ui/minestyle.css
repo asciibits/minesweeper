@@ -1993,10 +1993,7 @@ body.hunting-ui .hunt_thought_bubble:not([hidden]) {
 }
 
 body.practice-mode .practice_toggle_wrapper {
-  background-color: color-mix(in srgb, var(--select-color) 85%, transparent);
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.2),
-    inset 0 -2px 0 var(--text-highlight);
+  display: none;
 }
 
 .practice_toggle_button {
@@ -2013,8 +2010,7 @@ body.practice-mode .practice_toggle_wrapper {
   cursor: pointer;
 }
 
-.practice_toggle_button:hover,
-body.practice-mode .practice_toggle_button {
+.practice_toggle_button:hover {
   background-color: var(--text-highlight);
 }
 
