@@ -2458,16 +2458,28 @@ class MinesweeperUi implements EncodeBoardIdListener {
       String(this.mobileFlagMode),
     );
     this.mobileFlagModeButton.classList.toggle('flag_disabled', isTempDisabled);
+    const makeEmoji = (name: string) => {
+      const img = this.win.document.createElement('img');
+      img.className = 'btn_emoji';
+      img.src = `./images/${name}.svg`;
+      img.alt = '';
+      return img;
+    };
     if (!this.mobileFlagMode) {
-      this.mobileFlagModeButton.textContent = '⛏️ Normal';
+      this.mobileFlagModeButton.replaceChildren(makeEmoji('pick'), ' Normal');
       this.mobileFlagModeButton.title =
         'Normal mode: tap to open, hold to flag';
     } else if (isTempDisabled) {
-      this.mobileFlagModeButton.textContent = '🚩 Flag (1st: ⛏️)';
+      this.mobileFlagModeButton.replaceChildren(
+        makeEmoji('flag'),
+        ' Flag (1st: ',
+        makeEmoji('pick'),
+        ')',
+      );
       this.mobileFlagModeButton.title =
         'Flag mode is active, but first click on a new board will open a cell';
     } else {
-      this.mobileFlagModeButton.textContent = '🚩 Flag';
+      this.mobileFlagModeButton.replaceChildren(makeEmoji('flag'), ' Flag');
       this.mobileFlagModeButton.title = 'Flag mode: tap to flag, hold to open';
     }
   }

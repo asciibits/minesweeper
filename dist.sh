@@ -49,9 +49,11 @@ SVGS_TO_MINIFY=(
   ui/images/flag.svg
   ui/images/halo.svg
   ui/images/imp_smile.svg
+  ui/images/light_bulb.svg
   ui/images/mine.svg
   ui/images/monocle.svg
   ui/images/nerd_face.svg
+  ui/images/pick.svg
   ui/images/rage.svg
   ui/images/raised_eyebrow.svg
   ui/images/sleep.svg

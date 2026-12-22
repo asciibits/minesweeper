@@ -2454,6 +2454,13 @@ body:not(.in_progress) .share_button_wrapper {
   display: inline-block;
 }
 
+.btn_emoji {
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.15em;
+  display: inline-block;
+}
+
 .help_dialog_body::-webkit-scrollbar {
   width: 0.45rem;
 }
