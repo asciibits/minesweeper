@@ -1,5 +1,6 @@
 import {expect, test} from '@playwright/test';
 import {
+  cellAt,
   gotoGame,
   selectBeginnerPreset,
   startGameAt,
@@ -148,5 +149,87 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
 
     expect(errors).toEqual([]);
     await context.close();
+  });
+
+  test('desktop Touch Controls disables Open on press and makes mouse clicks match touch', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoGame(page);
+    await selectBeginnerPreset(page);
+
+    // Enable Touch Controls in Settings and verify Open on press is disabled
+    // while keeping its checked state intact.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#play_style_toggle').click();
+    await expect(page.locator('#open_on_press')).toBeEnabled();
+    await expect(page.locator('#open_on_press')).toBeChecked();
+
+    await page.locator('#touch_controls_toggle').click();
+    await page.locator('label[for="mobile_controls"].switch').click();
+    await expect(page.locator('body')).toHaveClass(/\bmobile_controls\b/);
+    await expect(page.locator('#open_on_press')).toBeDisabled();
+    await expect(page.locator('#open_on_press')).toBeChecked();
+    await page.keyboard.press('Escape');
+
+    // Start game with a normal short click (even with Flag mode off).
+    await startGameAt(page, 4, 4);
+
+    // Pick two unopened cells by coordinates so class changes don't shift nth().
+    const unopenedCoords = await page
+      .locator('#minefield .cell:not(.open)')
+      .evaluateAll(els =>
+        els.slice(0, 2).map(el => ({
+          x: Number(el.getAttribute('x')),
+          y: Number(el.getAttribute('y')),
+        })),
+      );
+    const first = cellAt(page, unopenedCoords[0].x, unopenedCoords[0].y);
+    const second = cellAt(page, unopenedCoords[1].x, unopenedCoords[1].y);
+    const firstBox = (await first.boundingBox())!;
+    const secondBox = (await second.boundingBox())!;
+
+    // Long-press (>300ms default) in Normal mode flags without unflagging on release.
+    await page.mouse.move(
+      firstBox.x + firstBox.width / 2,
+      firstBox.y + firstBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.waitForTimeout(400);
+    await expect(first).toHaveClass(/\bflagged\b/);
+    await page.mouse.up();
+    await expect(first).toHaveClass(/\bflagged\b/);
+
+    // Moving off the cell before the long-press delay cancels the timer.
+    await page.mouse.move(
+      secondBox.x + secondBox.width / 2,
+      secondBox.y + secondBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.waitForTimeout(100);
+    await page.mouse.move(10, 10);
+    await page.waitForTimeout(350);
+    await page.mouse.up();
+    await expect(second).not.toHaveClass(/\bflagged\b/);
+
+    // Flag mode: short click toggles flag on unopened cell.
+    await page.locator('#mobile_flag_mode').click();
+    await expect(page.locator('#mobile_flag_mode')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await second.click();
+    await expect(second).toHaveClass(/\bflagged\b/);
+    await second.click();
+    await expect(second).not.toHaveClass(/\bflagged\b/);
+
+    // Disabling Touch Controls re-enables Open on press and keeps it checked.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('label[for="mobile_controls"].switch').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bmobile_controls\b/);
+    await expect(page.locator('#open_on_press')).toBeEnabled();
+    await expect(page.locator('#open_on_press')).toBeChecked();
+    expect(errors).toEqual([]);
   });
 });

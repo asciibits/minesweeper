@@ -148,6 +148,7 @@ export class InputPanController {
         if (Math.hypot(dx, dy) < 5) return;
         pan.active = true;
         this.bodyElement.classList.add('panning');
+        this.clearLongPressTimer();
         this.callbacks.onCancelCellMouseButtons();
         if (pan.pos) {
           this.game.pressCellOrChord(pan.pos, false);

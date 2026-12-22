@@ -522,7 +522,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.game,
       {
         getCellForUiEvent: e => this.getCellForUiEvent(e),
-        isOpenOnPress: () => this.openOnPressElement.checked,
+        isOpenOnPress: () => this.isOpenOnPressActive(),
         isMobileControlsEnabled: () => this.mobileControlsElement.checked,
         getBoardZoom: () => this.boardZoom,
         setBoardZoom: zoom => this.setBoardZoom(zoom),
@@ -1428,10 +1428,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
           return;
         }
         this.suppressNextCellMouseUp = false;
+        this.inputPan.clearLongPressTimer();
+        this.inputPan.longPressTriggered = false;
         this.cellMouseDownButtons |= event.buttons;
         this.cellMouseReleasedButtons = 0;
         if (event.buttons & 1 || event.buttons & 4) {
-          if (this.openOnPressElement.checked) {
+          if (this.isOpenOnPressActive()) {
             if (event.buttons & 1) {
               this.processClick(
                 pos,
@@ -1448,6 +1450,25 @@ class MinesweeperUi implements EncodeBoardIdListener {
               this.singleClickChordElement.checked || !!(event.buttons & 6),
               !!(event.buttons & 1),
             );
+            if (
+              this.mobileControlsElement.checked &&
+              event.button === 0 &&
+              event.buttons & 1 &&
+              !(event.buttons & 6) &&
+              !this.bodyElement.classList.contains('paused')
+            ) {
+              this.inputPan.setLongPressTimer(() => {
+                if (
+                  this.inputPan.mousePan?.active ||
+                  this.bodyElement.classList.contains('paused') ||
+                  !(this.cellMouseDownButtons & 1)
+                ) {
+                  return;
+                }
+                this.inputPan.longPressTriggered = true;
+                this.performLongPressAction(pos);
+              }, this.getLongPressDelayMs());
+            }
           }
         } else if (event.buttons & 2) {
           // right-click - Either flag if unopened, or chord
@@ -1457,6 +1478,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
         // to fire, which handles focus properly
         return;
       case 'mouseup':
+        this.inputPan.clearLongPressTimer();
+        if (this.inputPan.longPressTriggered) {
+          this.inputPan.longPressTriggered = false;
+          this.cellMouseDownButtons = 0;
+          this.cellMouseReleasedButtons = 0;
+          this.game.pressCellOrChord(pos, false);
+          this.getCellElement(pos)?.blur();
+          return;
+        }
         if (this.suppressNextCellMouseUp || this.inputPan.mousePan?.active) {
           this.suppressNextCellMouseUp = false;
           this.cellMouseDownButtons = 0;
@@ -1469,13 +1499,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.cellMouseDownButtons &= event.buttons;
         this.cellMouseReleasedButtons |= releasedButtons;
         this.game.pressCellOrChord(pos, false);
-        if (!this.openOnPressElement.checked) {
+        if (!this.isOpenOnPressActive()) {
           if (this.cellMouseReleasedButtons & 1) {
-            this.processClick(
-              pos,
-              this.singleClickChordElement.checked ||
-                !!(this.cellMouseReleasedButtons & 6),
-            );
+            if (this.mobileControlsElement.checked) {
+              this.performPrimaryTouchAction(pos);
+            } else {
+              this.processClick(
+                pos,
+                this.singleClickChordElement.checked ||
+                  !!(this.cellMouseReleasedButtons & 6),
+              );
+            }
           } else if (this.cellMouseReleasedButtons & 4) {
             // middle click. Chord-only
             this.processClick(pos, true, false);
@@ -1495,6 +1529,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }
         break;
       case 'mouseleave':
+        this.inputPan.clearLongPressTimer();
         this.cellMouseReleasedButtons = 0;
         this.game.pressCellOrChord(pos, false);
         break;
@@ -1556,17 +1591,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
               return;
             }
             this.inputPan.longPressTriggered = true;
-            const cell = this.game.getCellState(pos);
-            if (cell.isOpened) {
-              this.processClick(pos, true, false);
-            } else if (this.mobileFlagMode) {
-              this.processClick(pos, false, true);
-            } else if (!this.game.isStarted()) {
-              this.processClick(pos, false, true);
-            } else {
-              this.processFlag(pos);
-            }
-            this.win.navigator.vibrate?.(15);
+            this.performLongPressAction(pos);
           }, this.getLongPressDelayMs());
         }
         return;
@@ -1639,18 +1664,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           if (event.cancelable) {
             event.preventDefault();
           }
-          const cell = this.game.getCellState(pos);
-          if (cell.isOpened) {
-            this.processClick(pos, true, false);
-          } else if (
-            this.mobileControlsElement.checked &&
-            this.mobileFlagMode &&
-            this.game.isStarted()
-          ) {
-            this.processFlag(pos);
-          } else {
-            this.processClick(pos, false, true);
-          }
+          this.performPrimaryTouchAction(pos);
         }
         break;
       }
@@ -2407,6 +2421,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private setMobileControls(enabled: boolean) {
     this.mobileControlsElement.checked = enabled;
+    this.openOnPressElement.disabled = enabled;
+    const openOnPressRow =
+      this.openOnPressElement.closest<HTMLElement>('.no_guess_row');
+    if (openOnPressRow) {
+      openOnPressRow.title = enabled
+        ? 'Disabled while Touch Controls are active so long-press can work'
+        : 'Open cells immediately on mouse press rather than waiting for release';
+    }
     this.overScrollElement.disabled = !enabled;
     this.mobileSideLeft.disabled = !enabled;
     this.mobileSideRight.disabled = !enabled;
@@ -2487,6 +2509,39 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private setMobileFlagMode(flagMode: boolean) {
     this.mobileFlagMode = flagMode;
     this.updateMobileFlagModeButton();
+  }
+
+  private isOpenOnPressActive(): boolean {
+    return (
+      !this.mobileControlsElement.checked && this.openOnPressElement.checked
+    );
+  }
+
+  private performPrimaryTouchAction(pos: Position): void {
+    const cell = this.game.getCellState(pos);
+    if (cell.isOpened) {
+      this.processClick(pos, true, false);
+    } else if (
+      this.mobileControlsElement.checked &&
+      this.mobileFlagMode &&
+      this.game.isStarted()
+    ) {
+      this.processFlag(pos);
+    } else {
+      this.processClick(pos, false, true);
+    }
+  }
+
+  private performLongPressAction(pos: Position): void {
+    const cell = this.game.getCellState(pos);
+    if (cell.isOpened) {
+      this.processClick(pos, true, false);
+    } else if (this.mobileFlagMode || !this.game.isStarted()) {
+      this.processClick(pos, false, true);
+    } else {
+      this.processFlag(pos);
+    }
+    this.win.navigator.vibrate?.(15);
   }
 
   private setOverScroll(enabled: boolean) {
