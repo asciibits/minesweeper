@@ -158,11 +158,21 @@ function hasActiveBoardCriteria(
   );
 }
 
-/** Runs a brief calibration benchmark and returns microseconds per cell. */
+/**
+ * Runs a warmed-up median calibration benchmark and returns microseconds per
+ * cell.
+ */
 export function calibrateHuntSpeed(): number {
   const hunter = new BoardHunter(BoardConfig.expert(), new HuntCriteria());
   try {
-    return hunter.calibrate();
+    // Discard one cold run so WASM/JIT warmup doesn't skew the estimate.
+    hunter.calibrate();
+    const samples: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      samples.push(hunter.calibrate());
+    }
+    samples.sort((a, b) => a - b);
+    return samples[Math.floor(samples.length / 2)];
   } finally {
     hunter.free();
   }

@@ -4,6 +4,60 @@ import {
   maxBbbvForCells,
 } from '../minesweeper/wasm_game_engine.js';
 
+/** Formats a duration in ms into a coarse, human-friendly bucket. */
+export function formatRoundedDuration(ms: number): string {
+  if (ms < 1000) return '< 1 s';
+  const sec = ms / 1000;
+  if (sec < 10) return `~${Math.round(sec)} s`;
+  if (sec < 60) return `~${Math.round(sec / 5) * 5} s`;
+  const min = sec / 60;
+  if (min < 10) return `~${Math.round(min)} min`;
+  return `~${Math.round(min / 5) * 5} min`;
+}
+
+/**
+ * Formats the hunt duration readout and tooltip (including exponential tail
+ * bounds and Web Worker speedup) for display in Board Criteria.
+ */
+export function formatHuntEstimate(
+  durationMs: number | undefined,
+  isTrivialOnly: boolean,
+  workerCount: number,
+): {text: string; tooltip: string; slow: boolean} {
+  if (durationMs === undefined) {
+    if (isTrivialOnly) {
+      return {
+        text: 'Est. search: < 1 s',
+        tooltip: 'Trivial-only search finishes almost immediately.',
+        slow: false,
+      };
+    }
+    return {
+      text: 'Est. search: unsatisfiable',
+      tooltip: 'No board can satisfy these criteria together.',
+      slow: true,
+    };
+  }
+  if (durationMs === 0) {
+    return {
+      text: 'Est. search: instant',
+      tooltip: 'No search criteria active.',
+      slow: false,
+    };
+  }
+  const workers = Math.max(1, Math.round(workerCount));
+  const avg = formatRoundedDuration(durationMs);
+  const p95Ms = durationMs * -Math.log(0.05);
+  const p95 = formatRoundedDuration(p95Ms);
+  const boostNote =
+    workers > 1 ? ` (~${workers}× speedup with ${workers} workers)` : '';
+  return {
+    text: p95Ms < 1000 ? 'Est. search: < 1 s' : `Est. search: up to ${p95}`,
+    tooltip: `95% of searches finish within ${p95}${boostNote}. Average ${avg}.`,
+    slow: durationMs >= 5000,
+  };
+}
+
 /**
  * World-record minimum 3BV for standard presets (Expert, Intermediate,
  * Beginner).
@@ -186,44 +240,28 @@ export class BoardCriteriaController {
   }
 
   updateHuntEstimate(): void {
+    const workerCount = this.callbacks.getWorkerCount();
     const rawDurationMs = estimateHuntDurationMs(
       this.callbacks.getBoardConfig(),
       this.callbacks.getUsPerCell(),
     );
     const durationMs =
       rawDurationMs !== undefined && rawDurationMs > 0
-        ? rawDurationMs / this.callbacks.getWorkerCount()
+        ? rawDurationMs / workerCount
         : rawDurationMs;
+    const isTrivialOnly =
+      this.elements.difficultyMinElement.valueAsNumber === 0 &&
+      this.elements.difficultyMaxElement.valueAsNumber === 0 &&
+      !this.elements.difficultyLevelElements.some(d => d.value === 'REQUIRED');
+    const formatted = formatHuntEstimate(
+      durationMs,
+      isTrivialOnly,
+      workerCount,
+    );
     const el = this.elements.huntEstimateElement;
-    el.classList.remove('slow');
-    if (durationMs === undefined) {
-      const isTrivialOnly =
-        this.elements.difficultyMinElement.valueAsNumber === 0 &&
-        this.elements.difficultyMaxElement.valueAsNumber === 0 &&
-        !this.elements.difficultyLevelElements.some(
-          d => d.value === 'REQUIRED',
-        );
-      if (isTrivialOnly) {
-        el.textContent = 'Est. search: ~1 ms';
-      } else {
-        el.textContent = 'Est. search: unsatisfiable';
-        el.classList.add('slow');
-      }
-    } else if (durationMs === 0) {
-      el.textContent = 'Est. search: instant';
-    } else if (durationMs < 1000) {
-      el.textContent = `Est. search: ~${Math.round(durationMs)} ms`;
-    } else if (durationMs < 60_000) {
-      const sec = durationMs / 1000;
-      el.textContent = `Est. search: ~${sec.toFixed(1)} s`;
-      if (durationMs >= 5000) {
-        el.classList.add('slow');
-      }
-    } else {
-      const min = durationMs / 60_000;
-      el.textContent = `Est. search: ~${min.toFixed(1)} min`;
-      el.classList.add('slow');
-    }
+    el.textContent = formatted.text;
+    el.title = formatted.tooltip;
+    el.classList.toggle('slow', formatted.slow);
   }
 
   getBbbvMinLimit(): number {

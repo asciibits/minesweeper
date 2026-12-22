@@ -152,7 +152,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private tooltipTimer?: ReturnType<typeof setTimeout>;
   private huntStartedAt = 0;
   private huntUiTimer?: ReturnType<typeof setTimeout>;
-  private readonly usPerCell: number;
+  private usPerCell: number;
   private readonly expertPreset: HTMLButtonElement;
   private readonly intermediatePreset: HTMLButtonElement;
   private readonly beginnerPreset: HTMLButtonElement;
@@ -257,29 +257,46 @@ class MinesweeperUi implements EncodeBoardIdListener {
   ) {
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
-    this.game = new WasmGameEngine(req =>
-      this.huntWorker.hunt(req, progress => {
-        const elapsedSec = Math.max(
-          (Date.now() - this.huntStartedAt) / 1000,
-          0.001,
-        );
-        const rate = Math.round(progress.attempts / elapsedSec);
-        this.huntBubbleMainElement.textContent = `${progress.attempts} boards · ${elapsedSec.toFixed(1)}s (${rate}/s)`;
-        if (progress.bestScore !== undefined) {
-          this.huntBubbleBestElement.textContent = `Max difficulty: ${progress.bestScore.toFixed(2)}`;
-          this.huntBubbleBestElement.hidden = false;
-        } else {
-          this.huntBubbleBestElement.hidden = true;
-        }
-        this.stopHuntElement.textContent = progress.hasBestBoard
-          ? 'Stop & Play Best'
-          : 'Cancel';
-        if (this.bodyElement.classList.contains('hunting-ui')) {
-          this.huntThoughtBubbleElement.hidden = false;
-          this.stopHuntElement.hidden = false;
-        }
-      }),
-    );
+    this.game = new WasmGameEngine(req => {
+      const huntStart = Date.now();
+      return this.huntWorker
+        .hunt(req, progress => {
+          const elapsedSec = Math.max(
+            (Date.now() - this.huntStartedAt) / 1000,
+            0.001,
+          );
+          const rate = Math.round(progress.attempts / elapsedSec);
+          this.huntBubbleMainElement.textContent = `${progress.attempts} boards · ${elapsedSec.toFixed(1)}s (${rate}/s)`;
+          if (progress.bestScore !== undefined) {
+            this.huntBubbleBestElement.textContent = `Max difficulty: ${progress.bestScore.toFixed(2)}`;
+            this.huntBubbleBestElement.hidden = false;
+          } else {
+            this.huntBubbleBestElement.hidden = true;
+          }
+          this.stopHuntElement.textContent = progress.hasBestBoard
+            ? 'Stop & Play Best'
+            : 'Cancel';
+          if (this.bodyElement.classList.contains('hunting-ui')) {
+            this.huntThoughtBubbleElement.hidden = false;
+            this.stopHuntElement.hidden = false;
+          }
+        })
+        .then(result => {
+          const durationMs = Date.now() - huntStart;
+          const attempts = result.attempts ?? 0;
+          const cellCount = req.width * req.height;
+          if (durationMs >= 150 && attempts > 0 && cellCount > 0) {
+            const measuredUsPerCell =
+              ((durationMs * 1000) / (attempts * cellCount)) *
+              this.huntWorker.workerCount;
+            if (Number.isFinite(measuredUsPerCell) && measuredUsPerCell > 0) {
+              this.usPerCell = this.usPerCell * 0.6 + measuredUsPerCell * 0.4;
+              this.updateHuntEstimate();
+            }
+          }
+          return result;
+        });
+    });
     this.usPerCell = calibrateHuntSpeed();
     this.game.addBoardListener(e => this.handleBoardEvent(e));
     this.game.addCellListener(e => this.handleCellEvent(e));
