@@ -365,37 +365,6 @@
               contradiction using only Basic and Pair logic: assume a cell is a
               mine (or safe) and follow the chain until it hits a contradiction,
               or find a cell forced in both cases.
-              <div class="board border_out mini_board_frame">
-                <div
-                  class="minefield border_in mini_board"
-                  style="--board-width: 3"
-                >
-                  <span class="cell closed"></span>
-                  <span class="cell closed"></span>
-                  <span class="cell open n1">1</span>
-                  <span class="cell closed"></span>
-                  <span class="cell open n2">2</span>
-                  <span class="cell closed"></span>
-                  <span class="cell closed hint_safe"></span>
-                  <span class="cell closed"></span>
-                  <span class="cell closed hint_safe"></span>
-                  <span class="cell open n1">1</span>
-                  <span class="cell closed"></span>
-                  <span class="cell open n1">1</span>
-                </div>
-              </div>
-            </li>
-            <li>
-              <strong>Complex:</strong>
-              <a
-                class="practice_link"
-                href="./?practice=complex"
-                title="Can be slow to generate"
-                >Practice &rarr;</a
-              >
-              Deep multi-clue (4+ clues) deductions that go beyond 3-clue
-              patterns and simple trial and contradiction (practice boards can
-              be slow to generate).
               <div class="mini_boards_row">
                 <div class="board border_out mini_board_frame">
                   <div
@@ -403,16 +372,16 @@
                     style="--board-width: 3"
                   >
                     <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed"></span>
                     <span class="cell open n2">2</span>
                     <span class="cell closed"></span>
-                    <span class="cell closed"></span>
-                    <span class="cell open n3">3</span>
-                    <span class="cell closed"></span>
                     <span class="cell closed hint_safe"></span>
-                    <span class="cell closed hint_mine"></span>
+                    <span class="cell closed"></span>
                     <span class="cell closed hint_safe"></span>
                     <span class="cell open n1">1</span>
-                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed"></span>
                     <span class="cell open n1">1</span>
                   </div>
                 </div>
@@ -448,6 +417,66 @@
                     <span class="cell closed hint_safe"></span>
                   </div>
                 </div>
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 4"
+                  >
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed hint_mine"></span>
+                  </div>
+                </div>
+              </div>
+            </li>
+            <li>
+              <strong>Complex:</strong>
+              <a
+                class="practice_link"
+                href="./?practice=complex"
+                title="Can be slow to generate"
+                >Practice &rarr;</a
+              >
+              Deep multi-clue (4+ clues) deductions that go beyond 3-clue
+              patterns and simple trial and contradiction (practice boards can
+              be slow to generate).
+              <div class="mini_boards_row">
+                <div class="board border_out mini_board_frame">
+                  <div
+                    class="minefield border_in mini_board"
+                    style="--board-width: 3"
+                  >
+                    <span class="cell closed"></span>
+                    <span class="cell open n2">2</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed"></span>
+                    <span class="cell open n3">3</span>
+                    <span class="cell closed"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell closed hint_mine"></span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell open n1">1</span>
+                    <span class="cell closed hint_safe"></span>
+                    <span class="cell open n1">1</span>
+                  </div>
+                </div>
               </div>
             </li>
           </ul>
@@ -469,10 +498,9 @@
               level or choose <em>Exit Practice</em>.
             </li>
             <li>
-              <strong>Hell-mode enforcement:</strong> Non-inferred clicks fail
-              just like <em>Hell</em> mode so you can't guess your way past the
-              pattern you're practicing (your saved Fate setting is restored
-              when you exit).
+              <strong>No-guess enforcement:</strong> Non-inferred clicks fail
+              (similar to <em>Hell</em> mode) so you can't guess your way past
+              the pattern you're practicing.
             </li>
             <li>
               <strong>Monocle emoji (🧐):</strong> Shown on the reset button
@@ -484,9 +512,8 @@
             </li>
             <li>
               <strong>Exit Practice:</strong> Choose <em>Exit Practice</em> in
-              the Practice badge menu (or toggle the top-left target button or
-              use <em>Exit Practice</em> in the Board menu) to return
-              immediately to normal play.
+              the Practice badge menu (or use <em>Exit Practice</em> in the
+              Board menu) to return immediately to normal play.
             </li>
             <li>
               <strong>Direct links &amp; sharing:</strong> The
@@ -538,7 +565,7 @@
               <strong>No Guess:</strong> Generates boards that can be solved
               entirely by logic without guessing (forces <em>Open Area</em>).
               Selecting any Difficulty Score or Difficulty Level filter also
-              enables No Guess.
+              forces No Guess.
             </li>
             <li>
               <strong>Multi-worker search:</strong> Uses parallel Web Workers to
