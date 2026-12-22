@@ -176,6 +176,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly mobileLongPressMsElement: HTMLInputElement;
   private readonly mobileControlsBar: HTMLElement;
   private readonly mobileFlagModeButton: HTMLButtonElement;
+  private readonly mobileUndoButton: HTMLButtonElement;
   private readonly mobileHintToggleButton: HTMLButtonElement;
   private readonly mobileZoomOutButton: HTMLButtonElement;
   private readonly mobileZoomInButton: HTMLButtonElement;
@@ -235,6 +236,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private cellMouseReleasedButtons = 0;
   private suppressNextCellMouseUp = false;
   private mobileFlagMode = false;
+  private undoDepth = 0;
   private boardZoom = 1;
   private activePracticeLevel?: number;
   private lastPracticeLevel = 2;
@@ -463,6 +465,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.mobileLongPressMsElement = elements.mobileLongPressMsElement;
     this.mobileControlsBar = elements.mobileControlsBar;
     this.mobileFlagModeButton = elements.mobileFlagModeButton;
+    this.mobileUndoButton = elements.mobileUndoButton;
     this.mobileHintToggleButton = elements.mobileHintToggleButton;
     this.mobileZoomOutButton = elements.mobileZoomOutButton;
     this.mobileZoomInButton = elements.mobileZoomInButton;
@@ -688,6 +691,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
     });
     this.mobileFlagModeButton.addEventListener('click', () => {
       this.setMobileFlagMode(!this.mobileFlagMode);
+    });
+    this.mobileUndoButton.addEventListener('click', () => {
+      if (this.undoDepth > 0 && this.allowUndoElement.checked) {
+        this.stopAutoPlay();
+        this.win.history.back();
+      }
     });
     this.mobileHintToggleButton.addEventListener('click', () => {
       if (!this.hintController.hasEnabledHintTypes()) {
@@ -1860,6 +1869,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private handlePlayStyleChange(e: Event) {
     if (e.defaultPrevented) return;
+    this.syncMobileUndoButton();
     this.saveState();
     e.preventDefault();
   }
@@ -1938,9 +1948,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     if (this.allowUndoElement.checked || (initialSearch?.length ?? 0) <= 1) {
       this.win.history.pushState({}, '', url);
+      this.undoDepth++;
     } else {
       this.win.history.replaceState({}, '', url);
     }
+    this.syncMobileUndoButton();
   }
 
   /** Rebuild the Mine Field */
@@ -2407,6 +2419,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.syncMobileHintOverlays();
     this.syncOverScroll();
     this.updateMobileFlagModeButton();
+    this.syncMobileUndoButton();
     this.settingsMenu?.ensureState();
   }
 
@@ -2428,6 +2441,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
       ? 300
       : Math.min(Math.max(Math.round(ms), 150), 1500);
     this.mobileLongPressMsElement.value = String(clamped);
+  }
+
+  private syncMobileUndoButton() {
+    const visible =
+      this.mobileControlsElement.checked && this.allowUndoElement.checked;
+    this.mobileUndoButton.hidden = !visible;
+    this.mobileUndoButton.disabled =
+      !visible || this.undoDepth <= 0 || !this.game.isStarted();
   }
 
   private updateMobileFlagModeButton() {
@@ -2895,6 +2916,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const boardIdWorker = new BoardIdWorker();
 
     this.win.addEventListener('popstate', () => {
+      this.undoDepth = Math.max(0, this.undoDepth - 1);
+      this.syncMobileUndoButton();
       this.stopAutoPlay(true);
       const url = new URL(location.href);
       const boardId = url.searchParams.get('board_id');
@@ -3145,6 +3168,9 @@ function getDocumentElements(win: Window) {
   ) as HTMLElement;
   const mobileFlagModeButton = window.document.getElementById(
     'mobile_flag_mode',
+  ) as HTMLButtonElement;
+  const mobileUndoButton = window.document.getElementById(
+    'mobile_undo',
   ) as HTMLButtonElement;
   const mobileHintToggleButton = window.document.getElementById(
     'mobile_hint_toggle',
@@ -3521,6 +3547,7 @@ function getDocumentElements(win: Window) {
     mobileLongPressMsElement,
     mobileControlsBar,
     mobileFlagModeButton,
+    mobileUndoButton,
     mobileHintToggleButton,
     mobileZoomOutButton,
     mobileZoomInButton,

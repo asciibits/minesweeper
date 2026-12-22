@@ -289,7 +289,7 @@ describe('Menu tab navigation', () => {
       'advanced_criteria_toggle',
       'width',
       'expert_preset',
-      '',
+      'board_menu_pulldown',
     ]);
     expect(f.menu.isOpen()).toBe(false);
   });

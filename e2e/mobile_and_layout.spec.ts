@@ -1,5 +1,10 @@
 import {expect, test} from '@playwright/test';
-import {gotoGame, selectBeginnerPreset, trackPageErrors} from './helpers';
+import {
+  gotoGame,
+  selectBeginnerPreset,
+  startGameAt,
+  trackPageErrors,
+} from './helpers';
 
 test.describe('Mobile touch bar, over-scroll & layout', () => {
   test('auto-enables mobile bar on touch viewport, toggles flag mode and zooms', async ({
@@ -93,5 +98,55 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
     await expect(page.locator('#practice_mode_badge')).toBeVisible();
 
     expect(errors).toEqual([]);
+  });
+
+  test('shows mobile Undo button only when Touch + Back-button undo are enabled and keeps Flag at the edge', async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({
+      viewport: {width: 390, height: 844},
+      hasTouch: true,
+      isMobile: true,
+      baseURL,
+    });
+    const page = await context.newPage();
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+    await selectBeginnerPreset(page);
+
+    // Visible with default Back-button undo enabled, disabled before first move.
+    await expect(page.locator('#mobile_undo')).toBeVisible();
+    await expect(page.locator('#mobile_undo')).toBeDisabled();
+
+    // Flag button stays closest to the outer edge on Right (default) and Left.
+    const flagRightBox = await page.locator('#mobile_flag_mode').boundingBox();
+    const undoRightBox = await page.locator('#mobile_undo').boundingBox();
+    expect(flagRightBox!.x).toBeGreaterThan(undoRightBox!.x);
+
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    await page.locator('label[for="mobile_side_left"]').click();
+    await page.keyboard.press('Escape');
+    const flagLeftBox = await page.locator('#mobile_flag_mode').boundingBox();
+    const undoLeftBox = await page.locator('#mobile_undo').boundingBox();
+    expect(flagLeftBox!.x).toBeLessThan(undoLeftBox!.x);
+
+    // Starting a game enables Undo; clicking it undoes back to unstarted board.
+    await startGameAt(page, 4, 4);
+    await expect(page.locator('#mobile_undo')).toBeEnabled();
+    await page.locator('#mobile_undo').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bin_progress\b/);
+    await expect(page.locator('#mobile_undo')).toBeDisabled();
+
+    // Disabling Back-button undo hides the Undo button.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#play_style_toggle').click();
+    await page.locator('label[for="allow_undo"].switch').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#mobile_undo')).toBeHidden();
+
+    expect(errors).toEqual([]);
+    await context.close();
   });
 });
