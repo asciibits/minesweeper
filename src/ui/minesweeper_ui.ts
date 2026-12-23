@@ -42,9 +42,11 @@ import {
   PRACTICE_LEVEL_LABELS,
   buildBoardUrl,
   buildShareUrl,
+  parseBuilderParam,
   parsePracticeParam,
   parseStartParam,
 } from './url_share_controller.js';
+import {BoardBuilderController} from './board_builder.js';
 import {Menu, hide, isVisible, show} from './menu.js';
 import {HintController} from './hint_controller.js';
 import {BoardCriteriaController} from './board_criteria_controller.js';
@@ -64,6 +66,7 @@ export async function initUi(win: Window) {
   const timing = url.searchParams.get('timing') ?? undefined;
   const startPos = parseStartParam(url.searchParams.get('start'));
   const practiceLevel = parsePracticeParam(url.searchParams.get('practice'));
+  const builderMode = parseBuilderParam(url.searchParams.get('builder'));
   if (boardId) {
     const viewState = url.searchParams.get('view_state') ?? undefined;
     ui = new MinesweeperUi(
@@ -74,6 +77,7 @@ export async function initUi(win: Window) {
       timing,
       startPos,
       practiceLevel,
+      builderMode,
     );
   } else if (view) {
     ui = new MinesweeperUi(
@@ -84,6 +88,7 @@ export async function initUi(win: Window) {
       timing,
       startPos,
       practiceLevel,
+      builderMode,
     );
   } else {
     ui = new MinesweeperUi(
@@ -94,6 +99,7 @@ export async function initUi(win: Window) {
       undefined,
       startPos,
       practiceLevel,
+      builderMode,
     );
   }
 
@@ -139,6 +145,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly resetCriteriaElement: HTMLButtonElement;
   private readonly boardConfigMenu: Menu;
   private readonly practiceConfigMenu: Menu;
+  private readonly builderConfigMenu: Menu;
+  private readonly boardMenuPin: HTMLButtonElement;
+  private readonly builderMenu: HTMLElement;
+  private readonly builderToggleBtn: HTMLButtonElement;
+  private readonly builder: BoardBuilderController;
   private readonly practiceLevelButtons: HTMLButtonElement[];
   private readonly practiceToggleButton: HTMLButtonElement;
   private readonly practiceExitButton: HTMLButtonElement;
@@ -226,6 +237,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly shareBoardCopy: HTMLButtonElement;
   private readonly shareStateCopy: HTMLButtonElement;
   private readonly shareViewCopy: HTMLButtonElement;
+  private readonly shareBuilderCopy: HTMLButtonElement;
   private readonly emojiController: EmojiController;
   private readonly autoPlay: AutoPlayController;
   private readonly inputPan: InputPanController;
@@ -243,6 +255,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private lastPracticeLevel = 2;
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
+  private builderPanelPinned = false;
   private fateMode: FateMode = 'NORMAL';
   private fateFailedTimer?: ReturnType<typeof setTimeout>;
   private readonly resourcesReady: Promise<void>;
@@ -255,6 +268,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     timing?: string,
     private readonly initialStartPos?: Position,
     initialPracticeLevel?: number,
+    initialBuilderMode = false,
   ) {
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
@@ -361,6 +375,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.resetCriteriaElement = elements.resetCriteriaElement;
     this.boardConfigMenu = elements.boardConfigMenu;
     this.practiceConfigMenu = elements.practiceConfigMenu;
+    this.builderConfigMenu = elements.builderConfigMenu;
+    this.boardMenuPin = elements.boardMenuPin;
+    this.builderMenu = elements.builderMenu;
+    this.builderToggleBtn = elements.builderToggleBtn;
     this.menuBackdrop = elements.menuBackdrop;
     this.boardMenu = elements.boardMenu;
     this.practiceMenu = elements.practiceMenu;
@@ -369,6 +387,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareBoardCopy = elements.shareBoardCopy;
     this.shareStateCopy = elements.shareStateCopy;
     this.shareViewCopy = elements.shareViewCopy;
+    this.shareBuilderCopy = elements.shareBuilderCopy;
     this.helpDialog = elements.helpDialog;
     this.practiceLevelButtons = elements.practiceLevelButtons;
     this.practiceToggleButton = elements.practiceToggleButton;
@@ -503,6 +522,21 @@ class MinesweeperUi implements EncodeBoardIdListener {
       () => this.getResetEmojiState(),
       () => this.enableEmojiAnimationsElement.checked,
     );
+    this.builder = new BoardBuilderController(win, {
+      onMineCountChanged: count => this.minesRemainingDisplay.setValue(count),
+      onDimensionsChanged: (w, h) => {
+        this.widthElement.value = String(w);
+        this.heightElement.value = String(h);
+        this.highlightActivePreset();
+      },
+      onStructuralEdit: () => {
+        if (this.activePracticeLevel !== undefined) {
+          this.setPracticeMode(undefined);
+        }
+      },
+      hasOpenOverlay: () => this.hasOpenOverlay(),
+      getActivePracticeLevel: () => this.activePracticeLevel,
+    });
     this.autoPlay = new AutoPlayController(
       win,
       this.game,
@@ -791,12 +825,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
       );
     });
 
-    this.win.addEventListener('keydown', e =>
-      this.hintController.handleKeyEvent(e, true),
-    );
-    this.win.addEventListener('keyup', e =>
-      this.hintController.handleKeyEvent(e, false),
-    );
+    this.win.addEventListener('keydown', e => {
+      if (!this.builder.isActive()) {
+        this.hintController.handleKeyEvent(e, true);
+      }
+    });
+    this.win.addEventListener('keyup', e => {
+      if (!this.builder.isActive()) {
+        this.hintController.handleKeyEvent(e, false);
+      }
+    });
     this.win.addEventListener('mouseup', () => {
       this.cellMouseDownButtons = 0;
     });
@@ -823,21 +861,50 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.syncOverlayPause();
     };
     const onOverlayClose = () => this.syncOverlayPause();
-    elements.boardConfigMenu.setOnToggle(keyboard =>
-      toggleMenu(elements.boardConfigMenu, elements.boardMenu, keyboard),
-    );
+    elements.boardConfigMenu.setOnToggle(keyboard => {
+      if (this.builder.isActive() && this.builderPanelPinned) {
+        this.setBuilderPanelPinned(false);
+        elements.boardConfigMenu.close(false);
+        this.syncOverlayPause();
+        return;
+      }
+      toggleMenu(elements.boardConfigMenu, elements.boardMenu, keyboard);
+    });
     elements.boardConfigMenu.setOnClose(onOverlayClose);
     elements.practiceConfigMenu.setOnToggle(keyboard =>
       toggleMenu(elements.practiceConfigMenu, elements.practiceMenu, keyboard),
     );
     elements.practiceConfigMenu.setOnClose(onOverlayClose);
-    elements.settingsMenu.setOnToggle(keyboard => {
-      if (!elements.settingsMenu.isOpen()) {
-        this.updateBuilderLink('settings_open_in_builder_link');
-      }
-      toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard);
-    });
+    elements.builderConfigMenu.setOnToggle(keyboard =>
+      toggleMenu(elements.builderConfigMenu, elements.builderMenu, keyboard),
+    );
+    elements.builderConfigMenu.setOnClose(onOverlayClose);
+    elements.settingsMenu.setOnToggle(keyboard =>
+      toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard),
+    );
     elements.settingsMenu.setOnClose(onOverlayClose);
+    this.boardMenuPin.addEventListener('click', e => {
+      e.stopPropagation();
+      if (!this.builder.isActive()) return;
+      const next = !this.builderPanelPinned;
+      this.setBuilderPanelPinned(next);
+      if (next) {
+        elements.boardConfigMenu.close(false);
+      } else {
+        elements.boardConfigMenu.open(false);
+      }
+      this.syncOverlayPause();
+    });
+    this.builderToggleBtn.addEventListener('click', () => {
+      if (this.builder.isActive()) {
+        this.exitBuilderMode(true);
+      } else {
+        this.enterBuilderMode(true);
+      }
+    });
+    elements.builderExitBtn.addEventListener('click', () => {
+      this.exitBuilderMode(true);
+    });
     const wireMenuClose = (id: string, close: () => void) => {
       win.document.getElementById(id)?.addEventListener('click', e => {
         e.stopPropagation();
@@ -845,12 +912,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
       });
     };
     wireMenuClose('board_menu_close', () => {
+      if (this.builder.isActive() && this.builderPanelPinned) {
+        this.setBuilderPanelPinned(false);
+      }
       elements.boardConfigMenu.close();
       elements.boardMenuPulldown.focus();
     });
     wireMenuClose('practice_menu_close', () => {
       elements.practiceConfigMenu.close();
       elements.practiceModeBadge.focus();
+    });
+    wireMenuClose('builder_menu_close', () => {
+      elements.builderConfigMenu.close();
+      elements.builderModeBadge.focus();
     });
     wireMenuClose('settings_menu_close', () => {
       elements.settingsMenu.close();
@@ -882,7 +956,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
           elements.shareButton.focus();
           this.syncOverlayPause();
           e.preventDefault();
-        } else if (!e.shiftKey && e.target === elements.shareViewCopy) {
+        } else if (
+          !e.shiftKey &&
+          ((this.builder.isActive() &&
+            e.target === elements.shareBuilderCopy) ||
+            (!this.builder.isActive() && e.target === elements.shareViewCopy))
+        ) {
           this.hideShareMenu();
           this.syncOverlayPause();
         }
@@ -909,17 +988,24 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const defaultLabel = button.textContent ?? '';
       let resetTimer: ReturnType<typeof setTimeout> | undefined;
       button.addEventListener('click', () => {
-        const href = buildShareUrl({
-          href: this.win.location.href,
-          mode,
-          startPos:
-            this.game.getFirstClick() ?? this.hintController.startHintPos,
-          includeTiming: this.game.isComplete() || this.game.isExploded(),
-          activePracticeLevel: this.activePracticeLevel,
-          buildVisibleView:
-            mode === 'view' ? () => this.buildCurrentVisibleView() : undefined,
-        });
+        const href = this.builder.isActive()
+          ? this.builder.buildPlayableUrl(mode === 'state')
+          : buildShareUrl({
+              href: this.win.location.href,
+              mode,
+              startPos:
+                this.game.getFirstClick() ?? this.hintController.startHintPos,
+              includeTiming: this.game.isComplete() || this.game.isExploded(),
+              activePracticeLevel: this.activePracticeLevel,
+              buildVisibleView:
+                mode === 'view'
+                  ? () => this.buildCurrentVisibleView()
+                  : undefined,
+            });
         void this.win.navigator.clipboard?.writeText(href);
+        if (this.builder.isActive()) {
+          this.builder.showToast('Playable link copied!');
+        }
         button.textContent = 'Copied!';
         clearTimeout(resetTimer);
         resetTimer = setTimeout(() => {
@@ -930,6 +1016,29 @@ class MinesweeperUi implements EncodeBoardIdListener {
     wireCopyButton(elements.shareBoardCopy, 'board');
     wireCopyButton(elements.shareStateCopy, 'state');
     wireCopyButton(elements.shareViewCopy, 'view');
+    {
+      const defaultLabel = elements.shareBuilderCopy.textContent ?? '';
+      let resetTimer: ReturnType<typeof setTimeout> | undefined;
+      elements.shareBuilderCopy.addEventListener('click', () => {
+        const href = this.builder.buildBuilderUrl();
+        void this.win.navigator.clipboard?.writeText(href);
+        this.builder.showToast('Builder link copied!');
+        elements.shareBuilderCopy.textContent = 'Copied!';
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          elements.shareBuilderCopy.textContent = defaultLabel;
+        }, 1500);
+      });
+    }
+    elements.openInBuilderLink.addEventListener('click', e => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
+      this.closeDropdownOverlays();
+      this.syncOverlayPause();
+      this.enterBuilderMode(true);
+    });
     elements.pauseButton.addEventListener('click', () => this.togglePause());
     elements.menuBackdrop.addEventListener('click', e => {
       e.stopPropagation();
@@ -1027,7 +1136,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (
         (e.key === 'p' || e.key === 'P') &&
         !inTextInput &&
-        !this.hasOpenOverlay()
+        !this.hasOpenOverlay() &&
+        !this.builder.isActive()
       ) {
         e.preventDefault();
         this.togglePause();
@@ -1036,7 +1146,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       if (
         (e.key === 'g' || e.key === 'G') &&
         !inTextInput &&
-        !this.hasOpenOverlay()
+        !this.hasOpenOverlay() &&
+        !this.builder.isActive()
       ) {
         if (this.enableAutoFlagElement.checked) {
           e.preventDefault();
@@ -1048,6 +1159,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         e.code === 'Space' &&
         !inTextInput &&
         !this.hasOpenOverlay() &&
+        !this.builder.isActive() &&
         this.inputPan.hasMinefieldOverflow()
       ) {
         this.inputPan.spacePanKeyHeld = true;
@@ -1057,6 +1169,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
       if (
         !this.hasOpenOverlay() &&
+        !this.builder.isActive() &&
         this.win.document.activeElement === this.win.document.body &&
         this.previousActiveCell
       ) {
@@ -1085,7 +1198,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
     // reset related listeners
     this.resetButton.addEventListener('click', () => {
-      if (this.activePracticeLevel !== undefined) {
+      if (this.builder.isActive()) {
+        this.builder.handleReset();
+      } else if (this.activePracticeLevel !== undefined) {
         this.startPracticeGame(this.activePracticeLevel);
       } else {
         this.rebuildMineField();
@@ -1107,7 +1222,36 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.resourcesReady = this.emojiController.preloadResources();
 
     // perform the initial game build
-    if (boardId) {
+    if (initialBuilderMode) {
+      this.setPracticeMode(initialPracticeLevel);
+      let initialState: KnownBoardState | undefined;
+      if (boardId) {
+        try {
+          initialState = decodeBoardState({boardId, viewState});
+        } catch (e) {
+          console.error('Failed to decode board for Builder:', e);
+        }
+      } else if (view) {
+        try {
+          this.game.applyViewBoardState(decodeView(view), {DECODING: true});
+          initialState = this.game.getBoardState();
+        } catch (e) {
+          console.error('Failed to decode view for Builder:', e);
+        }
+      }
+      const fallbackState: KnownBoardState = initialState ?? {
+        width: 9,
+        height: 9,
+        cellData: Array.from({length: 81}, () => ({
+          isMine: false,
+          openState: 0,
+        })),
+      };
+      this.enterBuilderMode(false, fallbackState, initialStartPos);
+      void this.resourcesReady.then(() => {
+        this.minefieldBoardWrapper.classList.remove('blank');
+      });
+    } else if (boardId) {
       this.setPracticeMode(initialPracticeLevel);
       this.rebuildMineField(
         boardId,
@@ -1325,6 +1469,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       isVisible(this.shareMenu) ||
       this.boardConfigMenu.isOpen() ||
       this.practiceConfigMenu.isOpen() ||
+      this.builderConfigMenu.isOpen() ||
       this.settingsMenu.isOpen()
     );
   }
@@ -1336,6 +1481,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private syncOverlayPause(): void {
     this.menuBackdrop.hidden = !this.hasOpenDropdown();
     this.emojiController.syncStaticEmojiVisibility();
+    if (this.builder.isActive()) {
+      return;
+    }
     if (this.hasOpenOverlay()) {
       if (!this.isPaused()) {
         this.pauseGame();
@@ -1355,6 +1503,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (except !== this.practiceMenu) {
       this.practiceConfigMenu.close(false);
     }
+    if (except !== this.builderMenu) {
+      this.builderConfigMenu.close(false);
+    }
     if (except !== this.settingsMenuElement) {
       this.settingsMenu.close(false);
     }
@@ -1371,17 +1522,131 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.syncOverlayPause();
   }
 
+  private setBuilderPanelPinned(pinned: boolean): void {
+    this.builderPanelPinned = pinned;
+    this.bodyElement.classList.toggle('builder-panel-pinned', pinned);
+    this.boardMenuPin.setAttribute('aria-pressed', String(pinned));
+    this.boardConfigMenu.ensureState();
+  }
+
+  private enterBuilderMode(
+    pushHistory: boolean,
+    stateOverride?: KnownBoardState,
+    startPosOverride?: Position,
+  ): void {
+    this.stopAutoPlay(true);
+    this.clearHintOverlays();
+    this.closeDropdownOverlays();
+    if (this.helpDialog.open) {
+      this.helpDialog.close();
+    }
+    this.pausedByOverlay = false;
+    this.bodyElement.classList.remove('paused');
+    this.game.pause();
+
+    const state = stateOverride ?? this.game.getBoardState();
+    const startPos =
+      startPosOverride ??
+      (this.game.isStarted()
+        ? this.game.getFirstClick()
+        : this.hintController.startHintPos);
+
+    this.builder.activate(state, startPos);
+    this.builderToggleBtn.setAttribute('aria-pressed', 'true');
+    this.builderToggleBtn.title = 'Play this board';
+    this.builderToggleBtn.setAttribute('aria-label', 'Play this board');
+    this.timerDisplay.setValue('---');
+    this.setBuilderPanelPinned(this.win.innerWidth > 820);
+    this.boardConfigMenu.ensureState();
+    this.builderConfigMenu.ensureState();
+    this.syncResetEmojiAnimation();
+    this.syncOverlayPause();
+
+    if (pushHistory) {
+      this.win.history.pushState({}, '', this.builder.buildBuilderUrl());
+    }
+  }
+
+  private exitBuilderMode(pushHistory: boolean): void {
+    if (!this.builder.isActive()) {
+      return;
+    }
+    const {state, startPos, dirty} = this.builder.deactivate();
+    this.setBuilderPanelPinned(false);
+    this.builderConfigMenu.close(false);
+    this.closeDropdownOverlays();
+
+    if (dirty && this.activePracticeLevel !== undefined) {
+      this.setPracticeMode(undefined);
+    }
+
+    this.builderToggleBtn.setAttribute('aria-pressed', 'false');
+    this.builderToggleBtn.title = 'Edit this board in Board Builder';
+    this.builderToggleBtn.setAttribute(
+      'aria-label',
+      'Edit this board in Board Builder',
+    );
+
+    this.hintController.startHintPos = startPos;
+    this.game.applyBoardState(state, {DECODING: true});
+    // Reset timing after structural edits; otherwise seamlessly resume the
+    // paused clock from where Play left off.
+    if (dirty) {
+      this.game.setTiming(
+        0,
+        this.game.isStarted() &&
+          !this.game.isComplete() &&
+          !this.game.isExploded()
+          ? Date.now()
+          : undefined,
+      );
+    } else {
+      this.game.resume();
+    }
+    // Always rebuild the DOM from the engine state so Builder-only classes
+    // (.open/.mine in Mines mode, .translucent_count, data-count, .selected)
+    // are wiped even when `applyBoardState` reuses the existing WASM board.
+    this.resetBoard();
+    this.syncDomCellsFromGame();
+    this.syncBoardStateUi(false);
+    if (!this.game.isStarted()) {
+      this.applyStartHint();
+    } else {
+      this.clearStartHint();
+    }
+    this.boardConfigMenu.ensureState();
+    this.syncResetEmojiAnimation();
+    this.syncOverlayPause();
+
+    if (pushHistory) {
+      const encoded = encodeBoardState(this.game.getBoardState());
+      const {url} = buildBoardUrl({
+        href: this.win.location.href,
+        state: encoded,
+        accumulatedElapsedTime: this.game.getAccumulatedElapsedTime(),
+        startTime: this.game.getStartTime(),
+        activePracticeLevel: this.activePracticeLevel,
+        builderMode: false,
+      });
+      this.win.history.pushState({}, '', url);
+    }
+  }
+
   private updateBuilderLink(id: string): HTMLAnchorElement | null {
     const builderLink = this.win.document.getElementById(
       id,
     ) as HTMLAnchorElement | null;
     if (builderLink) {
-      const target = new URL('./board_builder.html', this.win.location.href);
+      const target = new URL(this.win.location.href);
+      target.searchParams.set('builder', '1');
+      target.searchParams.delete('timing');
       if (this.game.isStarted()) {
         const encoded = encodeBoardState(this.game.getBoardState());
         target.searchParams.set('board_id', encoded.boardId);
         if (encoded.viewState) {
           target.searchParams.set('view_state', encoded.viewState);
+        } else {
+          target.searchParams.delete('view_state');
         }
       }
       builderLink.href = target.toString();
@@ -1390,14 +1655,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private showShareMenu(): void {
+    const isBuilder = this.builder.isActive();
     const builderLink = this.updateBuilderLink('open_in_builder_link');
     if (builderLink) {
-      builderLink.tabIndex = 0;
+      builderLink.tabIndex = isBuilder ? -1 : 0;
     }
     show(this.shareMenu);
     this.shareBoardCopy.tabIndex = 0;
     this.shareStateCopy.tabIndex = 0;
-    this.shareViewCopy.tabIndex = 0;
+    this.shareViewCopy.tabIndex = isBuilder ? -1 : 0;
+    this.shareBuilderCopy.tabIndex = isBuilder ? 0 : -1;
     this.shareBoardCopy.focus();
   }
 
@@ -1412,6 +1679,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareBoardCopy.tabIndex = -1;
     this.shareStateCopy.tabIndex = -1;
     this.shareViewCopy.tabIndex = -1;
+    this.shareBuilderCopy.tabIndex = -1;
   }
 
   private buildCurrentVisibleView(): {
@@ -1754,7 +2022,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         break;
       case 'Tab':
         if (event.shiftKey) {
-          this.resetButton.focus();
+          this.builderToggleBtn.focus();
           event.preventDefault();
         }
         return;
@@ -1812,6 +2080,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private handleConfigChangeEvent(e: Event) {
     if (e.defaultPrevented) return;
+
+    if (this.builder.isActive()) {
+      if (e.target === this.widthElement || e.target === this.heightElement) {
+        this.builder.handleResize(
+          this.widthElement.valueAsNumber,
+          this.heightElement.valueAsNumber,
+        );
+      }
+      e.preventDefault();
+      return;
+    }
 
     this.highlightActivePreset();
     this.syncBbbvBounds();
@@ -1962,6 +2241,36 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.previousActiveCell = cell;
     if (cell) {
       cell.tabIndex = 0;
+    }
+  }
+
+  private syncDomCellsFromGame(): void {
+    const w = this.game.getWidth();
+    const h = this.game.getHeight();
+    const exploded = this.game.isExploded();
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const cell = this.game.getCellState({x, y});
+        const elem = this.getCellElement({x, y});
+        if (!elem || cell.isWall) {
+          continue;
+        }
+        if (cell.isOpened) {
+          elem.classList.remove('closed');
+          elem.classList.add('open');
+          if (cell.value < 0) {
+            elem.classList.add('mine');
+          } else if (!exploded) {
+            elem.textContent = cell.value.toString();
+            elem.classList.add('n' + cell.value);
+          }
+        } else if (cell.isFlagged) {
+          elem.classList.add('flagged');
+        }
+        if (cell.isWrong) {
+          elem.classList.add('wrong');
+        }
+      }
     }
   }
 
@@ -2448,6 +2757,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     }
     return {
       animationsEnabled: this.enableEmojiAnimationsElement.checked,
+      overrideEmoji: this.builder?.isActive() ? 'hammer_and_wrench' : undefined,
       isHuntingUi: clz.contains('hunting-ui'),
       isPaused: this.isPaused(),
       isExploded: this.game.isExploded(),
@@ -2480,6 +2790,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private syncMobileHintOverlays() {
+    if (this.builder.isActive()) {
+      return;
+    }
     this.hintController.syncMobileOverlays();
   }
 
@@ -2934,6 +3247,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private startPracticeGame(targetLevel: number, retriesLeft = 5) {
+    if (this.builder.isActive()) {
+      this.exitBuilderMode(false);
+    }
     const width = PRACTICE_WIDTH;
     const height = PRACTICE_HEIGHT;
     const mines = PRACTICE_MINES;
@@ -3061,12 +3377,50 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const boardId = url.searchParams.get('board_id');
       const viewState = url.searchParams.get('view_state') ?? undefined;
       const view = url.searchParams.get('view') ?? undefined;
-      this.hintController.startHintPos = parseStartParam(
-        url.searchParams.get('start'),
-      );
+      const startParam = parseStartParam(url.searchParams.get('start'));
+      const builderMode = parseBuilderParam(url.searchParams.get('builder'));
+      this.hintController.startHintPos = startParam;
       const practiceLevel = parsePracticeParam(
         url.searchParams.get('practice'),
       );
+      if (builderMode) {
+        this.setPracticeMode(practiceLevel);
+        let decodedState: KnownBoardState | undefined;
+        if (boardId) {
+          try {
+            decodedState = decodeBoardState({boardId, viewState});
+          } catch (e) {
+            console.error('Failed to decode board for Builder:', e);
+          }
+        }
+        const nextState: KnownBoardState = decodedState ?? {
+          width: 9,
+          height: 9,
+          cellData: Array.from({length: 81}, () => ({
+            isMine: false,
+            openState: 0,
+          })),
+        };
+        if (this.builder.isActive()) {
+          this.builder.loadFromState(nextState, startParam);
+        } else {
+          this.enterBuilderMode(false, nextState, startParam);
+        }
+        return;
+      }
+      if (this.builder.isActive()) {
+        this.builder.deactivate();
+        this.setBuilderPanelPinned(false);
+        this.builderConfigMenu.close(false);
+        this.builderToggleBtn.setAttribute('aria-pressed', 'false');
+        this.builderToggleBtn.title = 'Edit this board in Board Builder';
+        this.builderToggleBtn.setAttribute(
+          'aria-label',
+          'Edit this board in Board Builder',
+        );
+        this.resetBoard();
+        this.syncDomCellsFromGame();
+      }
       if (boardId) {
         this.setPracticeMode(practiceLevel);
         boardIdWorker.requestDecode({boardId, viewState});
@@ -3379,9 +3733,39 @@ function getDocumentElements(win: Window) {
   const menuHelpButton = window.document.getElementById(
     'menu_help_button',
   ) as HTMLButtonElement;
-  const settingsOpenInBuilderLink = window.document.getElementById(
-    'settings_open_in_builder_link',
+  const openInBuilderLink = window.document.getElementById(
+    'open_in_builder_link',
   ) as HTMLAnchorElement;
+  const shareBuilderCopy = window.document.getElementById(
+    'share_builder_copy',
+  ) as HTMLButtonElement;
+  const builderToggleBtn = window.document.getElementById(
+    'builder_toggle_btn',
+  ) as HTMLButtonElement;
+  const builderMenu = window.document.getElementById(
+    'builder_menu',
+  ) as HTMLElement;
+  const builderModeBadge = window.document.getElementById(
+    'builder_mode_badge',
+  ) as HTMLButtonElement;
+  const builderMenuClose = window.document.getElementById(
+    'builder_menu_close',
+  ) as HTMLButtonElement;
+  const builderExitBtn = window.document.getElementById(
+    'builder_exit_btn',
+  ) as HTMLButtonElement;
+  const boardMenuPin = window.document.getElementById(
+    'board_menu_pin',
+  ) as HTMLButtonElement;
+  const builderAutoFlood = window.document.getElementById(
+    'builder_auto_flood',
+  ) as HTMLInputElement;
+  const builderTouchPaint = window.document.getElementById(
+    'builder_touch_paint',
+  ) as HTMLInputElement;
+  const builderTouchPan = window.document.getElementById(
+    'builder_touch_pan',
+  ) as HTMLInputElement;
   const pauseButton = window.document.getElementById(
     'pause_button',
   ) as HTMLButtonElement;
@@ -3560,7 +3944,7 @@ function getDocumentElements(win: Window) {
   ) as HTMLButtonElement;
 
   const boardConfigMenu = new Menu(boardMenu, boardMenuPulldown, [
-    [boardMenuClose],
+    [boardMenuPin, boardMenuClose],
     [boardPracticeExitButton],
     [expertPreset, intermediatePreset, beginnerPreset],
     [widthElement, heightElement, mineCountElement],
@@ -3573,12 +3957,19 @@ function getDocumentElements(win: Window) {
     [bbbvMinElement, bbbvMaxElement],
     ...difficultyLevelElements.map(el => [el]),
     [resetCriteriaElement],
+    [builderAutoFlood],
+    [builderTouchPaint, builderTouchPan],
   ]);
 
   const practiceConfigMenu = new Menu(practiceMenu, practiceModeBadge, [
     [practiceMenuClose],
     practiceLevelButtons,
     [practiceExitButton],
+  ]);
+
+  const builderConfigMenu = new Menu(builderMenu, builderModeBadge, [
+    [builderMenuClose],
+    [builderExitBtn],
   ]);
 
   const settingsMenu = new Menu(settingsMenuElement, settingsMenuPulldown, [
@@ -3609,7 +4000,7 @@ function getDocumentElements(win: Window) {
     [emojiToggle],
     [enableHintFaceElement],
     [enableEmojiAnimationsElement],
-    [menuHelpButton, settingsOpenInBuilderLink],
+    [menuHelpButton],
   ]);
 
   return {
@@ -3617,6 +4008,14 @@ function getDocumentElements(win: Window) {
     menuBackdrop,
     boardMenu,
     boardMenuPulldown,
+    boardMenuPin,
+    builderMenu,
+    builderModeBadge,
+    builderConfigMenu,
+    builderExitBtn,
+    builderToggleBtn,
+    openInBuilderLink,
+    shareBuilderCopy,
     settingsMenuElement,
     settingsMenuPulldown,
     boardConfigMenu,

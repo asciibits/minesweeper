@@ -5,14 +5,12 @@ rm -rf docs
 
 TS_TO_BUNDLE=(
   src/ui/index.ts
-  src/ui/board_builder_entry.ts
   src/ui/board_id_worker_entry.ts
   src/ui/hunt_worker_entry.ts
 )
 
 CSS_TO_MINIFY=(
   ui/minestyle.css
-  ui/board_builder.css
 )
 
 FILES_TO_COPY=(
@@ -71,7 +69,6 @@ SVGS_TO_MINIFY=(
 HTMLS_TO_MINIFY=(
   ui/index.html
   ui/help.html
-  ui/board_builder.html
 )
 
 npx esbuild "${TS_TO_BUNDLE[@]}" --bundle --splitting --minify --format=esm --alias:xmlhttprequest=./src/util/xmlhttprequest_shim.ts --alias:lottie-web=lottie-web/build/player/lottie_canvas --outdir=docs

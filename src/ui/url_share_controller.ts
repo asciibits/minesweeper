@@ -56,6 +56,20 @@ export function parseStartParam(raw: string | null): Position | undefined {
   return {x: Number(match[1]), y: Number(match[2])};
 }
 
+export function parseBuilderParam(raw: string | null): boolean {
+  if (!raw) return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '1' || normalized === 'true';
+}
+
+export function syncBuilderUrlParam(url: URL, builderMode: boolean): void {
+  if (builderMode) {
+    url.searchParams.set('builder', '1');
+  } else {
+    url.searchParams.delete('builder');
+  }
+}
+
 /**
  * Shared helper ensuring the `practice=` query parameter matches current
  * Practice Mode state.
@@ -79,6 +93,8 @@ export interface BoardUrlUpdateOptions {
   accumulatedElapsedTime: number;
   startTime?: number;
   activePracticeLevel?: number;
+  builderMode?: boolean;
+  startPos?: Position;
 }
 
 /** Builds the updated game URL for `history.pushState` / `history.replaceState`. */
@@ -96,10 +112,12 @@ export function buildBoardUrl(options: BoardUrlUpdateOptions): {
     } else {
       url.searchParams.delete('view_state');
     }
-    const timing = encodeTiming({
-      accumulatedElapsedTime: options.accumulatedElapsedTime,
-      startTime: options.startTime,
-    });
+    const timing = options.builderMode
+      ? undefined
+      : encodeTiming({
+          accumulatedElapsedTime: options.accumulatedElapsedTime,
+          startTime: options.startTime,
+        });
     if (timing) {
       url.searchParams.set('timing', timing);
     } else {
@@ -111,9 +129,17 @@ export function buildBoardUrl(options: BoardUrlUpdateOptions): {
     url.searchParams.delete('timing');
   }
   syncPracticeUrlParam(url, options.activePracticeLevel);
+  syncBuilderUrlParam(url, !!options.builderMode);
   url.searchParams.delete('elapsed_time');
   url.searchParams.delete('start_time');
-  url.searchParams.delete('start');
+  if (options.builderMode && options.startPos) {
+    url.searchParams.set(
+      'start',
+      `${options.startPos.x},${options.startPos.y}`,
+    );
+  } else {
+    url.searchParams.delete('start');
+  }
   return {url, changed: initialSearch !== url.search, initialSearch};
 }
 

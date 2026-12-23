@@ -214,18 +214,18 @@ test.describe('Advanced flows & regressions', () => {
     expect(errors).toEqual([]);
   });
 
-  test('board_builder.html renders Board Mode, edits mines/walls/openings, syncs URL & undo/redo', async ({
+  test('integrated Board Builder (?builder=1) edits mines/walls/openings, syncs URL & undo/redo', async ({
     page,
   }) => {
     const errors = trackPageErrors(page);
-    const response = await page.goto('/board_builder.html');
+    const response = await page.goto('/?builder=1');
     expect(response?.status()).toBe(200);
-    await expect(page).toHaveTitle('Board Builder');
-    await expect(page.locator('#builder_panel')).toBeVisible();
-    await expect(page.locator('#builder_grid .cell')).toHaveCount(81);
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
+    await expect(page.locator('#board_menu')).toBeVisible();
+    await expect(page.locator('#minefield .cell')).toHaveCount(81);
 
     // Place a mine at (0,0) with default left brush.
-    const c00 = page.locator('#builder_grid .cell[data-index="0"]');
+    const c00 = page.locator('#minefield .cell[data-index="0"]');
     await c00.click();
     await expect(c00).toHaveClass(/\bmine\b/);
     await expect(page).toHaveURL(/board_id=/);
@@ -235,7 +235,7 @@ test.describe('Advanced flows & regressions', () => {
     await page
       .locator('#builder_palette .builder_brush[data-brush="WALL"]')
       .click();
-    const c10 = page.locator('#builder_grid .cell[data-index="1"]');
+    const c10 = page.locator('#minefield .cell[data-index="1"]');
     await c10.click();
     await expect(c10).toHaveClass(/\bwall\b/);
 
@@ -243,17 +243,16 @@ test.describe('Advanced flows & regressions', () => {
     await page
       .locator('#builder_palette .builder_brush[data-brush="START"]')
       .click();
-    const c55 = page.locator('#builder_grid .cell[data-index="50"]');
+    const c55 = page.locator('#minefield .cell[data-index="50"]');
     await c55.click();
     await expect(c55).toHaveClass(/\bstart_hint\b/);
     await expect(page).toHaveURL(/start=5%2C5|start=5,5/);
     await expect(page.locator('#board_stats')).toContainText(/No-Guess/i);
     await expect(page.locator('#board_stats')).toContainText(/Peak:/i);
 
-    // Switch to Openings sub-mode: walls bleed through, translucent counts appear.
-    await page.locator('label[for="builder_submode_openings"]').click();
+    // Unified Board Mode keeps walls visible and shows translucent counts on closed cells.
     await expect(c10).toHaveClass(/\bwall\b/);
-    const c01 = page.locator('#builder_grid .cell[data-index="9"]');
+    const c01 = page.locator('#minefield .cell[data-index="9"]');
     await expect(c01).toHaveClass(/\btranslucent_count\b/);
 
     // Verify shared Settings menu opens and switches theme.
@@ -265,10 +264,10 @@ test.describe('Advanced flows & regressions', () => {
     await expect(page.locator('#settings_menu')).not.toHaveClass(/\bactive\b/);
 
     // Undo removes start cell via browser history.
-    await page.keyboard.press('Control+z');
+    await page.goBack();
     await expect(c55).not.toHaveClass(/\bstart_hint\b/);
     // Redo restores it.
-    await page.keyboard.press('Control+Shift+z');
+    await page.goForward();
     await expect(c55).toHaveClass(/\bstart_hint\b/);
 
     expect(errors).toEqual([]);

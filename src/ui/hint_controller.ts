@@ -2,6 +2,16 @@ import {GameEngine, Position} from '../minesweeper/game_engine.js';
 
 export type HintModifierKey = 'Shift' | 'Control' | 'Alt' | 'Meta';
 
+/** Formats a mine probability in `[0, 1]` for `[data-prob]` badges. */
+export function formatProbabilityLabel(
+  p: number,
+  isEstimated: boolean,
+): string {
+  const baseLabel =
+    p < 0.01 ? '<1' : p > 0.99 ? '>99' : String(Math.round(p * 100));
+  return isEstimated ? `${baseLabel}?` : baseLabel;
+}
+
 export interface HintElements {
   bodyElement: HTMLBodyElement;
   enableSingleHintElement: HTMLInputElement;
@@ -240,11 +250,9 @@ export class HintController {
         }
         continue;
       }
-      const baseLabel =
-        p < 0.01 ? '<1' : p > 0.99 ? '>99' : String(Math.round(p * 100));
       elem.setAttribute(
         'data-prob',
-        probInfo.isEstimated ? `${baseLabel}?` : baseLabel,
+        formatProbabilityLabel(p, probInfo.isEstimated),
       );
     }
   }

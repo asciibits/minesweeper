@@ -61,15 +61,26 @@
       <div class="menu_content">
         <div class="menu_header">
           <span class="menu_header_title">Board</span>
-          <button
-            type="button"
-            id="board_menu_close"
-            class="help_close_button menu_close_button"
-            aria-label="Close Board menu"
-            tabindex="-1"
-          >
-            &times;
-          </button>
+          <div class="menu_header_actions">
+            <button
+              type="button"
+              id="board_menu_pin"
+              class="help_close_button menu_pin_button"
+              aria-label="Pin Board panel"
+              aria-pressed="false"
+              title="Pin or unpin Board panel"
+              tabindex="-1"
+            ></button>
+            <button
+              type="button"
+              id="board_menu_close"
+              class="help_close_button menu_close_button"
+              aria-label="Close Board menu"
+              tabindex="-1"
+            >
+              &times;
+            </button>
+          </div>
         </div>
         <div class="in_progress_message">
           <em>Note:</em> Changes will apply to next game
@@ -486,6 +497,62 @@
             </button>
           </div>
         </fieldset>
+        <fieldset id="builder_mode_section" class="builder_section">
+          <legend>Board Builder</legend>
+          <div
+            id="builder_palette"
+            class="builder_palette"
+            role="group"
+            aria-label="Brush palette"
+          ></div>
+
+          <p class="builder_palette_hint">
+            Click a swatch for <strong>L</strong>, right-click for
+            <strong>R</strong>, middle-click for <strong>M</strong>. Scroll over
+            the palette to cycle <strong>L</strong>.
+          </p>
+
+          <div
+            class="no_guess_row builder_switch_row"
+            title="Automatically open connected zero-count regions in Openings mode"
+          >
+            <label for="builder_auto_flood" class="switch_label"
+              >Auto-flood zeros</label
+            >
+            <input
+              type="checkbox"
+              id="builder_auto_flood"
+              class="switch_control"
+              checked
+              tabindex="-1"
+            />
+            <label for="builder_auto_flood" class="switch"></label>
+          </div>
+
+          <div class="radio_group builder_mobile_tool_row">
+            <input
+              id="builder_touch_paint"
+              type="radio"
+              name="builder_touch_tool"
+              value="PAINT"
+              checked
+              tabindex="-1"
+            />
+            <label for="builder_touch_paint" class="radio_group_item"
+              >Touch: Paint</label
+            >
+            <input
+              id="builder_touch_pan"
+              type="radio"
+              name="builder_touch_tool"
+              value="PAN"
+              tabindex="-1"
+            />
+            <label for="builder_touch_pan" class="radio_group_item"
+              >Touch: Pan</label
+            >
+          </div>
+        </fieldset>
       </div>
     </div>
 
@@ -624,6 +691,46 @@
       </div>
     </div>
 
+    <div id="builder_menu" class="menu">
+      <button
+        type="button"
+        id="builder_mode_badge"
+        class="practice_mode_badge builder_mode_badge"
+        title="In Board Builder — click to exit back to Play"
+        aria-label="Board Builder — open Builder menu"
+        tabindex="0"
+      >
+        <span class="builder_badge_icon" aria-hidden="true"></span>
+        <span class="builder_badge_text">Builder</span>
+      </button>
+      <div class="menu_content">
+        <div class="menu_header">
+          <span class="menu_header_title">Board Builder</span>
+          <button
+            type="button"
+            id="builder_menu_close"
+            class="help_close_button menu_close_button"
+            aria-label="Close Builder menu"
+            tabindex="-1"
+          >
+            &times;
+          </button>
+        </div>
+        <div class="builder_badge_menu_body">
+          <button
+            type="button"
+            id="builder_exit_btn"
+            class="persistent_button builder_exit_btn"
+            title="Exit Board Builder and play this board"
+            tabindex="-1"
+          >
+            <span class="builder_exit_icon" aria-hidden="true"></span>
+            <span>Exit Builder</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <div class="pause_button_wrapper">
       <button
         type="button"
@@ -697,7 +804,7 @@
           </button>
         </div>
         <div
-          class="share_row"
+          class="share_row share_play_only"
           title="Copy a link with only the visible board state (generates a new mine layout consistent with it)"
         >
           <span>Visible state</span>
@@ -711,19 +818,33 @@
           </button>
         </div>
         <div
-          class="share_row"
+          class="share_row share_play_only"
           title="Open this board in the Board Builder editor"
         >
           <span>Board Builder</span>
           <a
             id="open_in_builder_link"
-            href="./board_builder.html"
+            href="./?builder=1"
             class="persistent_button share_copy_button"
             tabindex="-1"
             style="text-decoration: none; text-align: center"
           >
             Open
           </a>
+        </div>
+        <div
+          class="share_row share_builder_only"
+          title="Copy a link to continue editing this board in Board Builder"
+        >
+          <span>Builder link</span>
+          <button
+            type="button"
+            id="share_builder_copy"
+            class="persistent_button share_copy_button"
+            tabindex="-1"
+          >
+            Copy link
+          </button>
         </div>
       </div>
     </div>
@@ -1377,19 +1498,63 @@
           >
             Help
           </button>
-          <a
-            id="settings_open_in_builder_link"
-            href="./board_builder.html"
-            class="menu_help_link"
-            tabindex="-1"
-            title="Open this board in Board Builder"
-            >Open in Board Builder</a
-          >
         </div>
       </div>
     </div>
 
     <div class="board_container">
+      <div
+        id="builder_selection_bar"
+        class="builder_selection_bar"
+        role="toolbar"
+        aria-label="Selection actions"
+        hidden
+      >
+        <span id="builder_selection_label" class="builder_selection_label"
+          >0 cells</span
+        >
+        <button
+          type="button"
+          id="builder_sel_fill"
+          class="persistent_button builder_compact_btn"
+          title="Fill selection with primary (L) brush"
+        >
+          Fill
+        </button>
+        <button
+          type="button"
+          id="builder_sel_clear"
+          class="persistent_button builder_compact_btn"
+          title="Clear selected cells"
+        >
+          Clear
+        </button>
+        <button
+          type="button"
+          id="builder_sel_invert"
+          class="persistent_button builder_compact_btn"
+          title="Invert mines on non-wall cells in selection"
+        >
+          Invert
+        </button>
+        <button
+          type="button"
+          id="builder_sel_crop"
+          class="persistent_button builder_compact_btn"
+          title="Crop board to selection"
+        >
+          Crop
+        </button>
+        <button
+          type="button"
+          id="builder_sel_deselect"
+          class="persistent_button builder_compact_btn"
+          title="Clear selection (Esc)"
+          aria-label="Clear selection"
+        >
+          &times;
+        </button>
+      </div>
       <div
         id="minefield_board"
         class="board blank"
@@ -1405,7 +1570,17 @@
               </div>
             </div>
             <div class="header_part center_justify">
-              <button id="reset" class="border_out"></button>
+              <div class="reset_group">
+                <button id="reset" class="border_out"></button>
+                <button
+                  type="button"
+                  id="builder_toggle_btn"
+                  class="builder_header_toggle"
+                  title="Edit this board in Board Builder"
+                  aria-label="Edit this board in Board Builder"
+                  aria-pressed="false"
+                ></button>
+              </div>
               <div
                 id="hunt_thought_bubble"
                 class="hunt_thought_bubble"
@@ -1596,6 +1771,7 @@
         </select>
       </div>
     </div>
+    <div id="builder_toast" class="builder_toast" hidden></div>
   </body>
   <div id="debug_element"></div>
 </html>

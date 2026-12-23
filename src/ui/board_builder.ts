@@ -1,23 +1,22 @@
-import {Board, Dimensions, Point} from 'minesweeper_solver_wasm';
+import {
+  Board,
+  Cell,
+  Dimensions,
+  MineField,
+  Point,
+} from 'minesweeper_solver_wasm';
+import {Position} from '../minesweeper/game_engine.js';
 import {
   KnownBoardState,
   KnownCell,
   OpenState,
-  decodeBoardState,
   encodeBoardState,
 } from '../minesweeper/minesweeper_storage.js';
-import {
-  PRACTICE_LEVEL_LABELS,
-  parseStartParam,
-} from './url_share_controller.js';
-import {Menu} from './menu.js';
-import {EmojiController} from './emoji_controller.js';
+import {PRACTICE_LEVEL_LABELS, buildBoardUrl} from './url_share_controller.js';
+import {formatProbabilityLabel} from './hint_controller.js';
 
-type BoardSubMode = 'MINES' | 'OPENINGS';
-type BoardBrush =
-  'MINE' | 'EMPTY' | 'WALL' | 'OPEN' | 'CLOSED' | 'FLAG' | 'START';
+type BoardBrush = 'MINE' | 'WALL' | 'OPEN' | 'CLOSED' | 'FLAG' | 'START';
 type MouseSlot = 'left' | 'right' | 'middle';
-type ThemeMode = 'SYSTEM' | 'LIGHT' | 'DARK';
 
 interface BrushSpec {
   id: BoardBrush;
@@ -27,26 +26,18 @@ interface BrushSpec {
   text?: string;
 }
 
-const MINES_BRUSHES: BrushSpec[] = [
+const BOARD_BRUSHES: BrushSpec[] = [
   {id: 'MINE', label: 'Mine', swatchClass: 'mine', icon: './images/mine.svg'},
-  {id: 'EMPTY', label: 'Empty', swatchClass: 'empty'},
   {id: 'WALL', label: 'Wall', swatchClass: 'wall'},
-  {id: 'START', label: 'Start', swatchClass: 'start', text: 'S'},
-];
-
-const OPENINGS_BRUSHES: BrushSpec[] = [
   {id: 'OPEN', label: 'Open', swatchClass: 'open'},
   {id: 'CLOSED', label: 'Closed', swatchClass: 'empty'},
   {id: 'FLAG', label: 'Flag', swatchClass: 'flag', icon: './images/flag.svg'},
-  {id: 'WALL', label: 'Wall', swatchClass: 'wall'},
   {id: 'START', label: 'Start', swatchClass: 'start', text: 'S'},
 ];
 
 const MAX_DIM = 100;
 const ANALYSIS_DEBOUNCE_MS = 120;
 const ANALYSIS_TIMEOUT_MS = 250;
-const THEME_STORAGE_KEY = 'board_builder_theme';
-const ANIMATE_EMOJIS_STORAGE_KEY = 'board_builder_animate_emojis';
 
 function makeEmptyCell(): KnownCell {
   return {isMine: false, openState: OpenState.CLOSED};
@@ -57,28 +48,41 @@ function clampDim(value: number, fallback: number): number {
   return Math.min(Math.max(Math.trunc(value), 1), MAX_DIM);
 }
 
-function computeCellSizePx(width: number, height: number): number {
-  if (width * height > 900) return 24;
-  if (width > 24 || height > 20) return 28;
-  return 32;
+export interface BoardBuilderCallbacks {
+  onMineCountChanged: (mineCount: number) => void;
+  onDimensionsChanged: (width: number, height: number) => void;
+  onStructuralEdit: () => void;
+  hasOpenOverlay: () => boolean;
+  getActivePracticeLevel: () => number | undefined;
 }
 
+export interface BoardBuilderResult {
+  state: KnownBoardState;
+  startPos?: Position;
+  dirty: boolean;
+}
+
+/**
+ * Integrated Board Builder controller that mounts directly onto `index.html`'s
+ * shared `#minefield`, `#board_menu`, `#mines_remaining`, and `#board_stats`
+ * elements when `body.builder-mode` (`?builder=1`) is active.
+ */
 export class BoardBuilderController {
+  private active = false;
+  private dirty = false;
   private width = 9;
   private height = 9;
   private cellData: KnownCell[] = [];
-  private startPos?: {x: number; y: number};
+  private startPos?: Position;
 
-  private boardSubMode: BoardSubMode = 'MINES';
   private autoFloodZeros = true;
   private touchPaint = true;
+  private altProbabilitiesActive = false;
 
-  private readonly bindings: Record<
-    BoardSubMode,
-    Record<MouseSlot, BoardBrush>
-  > = {
-    MINES: {left: 'MINE', right: 'EMPTY', middle: 'WALL'},
-    OPENINGS: {left: 'OPEN', right: 'CLOSED', middle: 'FLAG'},
+  private readonly bindings: Record<MouseSlot, BoardBrush> = {
+    left: 'MINE',
+    right: 'OPEN',
+    middle: 'WALL',
   };
 
   private cellElements: HTMLButtonElement[] = [];
@@ -86,7 +90,7 @@ export class BoardBuilderController {
 
   private selection?: {x0: number; y0: number; x1: number; y1: number};
   private selectionDrag?: {anchorX: number; anchorY: number};
-  private selectionAnchor?: {x: number; y: number};
+  private selectionAnchor?: Position;
 
   private dragState?: {
     slot: MouseSlot;
@@ -98,52 +102,32 @@ export class BoardBuilderController {
 
   private analysisTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
+  private abortController?: AbortController;
 
   private readonly body: HTMLBodyElement;
   private readonly gridEl: HTMLElement;
-  private readonly scrollerEl: HTMLElement;
+  private readonly boardStatsEl: HTMLElement;
   private readonly paletteEl: HTMLElement;
-  private readonly widthInput: HTMLInputElement;
-  private readonly heightInput: HTMLInputElement;
+  private readonly minesInput: HTMLInputElement;
   private readonly autoFloodInput: HTMLInputElement;
-  private readonly subModeMinesInput: HTMLInputElement;
-  private readonly subModeOpeningsInput: HTMLInputElement;
   private readonly touchPaintInput: HTMLInputElement;
   private readonly touchPanInput: HTMLInputElement;
-  private readonly systemColorInput: HTMLInputElement;
-  private readonly lightColorInput: HTMLInputElement;
-  private readonly darkColorInput: HTMLInputElement;
-  private readonly animateEmojisInput: HTMLInputElement;
-  private readonly gameLink: HTMLAnchorElement;
-  private readonly settingsMenu: Menu;
-  private readonly shareMenu: HTMLElement;
-  private readonly shareButton: HTMLButtonElement;
-  private readonly sharePlayBtn: HTMLButtonElement;
-  private readonly shareBuilderBtn: HTMLButtonElement;
-  private readonly emojiController: EmojiController;
-  private readonly mineDigits: [HTMLElement, HTMLElement, HTMLElement];
-  private readonly boardStatsEl: HTMLElement;
-  private readonly toastEl: HTMLElement;
-  private readonly mobilePanelBtn: HTMLButtonElement;
   private readonly selectionBar: HTMLElement;
   private readonly selectionLabel: HTMLElement;
+  private readonly toastEl: HTMLElement;
 
-  constructor(private readonly win: Window) {
+  constructor(
+    private readonly win: Window,
+    private readonly callbacks: BoardBuilderCallbacks,
+  ) {
     const doc = win.document;
     this.body = doc.body as HTMLBodyElement;
-    this.gridEl = doc.getElementById('builder_grid') as HTMLElement;
-    this.scrollerEl = doc.getElementById('builder_scroller') as HTMLElement;
+    this.gridEl = doc.getElementById('minefield') as HTMLElement;
+    this.boardStatsEl = doc.getElementById('board_stats') as HTMLElement;
     this.paletteEl = doc.getElementById('builder_palette') as HTMLElement;
-    this.widthInput = doc.getElementById('builder_width') as HTMLInputElement;
-    this.heightInput = doc.getElementById('builder_height') as HTMLInputElement;
+    this.minesInput = doc.getElementById('mines') as HTMLInputElement;
     this.autoFloodInput = doc.getElementById(
       'builder_auto_flood',
-    ) as HTMLInputElement;
-    this.subModeMinesInput = doc.getElementById(
-      'builder_submode_mines',
-    ) as HTMLInputElement;
-    this.subModeOpeningsInput = doc.getElementById(
-      'builder_submode_openings',
     ) as HTMLInputElement;
     this.touchPaintInput = doc.getElementById(
       'builder_touch_paint',
@@ -151,399 +135,332 @@ export class BoardBuilderController {
     this.touchPanInput = doc.getElementById(
       'builder_touch_pan',
     ) as HTMLInputElement;
-    this.systemColorInput = doc.getElementById(
-      'system_color',
-    ) as HTMLInputElement;
-    this.lightColorInput = doc.getElementById(
-      'light_color',
-    ) as HTMLInputElement;
-    this.darkColorInput = doc.getElementById('dark_color') as HTMLInputElement;
-    this.animateEmojisInput = doc.getElementById(
-      'enable_emoji_animations',
-    ) as HTMLInputElement;
-    const helpLink = doc.getElementById(
-      'builder_help_link',
-    ) as HTMLAnchorElement;
-    this.gameLink = doc.getElementById(
-      'builder_game_link',
-    ) as HTMLAnchorElement;
-    const resetButton = doc.getElementById('reset') as HTMLButtonElement;
-    this.mineDigits = [
-      doc.getElementById('mines_remaining_1') as HTMLElement,
-      doc.getElementById('mines_remaining_2') as HTMLElement,
-      doc.getElementById('mines_remaining_3') as HTMLElement,
-    ];
-
-    const settingsMenuEl = doc.getElementById('settings_menu') as HTMLElement;
-    const settingsPulldownEl = doc.getElementById(
-      'settings_menu_pulldown',
-    ) as HTMLButtonElement;
-    const settingsCloseEl = doc.getElementById(
-      'settings_menu_close',
-    ) as HTMLButtonElement;
-    this.settingsMenu = new Menu(settingsMenuEl, settingsPulldownEl, [
-      [settingsCloseEl],
-      [this.systemColorInput, this.lightColorInput, this.darkColorInput],
-      [this.animateEmojisInput],
-      [helpLink, this.gameLink],
-    ]);
-    this.emojiController = new EmojiController(
-      win,
-      resetButton,
-      () => ({
-        animationsEnabled: this.animateEmojisInput.checked,
-        overrideEmoji: 'hammer_and_wrench',
-        isHuntingUi: false,
-        isPaused: false,
-        isExploded: false,
-        isComplete: false,
-        isStarted: false,
-        fateFailed: false,
-        isAutoPlaying: false,
-        isPracticeMode: false,
-        fateMode: 'NORMAL',
-        hintClass: undefined,
-      }),
-      () => this.animateEmojisInput.checked,
-    );
-    settingsCloseEl.addEventListener('click', () => {
-      this.settingsMenu.close();
-      settingsPulldownEl.focus();
-    });
-    settingsCloseEl.addEventListener('keydown', e => {
-      if (e.key === 'Tab' && e.shiftKey) {
-        e.preventDefault();
-        this.settingsMenu.close();
-        settingsPulldownEl.focus();
-      }
-    });
-    doc.addEventListener('click', e => {
-      if (
-        this.settingsMenu.isOpen() &&
-        !settingsMenuEl.contains(e.target as Node)
-      ) {
-        this.settingsMenu.close();
-      }
-    });
-    doc.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && this.settingsMenu.isOpen()) {
-        this.settingsMenu.close();
-        settingsPulldownEl.focus();
-      } else if (e.key === 'Escape' && this.isShareMenuOpen()) {
-        this.hideShareMenu();
-        this.shareButton.focus();
-      }
-    });
-
-    this.shareMenu = doc.getElementById('share_menu') as HTMLElement;
-    this.shareButton = doc.getElementById('share_button') as HTMLButtonElement;
-    this.sharePlayBtn = doc.getElementById(
-      'builder_share_btn',
-    ) as HTMLButtonElement;
-    this.shareBuilderBtn = doc.getElementById(
-      'builder_share_builder_btn',
-    ) as HTMLButtonElement;
-    const shareCloseEl = doc.getElementById(
-      'share_menu_close',
-    ) as HTMLButtonElement;
-    this.shareButton.addEventListener('click', () => {
-      if (this.isShareMenuOpen()) {
-        this.hideShareMenu();
-      } else {
-        this.settingsMenu.close();
-        this.showShareMenu();
-      }
-    });
-    shareCloseEl.addEventListener('click', () => {
-      this.hideShareMenu();
-      this.shareButton.focus();
-    });
-    shareCloseEl.addEventListener('keydown', e => {
-      if (e.key === 'Tab' && e.shiftKey) {
-        e.preventDefault();
-        this.hideShareMenu();
-        this.shareButton.focus();
-      }
-    });
-    doc.addEventListener('click', e => {
-      const target = e.target as Node;
-      if (
-        this.isShareMenuOpen() &&
-        !this.shareMenu.contains(target) &&
-        !this.shareButton.contains(target)
-      ) {
-        this.hideShareMenu();
-      }
-    });
-    settingsPulldownEl.addEventListener('click', () => {
-      this.hideShareMenu();
-      this.updateGameLink();
-    });
-
-    this.boardStatsEl = doc.getElementById('board_stats') as HTMLElement;
-    this.toastEl = doc.getElementById('builder_toast') as HTMLElement;
-    this.mobilePanelBtn = doc.getElementById(
-      'builder_mobile_panel_btn',
-    ) as HTMLButtonElement;
     this.selectionBar = doc.getElementById(
       'builder_selection_bar',
     ) as HTMLElement;
     this.selectionLabel = doc.getElementById(
       'builder_selection_label',
     ) as HTMLElement;
+    this.toastEl = doc.getElementById('builder_toast') as HTMLElement;
+  }
 
-    this.initTheme();
-    this.initEmojiAnimations();
-    this.initResponsivePanel();
-    this.loadFromUrl(win.location.href);
-    this.updateGameLink();
+  isActive(): boolean {
+    return this.active;
+  }
+
+  isDirty(): boolean {
+    return this.dirty;
+  }
+
+  getStartPos(): Position | undefined {
+    return this.startPos ? {...this.startPos} : undefined;
+  }
+
+  getKnownBoardState(): KnownBoardState {
+    return {
+      width: this.width,
+      height: this.height,
+      cellData: this.cellData.map(c =>
+        c.isWall
+          ? {isMine: false, isWall: true, openState: OpenState.CLOSED}
+          : {isMine: c.isMine, openState: c.openState ?? OpenState.CLOSED},
+      ),
+    };
+  }
+
+  activate(state: KnownBoardState, startPos?: Position): void {
+    this.active = true;
+    this.dirty = false;
+    this.altProbabilitiesActive = false;
+    this.autoFloodZeros = this.autoFloodInput.checked;
+    this.touchPaint = this.touchPaintInput.checked;
+    this.body.classList.add('builder-mode');
+    this.minesInput.disabled = true;
+    this.gridEl.classList.toggle('paint_touch', this.touchPaint);
+
+    this.loadState(state, startPos);
     this.bindEvents();
     this.renderPalette();
     this.rebuildGrid();
     this.scheduleAnalysis();
   }
 
-  private initTheme(): void {
-    const saved = (this.win.localStorage?.getItem(THEME_STORAGE_KEY) ??
-      'SYSTEM') as ThemeMode;
-    this.applyTheme(
-      saved === 'LIGHT' || saved === 'DARK' ? saved : 'SYSTEM',
-      false,
-    );
+  deactivate(): BoardBuilderResult {
+    const result: BoardBuilderResult = {
+      state: this.getKnownBoardState(),
+      startPos: this.getStartPos(),
+      dirty: this.dirty,
+    };
+    this.active = false;
+    this.abortController?.abort();
+    this.abortController = undefined;
+    if (this.analysisTimer !== undefined) {
+      clearTimeout(this.analysisTimer);
+      this.analysisTimer = undefined;
+    }
+    if (this.toastTimer !== undefined) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = undefined;
+    }
+    this.selection = undefined;
+    this.selectionDrag = undefined;
+    this.selectionAnchor = undefined;
+    this.dragState = undefined;
+    this.altProbabilitiesActive = false;
+    this.selectionBar.hidden = true;
+    this.toastEl.hidden = true;
+    this.gridEl.classList.remove('paint_touch');
+    this.body.classList.remove('builder-mode');
+    this.minesInput.disabled = false;
+    return result;
   }
 
-  private applyTheme(mode: ThemeMode, persist = true): void {
-    this.body.classList.toggle('light', mode === 'LIGHT');
-    this.body.classList.toggle('dark', mode === 'DARK');
-    this.systemColorInput.checked = mode === 'SYSTEM';
-    this.lightColorInput.checked = mode === 'LIGHT';
-    this.darkColorInput.checked = mode === 'DARK';
-    if (persist) {
-      try {
-        this.win.localStorage?.setItem(THEME_STORAGE_KEY, mode);
-      } catch {
-        // Ignore storage errors in restricted browsing modes.
+  loadFromState(state: KnownBoardState, startPos?: Position): void {
+    const prevW = this.width;
+    const prevH = this.height;
+    this.loadState(state, startPos);
+    if (this.width !== prevW || this.height !== prevH) {
+      this.rebuildGrid();
+    } else {
+      this.updateAllCells();
+    }
+    this.scheduleAnalysis();
+  }
+
+  handleReset(): void {
+    this.cellData = Array.from(
+      {length: this.width * this.height},
+      makeEmptyCell,
+    );
+    this.startPos = undefined;
+    this.markStructuralEdit();
+    this.setSelection(undefined);
+    this.updateAllCells();
+    this.pushUrlState();
+    this.scheduleAnalysis();
+  }
+
+  handleResize(newWidth: number, newHeight: number): void {
+    const clampedW = clampDim(newWidth, this.width);
+    const clampedH = clampDim(newHeight, this.height);
+    if (clampedW === this.width && clampedH === this.height) {
+      return;
+    }
+    const nextCells = Array.from({length: clampedW * clampedH}, makeEmptyCell);
+    const copyW = Math.min(this.width, clampedW);
+    const copyH = Math.min(this.height, clampedH);
+    for (let y = 0; y < copyH; y++) {
+      for (let x = 0; x < copyW; x++) {
+        nextCells[y * clampedW + x] = this.cellData[y * this.width + x];
       }
     }
-  }
-
-  private initEmojiAnimations(): void {
-    const saved = this.win.localStorage?.getItem(ANIMATE_EMOJIS_STORAGE_KEY);
-    this.animateEmojisInput.checked = saved === 'true';
-    this.emojiController.syncResetEmojiAnimation();
-  }
-
-  private setEmojiAnimations(enabled: boolean): void {
-    this.animateEmojisInput.checked = enabled;
-    try {
-      this.win.localStorage?.setItem(
-        ANIMATE_EMOJIS_STORAGE_KEY,
-        String(enabled),
-      );
-    } catch {
-      // Ignore storage errors in restricted browsing modes.
+    this.width = clampedW;
+    this.height = clampedH;
+    this.cellData = nextCells;
+    if (
+      this.startPos &&
+      (this.startPos.x >= clampedW || this.startPos.y >= clampedH)
+    ) {
+      this.startPos = undefined;
     }
-    this.emojiController.syncResetEmojiAnimation();
+    this.focusedIndex = 0;
+    this.clearSelectionState();
+    this.callbacks.onDimensionsChanged(this.width, this.height);
+    this.markStructuralEdit();
+    this.rebuildGrid();
+    this.pushUrlState();
+    this.scheduleAnalysis();
   }
 
-  private updateMineDisplay(mineCount: number): void {
-    const clamped = Math.min(Math.max(Math.trunc(mineCount), 0), 999);
-    const str = String(clamped).padStart(3, '0');
-    this.mineDigits[0].textContent = str[0];
-    this.mineDigits[1].textContent = str[1];
-    this.mineDigits[2].textContent = str[2];
+  buildPlayableUrl(includeViewState: boolean): string {
+    const encoded = encodeBoardState(this.getKnownBoardState());
+    const {url} = buildBoardUrl({
+      href: this.win.location.href,
+      state: includeViewState ? encoded : {boardId: encoded.boardId},
+      accumulatedElapsedTime: 0,
+      builderMode: false,
+    });
+    if (!includeViewState && this.startPos) {
+      url.searchParams.set('start', `${this.startPos.x},${this.startPos.y}`);
+    }
+    return url.toString();
   }
 
-  private initResponsivePanel(): void {
-    if (this.win.innerWidth <= 820) {
-      this.setPanelCollapsed(true);
+  buildBuilderUrl(): string {
+    const encoded = encodeBoardState(this.getKnownBoardState());
+    const {url} = buildBoardUrl({
+      href: this.win.location.href,
+      state: encoded,
+      accumulatedElapsedTime: 0,
+      activePracticeLevel: this.callbacks.getActivePracticeLevel(),
+      builderMode: true,
+      startPos: this.startPos,
+    });
+    return url.toString();
+  }
+
+  showToast(message: string): void {
+    this.toastEl.textContent = message;
+    this.toastEl.hidden = false;
+    if (this.toastTimer !== undefined) {
+      clearTimeout(this.toastTimer);
+    }
+    this.toastTimer = setTimeout(() => {
+      this.toastEl.hidden = true;
+      this.toastTimer = undefined;
+    }, 2000);
+  }
+
+  private markStructuralEdit(): void {
+    if (!this.dirty) {
+      this.dirty = true;
+      this.callbacks.onStructuralEdit();
     }
   }
 
-  private setPanelCollapsed(collapsed: boolean): void {
-    this.body.classList.toggle('panel_collapsed', collapsed);
-    this.mobilePanelBtn.setAttribute('aria-expanded', String(!collapsed));
+  private loadState(state: KnownBoardState, startPos?: Position): void {
+    this.width = clampDim(state.width, 9);
+    this.height = clampDim(state.height, 9);
+    this.cellData = state.cellData.map(c =>
+      c.isWall
+        ? {isMine: false, isWall: true, openState: OpenState.CLOSED}
+        : {isMine: c.isMine, openState: c.openState ?? OpenState.CLOSED},
+    );
+    this.startPos =
+      startPos &&
+      startPos.x >= 0 &&
+      startPos.x < this.width &&
+      startPos.y >= 0 &&
+      startPos.y < this.height &&
+      !this.cellData[startPos.y * this.width + startPos.x].isWall &&
+      !this.cellData[startPos.y * this.width + startPos.x].isMine
+        ? {x: startPos.x, y: startPos.y}
+        : undefined;
+    this.focusedIndex = 0;
+    this.callbacks.onDimensionsChanged(this.width, this.height);
   }
 
   private bindEvents(): void {
+    this.abortController?.abort();
+    const ac = new AbortController();
+    this.abortController = ac;
+    const opts = {signal: ac.signal};
     const doc = this.win.document;
 
-    doc
-      .getElementById('builder_panel_collapse_btn')
-      ?.addEventListener('click', () => this.setPanelCollapsed(true));
-    doc
-      .getElementById('builder_panel_expand_btn')
-      ?.addEventListener('click', () => this.setPanelCollapsed(false));
-    this.mobilePanelBtn.addEventListener('click', () => {
-      const collapsed = this.body.classList.contains('panel_collapsed');
-      this.setPanelCollapsed(!collapsed);
-    });
-    doc
-      .getElementById('builder_backdrop')
-      ?.addEventListener('click', () => this.setPanelCollapsed(true));
-
-    doc
-      .getElementById('builder_preset_beginner')
-      ?.addEventListener('click', () => this.resizeBoard(9, 9, true));
-    doc
-      .getElementById('builder_preset_intermediate')
-      ?.addEventListener('click', () => this.resizeBoard(16, 16, true));
-    doc
-      .getElementById('builder_preset_expert')
-      ?.addEventListener('click', () => this.resizeBoard(30, 16, true));
-
-    const handleDimChange = () => {
-      const w = clampDim(this.widthInput.valueAsNumber, this.width);
-      const h = clampDim(this.heightInput.valueAsNumber, this.height);
-      if (w !== this.width || h !== this.height) {
-        this.resizeBoard(w, h, true);
-      } else {
-        this.widthInput.value = String(this.width);
-        this.heightInput.value = String(this.height);
-      }
-    };
-    this.widthInput.addEventListener('change', handleDimChange);
-    this.heightInput.addEventListener('change', handleDimChange);
-
-    this.subModeMinesInput.addEventListener('change', () => {
-      if (this.subModeMinesInput.checked) this.setSubMode('MINES');
-    });
-    this.subModeOpeningsInput.addEventListener('change', () => {
-      if (this.subModeOpeningsInput.checked) this.setSubMode('OPENINGS');
-    });
+    this.autoFloodInput.addEventListener(
+      'change',
+      () => {
+        this.autoFloodZeros = this.autoFloodInput.checked;
+      },
+      opts,
+    );
+    this.touchPaintInput.addEventListener(
+      'change',
+      () => {
+        if (this.touchPaintInput.checked) this.setTouchTool(true);
+      },
+      opts,
+    );
+    this.touchPanInput.addEventListener(
+      'change',
+      () => {
+        if (this.touchPanInput.checked) this.setTouchTool(false);
+      },
+      opts,
+    );
 
     this.paletteEl.addEventListener(
       'wheel',
       e => {
         e.preventDefault();
-        const brushes = this.getActiveBrushes();
-        const current = this.bindings[this.boardSubMode].left;
-        const idx = brushes.findIndex(b => b.id === current);
-        const dir = e.deltaY > 0 ? 1 : -1;
-        const next = brushes[(idx + dir + brushes.length) % brushes.length];
-        this.bindings[this.boardSubMode].left = next.id;
+        const cur = BOARD_BRUSHES.findIndex(b => b.id === this.bindings.left);
+        const dir = e.deltaY >= 0 ? 1 : -1;
+        const next = (cur + dir + BOARD_BRUSHES.length) % BOARD_BRUSHES.length;
+        this.bindings.left = BOARD_BRUSHES[next].id;
         this.renderPalette();
       },
-      {passive: false},
+      {passive: false, signal: ac.signal},
     );
-
-    this.autoFloodInput.addEventListener('change', () => {
-      this.autoFloodZeros = this.autoFloodInput.checked;
-    });
-
-    this.touchPaintInput.addEventListener('change', () => {
-      if (this.touchPaintInput.checked) this.setTouchTool(true);
-    });
-    this.touchPanInput.addEventListener('change', () => {
-      if (this.touchPanInput.checked) this.setTouchTool(false);
-    });
-
-    doc
-      .getElementById('builder_mobile_play_btn')
-      ?.addEventListener('click', () => this.playBoard());
-    this.sharePlayBtn.addEventListener('click', () => void this.shareBoard());
-    this.shareBuilderBtn.addEventListener(
-      'click',
-      () => void this.shareBuilderLink(),
-    );
-    doc
-      .getElementById('reset')
-      ?.addEventListener('click', () => this.clearBoard());
 
     doc
       .getElementById('builder_sel_fill')
-      ?.addEventListener('click', () => this.fillSelection());
+      ?.addEventListener('click', () => this.fillSelection(), opts);
     doc
       .getElementById('builder_sel_clear')
-      ?.addEventListener('click', () => this.clearSelectionCells());
+      ?.addEventListener('click', () => this.clearSelectionCells(), opts);
     doc
       .getElementById('builder_sel_invert')
-      ?.addEventListener('click', () => this.invertSelectionMines());
+      ?.addEventListener('click', () => this.invertSelectionMines(), opts);
     doc
       .getElementById('builder_sel_crop')
-      ?.addEventListener('click', () => this.cropToSelection());
+      ?.addEventListener('click', () => this.cropToSelection(), opts);
     doc
       .getElementById('builder_sel_deselect')
-      ?.addEventListener('click', () => this.setSelection(undefined));
+      ?.addEventListener('click', () => this.setSelection(undefined), opts);
 
-    this.systemColorInput.addEventListener('change', () => {
-      if (this.systemColorInput.checked) this.applyTheme('SYSTEM');
-    });
-    this.lightColorInput.addEventListener('change', () => {
-      if (this.lightColorInput.checked) this.applyTheme('LIGHT');
-    });
-    this.darkColorInput.addEventListener('change', () => {
-      if (this.darkColorInput.checked) this.applyTheme('DARK');
-    });
-    this.animateEmojisInput.addEventListener('change', () => {
-      this.setEmojiAnimations(this.animateEmojisInput.checked);
-    });
-    doc.addEventListener('visibilitychange', () => {
-      this.emojiController.handleVisibilityChange();
-    });
-
-    // Grid pointer interactions (paint + drag lock).
-    this.gridEl.addEventListener('pointerdown', e =>
-      this.handleGridPointerDown(e),
+    this.gridEl.addEventListener(
+      'pointerdown',
+      e => this.handleGridPointerDown(e),
+      opts,
     );
-    this.gridEl.addEventListener('pointermove', e =>
-      this.handleGridPointerMove(e),
+    this.win.addEventListener(
+      'pointermove',
+      e => this.handleGridPointerMove(e),
+      opts,
     );
-    this.win.addEventListener('pointerup', () => this.finishDrag());
-    this.win.addEventListener('pointercancel', () => this.finishDrag());
-    this.gridEl.addEventListener('auxclick', e => {
-      if (e.button === 1) e.preventDefault();
-    });
-
-    this.gridEl.addEventListener('keydown', e => this.handleGridKeyDown(e));
-
-    this.win.addEventListener('keydown', e => this.handleGlobalKeyDown(e));
-    this.win.addEventListener('blur', () => {
-      this.finishDrag();
-    });
-
-    this.win.addEventListener('popstate', () => {
-      const prevW = this.width;
-      const prevH = this.height;
-      this.loadFromUrl(this.win.location.href);
-      this.updateGameLink();
-      if (this.width !== prevW || this.height !== prevH) {
-        this.rebuildGrid();
-      } else {
-        this.updateAllCells();
-      }
-      this.scheduleAnalysis();
-    });
+    this.win.addEventListener('pointerup', () => this.finishDrag(), opts);
+    this.win.addEventListener('pointercancel', () => this.finishDrag(), opts);
+    this.gridEl.addEventListener(
+      'auxclick',
+      e => {
+        if (e.button === 1) e.preventDefault();
+      },
+      opts,
+    );
+    this.gridEl.addEventListener(
+      'keydown',
+      e => this.handleGridKeyDown(e),
+      opts,
+    );
+    this.win.addEventListener(
+      'keydown',
+      e => this.handleGlobalKeyDown(e),
+      opts,
+    );
+    this.win.addEventListener(
+      'keyup',
+      e => {
+        if (e.key === 'Alt' && this.altProbabilitiesActive) {
+          this.setAltProbabilitiesActive(false);
+        }
+      },
+      opts,
+    );
+    this.win.addEventListener(
+      'blur',
+      () => {
+        this.finishDrag();
+        if (this.altProbabilitiesActive) {
+          this.setAltProbabilitiesActive(false);
+        }
+      },
+      opts,
+    );
   }
 
   private setTouchTool(paint: boolean): void {
     this.touchPaint = paint;
     this.touchPaintInput.checked = paint;
     this.touchPanInput.checked = !paint;
-    this.scrollerEl.classList.toggle('paint_touch', paint);
-  }
-
-  private setSubMode(mode: BoardSubMode): void {
-    if (this.boardSubMode === mode) return;
-    this.boardSubMode = mode;
-    const isMines = mode === 'MINES';
-    this.subModeMinesInput.checked = isMines;
-    this.subModeOpeningsInput.checked = !isMines;
-    this.renderPalette();
-    this.updateAllCells();
-  }
-
-  private getActiveBrushes(): BrushSpec[] {
-    return this.boardSubMode === 'MINES' ? MINES_BRUSHES : OPENINGS_BRUSHES;
+    this.gridEl.classList.toggle('paint_touch', paint);
   }
 
   private renderPalette(): void {
-    const brushes = this.getActiveBrushes();
-    const active = this.bindings[this.boardSubMode];
+    const active = this.bindings;
     const doc = this.win.document;
     this.paletteEl.replaceChildren();
 
-    for (const brush of brushes) {
+    for (const brush of BOARD_BRUSHES) {
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.className = 'builder_brush';
@@ -579,18 +496,18 @@ export class BoardBuilderController {
       btn.appendChild(badges);
 
       btn.addEventListener('click', () => {
-        this.bindings[this.boardSubMode].left = brush.id;
+        this.bindings.left = brush.id;
         this.renderPalette();
       });
       btn.addEventListener('contextmenu', e => {
         e.preventDefault();
-        this.bindings[this.boardSubMode].right = brush.id;
+        this.bindings.right = brush.id;
         this.renderPalette();
       });
       btn.addEventListener('auxclick', e => {
         if (e.button === 1) {
           e.preventDefault();
-          this.bindings[this.boardSubMode].middle = brush.id;
+          this.bindings.middle = brush.id;
           this.renderPalette();
         }
       });
@@ -635,7 +552,7 @@ export class BoardBuilderController {
     if (this.selection) {
       this.setSelection(undefined);
     }
-    const brush = this.bindings[this.boardSubMode][slot];
+    const brush = this.bindings[slot];
     const erase = this.isBrushActiveOnCell(brush, idx);
     this.dragState = {slot, brush, erase, changed: false, lastIndex: -1};
     this.applyBrushToCell(idx, brush, erase);
@@ -697,7 +614,6 @@ export class BoardBuilderController {
           this.startPos.x === x &&
           this.startPos.y === y
         );
-      case 'EMPTY':
       case 'CLOSED':
         return false;
     }
@@ -712,6 +628,7 @@ export class BoardBuilderController {
     const x = idx % this.width;
     const y = Math.floor(idx / this.width);
     let changed = false;
+    let structural = false;
 
     const clearStartIfHere = () => {
       if (this.startPos && this.startPos.x === x && this.startPos.y === y) {
@@ -726,29 +643,23 @@ export class BoardBuilderController {
           if (cell.isMine) {
             cell.isMine = false;
             changed = true;
+            structural = true;
           }
         } else {
           if (cell.isWall) {
             cell.isWall = false;
             changed = true;
+            structural = true;
           }
           if (!cell.isMine) {
             cell.isMine = true;
-            // A mine cannot remain opened as a safe number cell.
             if (cell.openState === OpenState.OPENED) {
               cell.openState = OpenState.CLOSED;
             }
             clearStartIfHere();
             changed = true;
+            structural = true;
           }
-        }
-        break;
-      case 'EMPTY':
-        if (cell.isWall || cell.isMine || cell.openState !== OpenState.CLOSED) {
-          cell.isWall = false;
-          cell.isMine = false;
-          cell.openState = OpenState.CLOSED;
-          changed = true;
         }
         break;
       case 'WALL':
@@ -756,6 +667,7 @@ export class BoardBuilderController {
           if (cell.isWall) {
             cell.isWall = false;
             changed = true;
+            structural = true;
           }
         } else if (!cell.isWall) {
           cell.isWall = true;
@@ -763,6 +675,7 @@ export class BoardBuilderController {
           cell.openState = OpenState.CLOSED;
           clearStartIfHere();
           changed = true;
+          structural = true;
         }
         break;
       case 'OPEN':
@@ -789,7 +702,6 @@ export class BoardBuilderController {
         break;
       case 'FLAG':
         // NOTE: A flag is strictly a player mark in `openState`, NOT a mine.
-        // Flags can be freely placed on either safe cells or mines.
         if (erase) {
           if (cell.openState === OpenState.FLAGGED) {
             cell.openState = OpenState.CLOSED;
@@ -816,6 +728,9 @@ export class BoardBuilderController {
         break;
     }
 
+    if (structural) {
+      this.markStructuralEdit();
+    }
     if (changed) {
       if (this.dragState) {
         this.dragState.changed = true;
@@ -892,7 +807,7 @@ export class BoardBuilderController {
       case ' ':
       case 'Enter': {
         e.preventDefault();
-        const brush = this.bindings[this.boardSubMode].left;
+        const brush = this.bindings.left;
         const erase = this.isBrushActiveOnCell(brush, idx);
         this.applyBrushToCell(idx, brush, erase);
         this.pushUrlState();
@@ -925,6 +840,15 @@ export class BoardBuilderController {
   }
 
   private handleGlobalKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'Alt') {
+      if (!this.callbacks.hasOpenOverlay()) {
+        e.preventDefault();
+        if (!e.repeat && !this.altProbabilitiesActive) {
+          this.setAltProbabilitiesActive(true);
+        }
+      }
+      return;
+    }
     const target = e.target;
     const isTextInput =
       target instanceof HTMLTextAreaElement ||
@@ -935,7 +859,11 @@ export class BoardBuilderController {
     if (isTextInput) {
       return;
     }
-    if (e.key === 'Escape' && this.selection && !this.settingsMenu.isOpen()) {
+    if (
+      e.key === 'Escape' &&
+      this.selection &&
+      !this.callbacks.hasOpenOverlay()
+    ) {
       e.preventDefault();
       this.setSelection(undefined);
       return;
@@ -953,17 +881,13 @@ export class BoardBuilderController {
         });
         return;
       }
-      if (key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        this.win.history.back();
-        return;
-      }
-      if (key === 'y' || (key === 'z' && e.shiftKey)) {
-        e.preventDefault();
-        this.win.history.forward();
-        return;
-      }
     }
+  }
+
+  private clearSelectionState(): void {
+    this.selection = undefined;
+    this.selectionAnchor = undefined;
+    this.selectionBar.hidden = true;
   }
 
   private setSelection(sel?: {
@@ -974,8 +898,7 @@ export class BoardBuilderController {
   }): void {
     this.selection = sel;
     if (!sel) {
-      this.selectionAnchor = undefined;
-      this.selectionBar.hidden = true;
+      this.clearSelectionState();
     } else {
       const w = sel.x1 - sel.x0 + 1;
       const h = sel.y1 - sel.y0 + 1;
@@ -997,7 +920,7 @@ export class BoardBuilderController {
 
   private fillSelection(): void {
     if (!this.selection) return;
-    const brush = this.bindings[this.boardSubMode].left;
+    const brush = this.bindings.left;
     const prevFlood = this.autoFloodZeros;
     this.autoFloodZeros = false;
     try {
@@ -1015,6 +938,7 @@ export class BoardBuilderController {
     if (!this.selection) return;
     this.forEachSelectedIndex(idx => {
       const cell = this.cellData[idx];
+      if (cell.isMine || cell.isWall) this.markStructuralEdit();
       cell.isMine = false;
       cell.isWall = false;
       cell.openState = OpenState.CLOSED;
@@ -1035,6 +959,7 @@ export class BoardBuilderController {
       const cell = this.cellData[idx];
       if (cell.isWall) return;
       cell.isMine = !cell.isMine;
+      this.markStructuralEdit();
       if (cell.isMine) {
         if (cell.openState === OpenState.OPENED) {
           cell.openState = OpenState.CLOSED;
@@ -1075,12 +1000,10 @@ export class BoardBuilderController {
           ? {x: sx, y: sy}
           : undefined;
     }
-    this.widthInput.value = String(this.width);
-    this.heightInput.value = String(this.height);
     this.focusedIndex = 0;
-    this.selection = undefined;
-    this.selectionAnchor = undefined;
-    this.selectionBar.hidden = true;
+    this.clearSelectionState();
+    this.callbacks.onDimensionsChanged(this.width, this.height);
+    this.markStructuralEdit();
     this.rebuildGrid();
     this.pushUrlState();
     this.scheduleAnalysis();
@@ -1099,73 +1022,24 @@ export class BoardBuilderController {
     }
   }
 
-  private resizeBoard(
-    newWidth: number,
-    newHeight: number,
-    pushUrl: boolean,
-  ): void {
-    const nextCells: KnownCell[] = new Array<KnownCell>(newWidth * newHeight);
-    for (let y = 0; y < newHeight; y++) {
-      for (let x = 0; x < newWidth; x++) {
-        if (y < this.height && x < this.width) {
-          nextCells[y * newWidth + x] = {...this.cellData[y * this.width + x]};
-        } else {
-          nextCells[y * newWidth + x] = makeEmptyCell();
-        }
-      }
-    }
-    this.width = newWidth;
-    this.height = newHeight;
-    this.cellData = nextCells;
-    if (
-      this.startPos &&
-      (this.startPos.x >= newWidth || this.startPos.y >= newHeight)
-    ) {
-      this.startPos = undefined;
-    }
-    this.widthInput.value = String(this.width);
-    this.heightInput.value = String(this.height);
-    this.focusedIndex = 0;
-    this.rebuildGrid();
-    if (pushUrl) {
-      this.pushUrlState();
-    }
-    this.scheduleAnalysis();
-  }
-
-  private clearBoard(): void {
-    this.cellData = Array.from(
-      {length: this.width * this.height},
-      makeEmptyCell,
-    );
-    this.startPos = undefined;
-    this.updateAllCells();
-    this.pushUrlState();
-    this.scheduleAnalysis();
-  }
-
   private rebuildGrid(): void {
     const doc = this.win.document;
-    this.gridEl.style.setProperty('--cols', String(this.width));
-    this.gridEl.style.setProperty('--rows', String(this.height));
-    this.gridEl.style.setProperty(
-      '--cell-size',
-      `${computeCellSizePx(this.width, this.height)}px`,
-    );
+    this.gridEl.style.setProperty('--board-width', String(this.width));
     this.gridEl.replaceChildren();
     this.cellElements = new Array<HTMLButtonElement>(this.width * this.height);
 
     const frag = doc.createDocumentFragment();
     for (let i = 0; i < this.width * this.height; i++) {
+      const x = i % this.width;
+      const y = Math.floor(i / this.width);
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.className = 'cell';
       btn.dataset['index'] = String(i);
+      btn.setAttribute('x', String(x));
+      btn.setAttribute('y', String(y));
       btn.tabIndex = i === this.focusedIndex ? 0 : -1;
-      btn.setAttribute(
-        'aria-label',
-        `Cell ${i % this.width}, ${Math.floor(i / this.width)}`,
-      );
+      btn.setAttribute('aria-label', `Cell ${x}, ${y}`);
       this.cellElements[i] = btn;
       frag.appendChild(btn);
     }
@@ -1173,8 +1047,71 @@ export class BoardBuilderController {
     this.updateAllCells();
   }
 
+  private setAltProbabilitiesActive(active: boolean): void {
+    this.altProbabilitiesActive = active;
+    this.updateAllCells();
+  }
+
+  private computeProbabilities():
+    Array<{probability: number; isEstimated: boolean} | undefined> | undefined {
+    const size = this.width * this.height;
+    const probs = new Array<
+      {probability: number; isEstimated: boolean} | undefined
+    >(size).fill(undefined);
+    let mineCount = 0;
+    const cells: Cell[] = [];
+    for (let y = 0, idx = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++, idx++) {
+        const c = this.cellData[idx];
+        if (c.isWall) {
+          cells.push(Cell.wall(new Point(x, y)));
+        } else if (c.isMine) {
+          mineCount++;
+        } else if (c.openState === OpenState.OPENED) {
+          // NOTE: Flags are strictly player marks and are NOT passed as mines.
+          cells.push(
+            Cell.opened(new Point(x, y), this.countAdjacentMines(x, y)),
+          );
+        }
+      }
+    }
+    let field: MineField | undefined;
+    try {
+      field = MineField.from_cells(
+        new Dimensions(this.width, this.height),
+        mineCount,
+        cells,
+      );
+      field.calculate_probabilities_with_timeout(150);
+      for (let y = 0, idx = 0; y < this.height; y++) {
+        for (let x = 0; x < this.width; x++, idx++) {
+          const c = this.cellData[idx];
+          if (c.isWall || (c.openState === OpenState.OPENED && !c.isMine)) {
+            continue;
+          }
+          const prob = field.cell_probability(new Point(x, y));
+          try {
+            const value = prob.value();
+            if (value !== undefined) {
+              probs[idx] = {probability: value, isEstimated: !prob.is_exact()};
+            }
+          } finally {
+            prob.free();
+          }
+        }
+      }
+      return probs;
+    } catch {
+      return undefined;
+    } finally {
+      field?.free();
+    }
+  }
+
   private updateAllCells(): void {
-    const showTranslucent = this.boardSubMode === 'OPENINGS';
+    const showProbs = this.altProbabilitiesActive;
+    const probs = showProbs ? this.computeProbabilities() : undefined;
+    let mineCount = 0;
     for (let i = 0; i < this.cellElements.length; i++) {
       const el = this.cellElements[i];
       const cell = this.cellData[i];
@@ -1185,9 +1122,12 @@ export class BoardBuilderController {
         this.startPos.x === x &&
         this.startPos.y === y;
 
+      if (!cell.isWall && cell.isMine) mineCount++;
+
       el.className = 'cell';
       el.textContent = '';
       delete el.dataset['count'];
+      el.removeAttribute('data-prob');
 
       if (cell.isWall) {
         el.classList.add('wall');
@@ -1195,17 +1135,8 @@ export class BoardBuilderController {
         if (isStart) {
           el.classList.add('start_hint');
         }
-
         const adj = cell.isMine ? 0 : this.countAdjacentMines(x, y);
-        if (this.boardSubMode === 'MINES') {
-          el.classList.add('open');
-          if (cell.isMine) {
-            el.classList.add('mine');
-          } else if (adj > 0) {
-            el.classList.add(`n${adj}`);
-            el.textContent = String(adj);
-          }
-        } else if (cell.openState === OpenState.OPENED && !cell.isMine) {
+        if (cell.openState === OpenState.OPENED && !cell.isMine) {
           el.classList.add('open');
           if (adj > 0) {
             el.classList.add(`n${adj}`);
@@ -1213,15 +1144,34 @@ export class BoardBuilderController {
           }
         } else {
           el.classList.add('closed');
-          if (cell.openState === OpenState.FLAGGED) {
+          const isFlagged = cell.openState === OpenState.FLAGGED;
+          if (isFlagged) {
             el.classList.add('flagged');
           }
-          if (cell.isMine) {
-            // Keep mines visible in Openings mode so editors don't accidentally lose them.
-            el.classList.add('mine');
-          } else if (showTranslucent && adj > 0) {
-            el.classList.add('translucent_count');
-            el.dataset['count'] = String(adj);
+          if (showProbs) {
+            const probInfo = probs?.[i];
+            if (probInfo !== undefined) {
+              const p = probInfo.probability;
+              if (p === 0) {
+                el.classList.add(isFlagged ? 'hint_wrong' : 'hint_safe');
+              } else if (p === 1) {
+                if (!isFlagged) {
+                  el.classList.add('hint_mine');
+                }
+              } else {
+                el.setAttribute(
+                  'data-prob',
+                  formatProbabilityLabel(p, probInfo.isEstimated),
+                );
+              }
+            }
+          } else {
+            if (cell.isMine) {
+              el.classList.add('mine');
+            } else if (adj > 0) {
+              el.classList.add('translucent_count');
+              el.dataset['count'] = String(adj);
+            }
           }
         }
       }
@@ -1235,159 +1185,15 @@ export class BoardBuilderController {
         el.classList.add('selected');
       }
     }
-    let mineCount = 0;
-    for (const c of this.cellData) {
-      if (!c.isWall && c.isMine) mineCount++;
-    }
-    this.updateMineDisplay(mineCount);
-  }
-
-  private getKnownBoardState(): KnownBoardState {
-    return {
-      width: this.width,
-      height: this.height,
-      cellData: this.cellData.map(c =>
-        c.isWall
-          ? {isMine: false, isWall: true, openState: OpenState.CLOSED}
-          : {
-              isMine: c.isMine,
-              openState: c.openState ?? OpenState.CLOSED,
-            },
-      ),
-    };
-  }
-
-  private loadFromUrl(href: string): void {
-    const url = new URL(href);
-    const boardId = url.searchParams.get('board_id');
-    const viewState = url.searchParams.get('view_state') ?? undefined;
-    const start = parseStartParam(url.searchParams.get('start'));
-
-    if (boardId) {
-      try {
-        const decoded = decodeBoardState({boardId, viewState});
-        this.width = clampDim(decoded.width, 9);
-        this.height = clampDim(decoded.height, 9);
-        this.cellData = decoded.cellData.map(c =>
-          c.isWall
-            ? {isMine: false, isWall: true, openState: OpenState.CLOSED}
-            : {isMine: c.isMine, openState: c.openState ?? OpenState.CLOSED},
-        );
-        this.startPos =
-          start &&
-          start.x >= 0 &&
-          start.x < this.width &&
-          start.y >= 0 &&
-          start.y < this.height &&
-          !this.cellData[start.y * this.width + start.x].isWall &&
-          !this.cellData[start.y * this.width + start.x].isMine
-            ? start
-            : undefined;
-        this.widthInput.value = String(this.width);
-        this.heightInput.value = String(this.height);
-        return;
-      } catch {
-        // Fall through to default blank board on invalid URL params.
-      }
-    }
-
-    this.width = 9;
-    this.height = 9;
-    this.cellData = Array.from({length: 81}, makeEmptyCell);
-    this.startPos = undefined;
-    this.widthInput.value = '9';
-    this.heightInput.value = '9';
-  }
-
-  private buildStateUrl(basePath: string): URL {
-    const url = new URL(basePath, this.win.location.href);
-    const encoded = encodeBoardState(this.getKnownBoardState());
-    url.searchParams.set('board_id', encoded.boardId);
-    if (encoded.viewState) {
-      url.searchParams.set('view_state', encoded.viewState);
-    } else {
-      url.searchParams.delete('view_state');
-    }
-    if (this.startPos) {
-      url.searchParams.set('start', `${this.startPos.x},${this.startPos.y}`);
-    } else {
-      url.searchParams.delete('start');
-    }
-    return url;
-  }
-
-  private updateGameLink(): void {
-    this.gameLink.href = this.buildStateUrl('./index.html').toString();
+    this.minesInput.value = String(mineCount);
+    this.callbacks.onMineCountChanged(mineCount);
   }
 
   private pushUrlState(): void {
-    const url = this.buildStateUrl(this.win.location.pathname);
-    if (url.search !== this.win.location.search) {
-      this.win.history.pushState(null, '', url.toString());
+    const nextUrl = this.buildBuilderUrl();
+    if (new URL(nextUrl).search !== this.win.location.search) {
+      this.win.history.pushState(null, '', nextUrl);
     }
-    this.updateGameLink();
-  }
-
-  private playBoard(): void {
-    const url = this.buildStateUrl('./index.html');
-    this.win.location.href = url.toString();
-  }
-
-  private isShareMenuOpen(): boolean {
-    return this.shareMenu.classList.contains('active');
-  }
-
-  private showShareMenu(): void {
-    this.shareMenu.classList.add('active');
-    const closeBtn = this.win.document.getElementById(
-      'share_menu_close',
-    ) as HTMLButtonElement | null;
-    if (closeBtn) closeBtn.tabIndex = 0;
-    this.sharePlayBtn.tabIndex = 0;
-    this.shareBuilderBtn.tabIndex = 0;
-    this.sharePlayBtn.focus();
-  }
-
-  private hideShareMenu(): void {
-    this.shareMenu.classList.remove('active');
-    const closeBtn = this.win.document.getElementById(
-      'share_menu_close',
-    ) as HTMLButtonElement | null;
-    if (closeBtn) closeBtn.tabIndex = -1;
-    this.sharePlayBtn.tabIndex = -1;
-    this.shareBuilderBtn.tabIndex = -1;
-  }
-
-  private async shareBoard(): Promise<void> {
-    const url = this.buildStateUrl('./index.html').toString();
-    try {
-      await this.win.navigator.clipboard.writeText(url);
-      this.showToast('Playable link copied!');
-    } catch {
-      this.showToast('Copy failed — use address bar');
-    }
-  }
-
-  private async shareBuilderLink(): Promise<void> {
-    const url = this.buildStateUrl(this.win.location.pathname).toString();
-    try {
-      await this.win.navigator.clipboard.writeText(url);
-      this.showToast('Builder link copied!');
-    } catch {
-      this.showToast('Copy failed — use address bar');
-    }
-  }
-
-  private showToast(message: string): void {
-    this.toastEl.textContent = message;
-    this.toastEl.hidden = false;
-    if (this.toastTimer !== undefined) {
-      clearTimeout(this.toastTimer);
-    }
-    this.toastTimer = setTimeout(() => {
-      this.toastEl.hidden = true;
-      this.toastTimer = undefined;
-    }, 2000);
   }
 
   private scheduleAnalysis(): void {

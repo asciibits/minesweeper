@@ -91,6 +91,10 @@ test.describe('Core gameplay & keyboard navigation', () => {
 
     await page.locator('#reset').focus();
     await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+      'builder_toggle_btn',
+    );
+    await page.keyboard.press('Tab');
     // Focus should land directly on a cell button, never #minefield itself.
     const focused1 = await page.evaluate(() => ({
       id: document.activeElement?.id,
@@ -103,11 +107,16 @@ test.describe('Core gameplay & keyboard navigation', () => {
     expect(focused1.x).toBe('0');
     expect(focused1.y).toBe('0');
 
-    // Shift+Tab returns straight to #reset.
+    // Shift+Tab returns to #builder_toggle_btn, then #reset.
+    await page.keyboard.press('Shift+Tab');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+      'builder_toggle_btn',
+    );
     await page.keyboard.press('Shift+Tab');
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('reset');
 
     // Arrow navigation moves active cell, Enter opens it.
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowDown');
