@@ -498,7 +498,40 @@
           </div>
         </fieldset>
         <fieldset id="builder_mode_section" class="builder_section">
-          <legend>Board Builder</legend>
+          <legend
+            title="Place mines and walls, open any starting area, then optionally set a start cell."
+          >
+            Board Builder
+          </legend>
+          <div class="radio_group builder_mode_toggle" role="radiogroup">
+            <input
+              id="builder_mode_board"
+              type="radio"
+              name="builder_edit_mode"
+              value="BOARD"
+              checked
+              tabindex="-1"
+            />
+            <label
+              for="builder_mode_board"
+              class="radio_group_item"
+              title="Edit ground-truth mines, walls, openings, and starting cell"
+              >Board</label
+            >
+            <input
+              id="builder_mode_view"
+              type="radio"
+              name="builder_edit_mode"
+              value="VIEW"
+              tabindex="-1"
+            />
+            <label
+              for="builder_mode_view"
+              class="radio_group_item"
+              title="Edit only visible mine counts (0–8), flags, walls, or exposed mines"
+              >View</label
+            >
+          </div>
           <div
             id="builder_palette"
             class="builder_palette"
@@ -513,8 +546,9 @@
           </p>
 
           <div
+            id="builder_auto_flood_row"
             class="no_guess_row builder_switch_row"
-            title="Automatically open connected zero-count regions in Openings mode"
+            title="Automatically open connected zero-count regions"
           >
             <label for="builder_auto_flood" class="switch_label"
               >Auto-flood zeros</label
@@ -527,6 +561,23 @@
               tabindex="-1"
             />
             <label for="builder_auto_flood" class="switch"></label>
+          </div>
+
+          <div
+            id="builder_show_probs_row"
+            class="no_guess_row builder_switch_row"
+            title="Keep inferred mines, safe cells, and probabilities visible (or hold Alt)"
+          >
+            <label for="builder_show_probs" class="switch_label"
+              >Show probabilities</label
+            >
+            <input
+              type="checkbox"
+              id="builder_show_probs"
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label for="builder_show_probs" class="switch"></label>
           </div>
 
           <div class="radio_group builder_mobile_tool_row">
@@ -776,7 +827,7 @@
           </button>
         </div>
         <div
-          class="share_row"
+          class="share_row share_not_view_mode"
           title="Copy a link to play this same board from the beginning, keeping the starting cell highlight and Practice mode when active (without progress or timer)"
         >
           <span>From start</span>
@@ -790,7 +841,7 @@
           </button>
         </div>
         <div
-          class="share_row"
+          class="share_row share_not_view_mode"
           title="Copy a link to resume this board from its current revealed state (includes timer only when finished or exploded)"
         >
           <span>Current state</span>
@@ -804,7 +855,7 @@
           </button>
         </div>
         <div
-          class="share_row share_play_only"
+          class="share_row share_view_capable"
           title="Copy a link with only the visible board state (generates a new mine layout consistent with it)"
         >
           <span>Visible state</span>
@@ -818,6 +869,7 @@
           </button>
         </div>
         <div
+          id="open_in_builder_row"
           class="share_row share_play_only"
           title="Open this board in the Board Builder editor"
         >
@@ -1488,6 +1540,22 @@
               </div>
             </div>
           </div>
+        </div>
+        <div
+          id="show_builder_mode_row"
+          class="no_guess_row builder_entry_setting"
+          title="Show the Board Builder toggle button and Share menu link in Play mode"
+        >
+          <label for="show_builder_mode" class="switch_label"
+            >Show Board Builder</label
+          >
+          <input
+            type="checkbox"
+            id="show_builder_mode"
+            class="switch_control"
+            tabindex="-1"
+          />
+          <label for="show_builder_mode" class="switch"></label>
         </div>
         <div class="menu_link menu_links_row">
           <button

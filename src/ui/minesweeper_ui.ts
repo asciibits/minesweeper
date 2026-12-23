@@ -46,7 +46,7 @@ import {
   parsePracticeParam,
   parseStartParam,
 } from './url_share_controller.js';
-import {BoardBuilderController} from './board_builder.js';
+import {BoardBuilderController, ViewValidity} from './board_builder.js';
 import {Menu, hide, isVisible, show} from './menu.js';
 import {HintController} from './hint_controller.js';
 import {BoardCriteriaController} from './board_criteria_controller.js';
@@ -149,6 +149,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly boardMenuPin: HTMLButtonElement;
   private readonly builderMenu: HTMLElement;
   private readonly builderToggleBtn: HTMLButtonElement;
+  private readonly builderExitBtn: HTMLButtonElement;
   private readonly builder: BoardBuilderController;
   private readonly practiceLevelButtons: HTMLButtonElement[];
   private readonly practiceToggleButton: HTMLButtonElement;
@@ -198,6 +199,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly enableAutoFlagElement: HTMLInputElement;
   private readonly enableHintFaceElement: HTMLInputElement;
   private readonly enableEmojiAnimationsElement: HTMLInputElement;
+  private readonly showBuilderModeElement: HTMLInputElement;
   private readonly playStyleSection: HTMLElement;
   private readonly playStyleToggle: HTMLButtonElement;
   private readonly touchControlsSection: HTMLElement;
@@ -256,6 +258,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private previousActiveCell?: HTMLButtonElement;
   private pausedByOverlay = false;
   private builderPanelPinned = false;
+  private preservedStartPos?: Position;
   private fateMode: FateMode = 'NORMAL';
   private fateFailedTimer?: ReturnType<typeof setTimeout>;
   private readonly resourcesReady: Promise<void>;
@@ -379,6 +382,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.boardMenuPin = elements.boardMenuPin;
     this.builderMenu = elements.builderMenu;
     this.builderToggleBtn = elements.builderToggleBtn;
+    this.builderExitBtn = elements.builderExitBtn;
     this.menuBackdrop = elements.menuBackdrop;
     this.boardMenu = elements.boardMenu;
     this.practiceMenu = elements.practiceMenu;
@@ -484,6 +488,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.enableAutoFlagElement = elements.enableAutoFlagElement;
     this.enableHintFaceElement = elements.enableHintFaceElement;
     this.enableEmojiAnimationsElement = elements.enableEmojiAnimationsElement;
+    this.showBuilderModeElement = elements.showBuilderModeElement;
+    this.showBuilderModeElement.addEventListener('change', () => {
+      this.syncShowBuilderMode();
+      this.saveState();
+    });
     this.enableAutoPlayElement = elements.enableAutoPlayElement;
     this.autoPlayDelayMsElement = elements.autoPlayDelayMsElement;
     this.autoPlayChordStrategySelect = elements.autoPlayChordStrategySelect;
@@ -523,7 +532,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       () => this.enableEmojiAnimationsElement.checked,
     );
     this.builder = new BoardBuilderController(win, {
-      onMineCountChanged: count => this.minesRemainingDisplay.setValue(count),
+      onMineCountChanged: count => {
+        this.minesRemainingDisplay.setValue(count);
+        this.highlightActivePreset();
+      },
       onDimensionsChanged: (w, h) => {
         this.widthElement.value = String(w);
         this.heightElement.value = String(h);
@@ -534,6 +546,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.setPracticeMode(undefined);
         }
       },
+      onValidityChanged: valid => this.syncBuilderValidity(valid),
       hasOpenOverlay: () => this.hasOpenOverlay(),
       getActivePracticeLevel: () => this.activePracticeLevel,
     });
@@ -871,6 +884,55 @@ class MinesweeperUi implements EncodeBoardIdListener {
       toggleMenu(elements.boardConfigMenu, elements.boardMenu, keyboard);
     });
     elements.boardConfigMenu.setOnClose(onOverlayClose);
+    elements.boardConfigMenu.setIsPinned(
+      () => this.builder.isActive() && this.builderPanelPinned,
+    );
+    const wheelChangeTimers = new Map<
+      HTMLInputElement,
+      ReturnType<typeof setTimeout>
+    >();
+    for (const input of [
+      this.widthElement,
+      this.heightElement,
+      this.mineCountElement,
+    ]) {
+      input.addEventListener(
+        'wheel',
+        e => {
+          if (
+            !this.builder.isActive() ||
+            !this.builderPanelPinned ||
+            input.disabled
+          ) {
+            return;
+          }
+          e.preventDefault();
+          const step = e.deltaY >= 0 ? -1 : 1;
+          const min = input.min !== '' ? Number(input.min) : -Infinity;
+          const max = input.max !== '' ? Number(input.max) : Infinity;
+          const current = Number.isFinite(input.valueAsNumber)
+            ? Math.trunc(input.valueAsNumber)
+            : 0;
+          const next = Math.min(Math.max(current + step, min), max);
+          if (next === current) {
+            return;
+          }
+          input.value = String(next);
+          const prev = wheelChangeTimers.get(input);
+          if (prev !== undefined) {
+            clearTimeout(prev);
+          }
+          wheelChangeTimers.set(
+            input,
+            setTimeout(() => {
+              wheelChangeTimers.delete(input);
+              input.dispatchEvent(new Event('change', {bubbles: true}));
+            }, 200),
+          );
+        },
+        {passive: false},
+      );
+    }
     elements.practiceConfigMenu.setOnToggle(keyboard =>
       toggleMenu(elements.practiceConfigMenu, elements.practiceMenu, keyboard),
     );
@@ -890,6 +952,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.setBuilderPanelPinned(next);
       if (next) {
         elements.boardConfigMenu.close(false);
+        this.boardMenuPin.focus();
       } else {
         elements.boardConfigMenu.open(false);
       }
@@ -951,16 +1014,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
         e.preventDefault();
         e.stopPropagation();
       } else if (e.key === 'Tab') {
-        if (e.shiftKey && e.target === elements.shareBoardCopy) {
+        const isBuilder = this.builder.isActive();
+        const isBuilderView = isBuilder && this.builder.getMode() === 'VIEW';
+        const firstItem = isBuilderView
+          ? elements.shareViewCopy
+          : elements.shareBoardCopy;
+        if (e.shiftKey && e.target === firstItem) {
           this.hideShareMenu();
           elements.shareButton.focus();
           this.syncOverlayPause();
           e.preventDefault();
         } else if (
           !e.shiftKey &&
-          ((this.builder.isActive() &&
-            e.target === elements.shareBuilderCopy) ||
-            (!this.builder.isActive() && e.target === elements.shareViewCopy))
+          ((isBuilder && e.target === elements.shareBuilderCopy) ||
+            (!isBuilder && e.target === elements.shareViewCopy))
         ) {
           this.hideShareMenu();
           this.syncOverlayPause();
@@ -988,13 +1055,28 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const defaultLabel = button.textContent ?? '';
       let resetTimer: ReturnType<typeof setTimeout> | undefined;
       button.addEventListener('click', () => {
+        if (
+          this.builder.isActive() &&
+          this.builder.getMode() === 'VIEW' &&
+          mode === 'view' &&
+          !this.builder.isViewValid()
+        ) {
+          this.builder.showToast(
+            "Playable links don't work with an inconsistent board.",
+          );
+          return;
+        }
         const href = this.builder.isActive()
-          ? this.builder.buildPlayableUrl(mode === 'state')
+          ? mode === 'view'
+            ? this.builder.buildViewPlayableUrl()
+            : this.builder.buildPlayableUrl(mode === 'state')
           : buildShareUrl({
               href: this.win.location.href,
               mode,
               startPos:
-                this.game.getFirstClick() ?? this.hintController.startHintPos,
+                this.game.getFirstClick() ??
+                this.hintController.startHintPos ??
+                this.preservedStartPos,
               includeTiming: this.game.isComplete() || this.game.isExploded(),
               activePracticeLevel: this.activePracticeLevel,
               buildVisibleView:
@@ -1224,33 +1306,49 @@ class MinesweeperUi implements EncodeBoardIdListener {
     // perform the initial game build
     if (initialBuilderMode) {
       this.setPracticeMode(initialPracticeLevel);
-      let initialState: KnownBoardState | undefined;
-      if (boardId) {
+      if (view && !boardId) {
         try {
-          initialState = decodeBoardState({boardId, viewState});
-        } catch (e) {
-          console.error('Failed to decode board for Builder:', e);
-        }
-      } else if (view) {
-        try {
-          this.game.applyViewBoardState(decodeView(view), {DECODING: true});
-          initialState = this.game.getBoardState();
+          const initialView = decodeView(view);
+          this.enterBuilderViewMode(false, initialView);
+          void this.resourcesReady.then(() => {
+            this.minefieldBoardWrapper.classList.remove('blank');
+          });
         } catch (e) {
           console.error('Failed to decode view for Builder:', e);
+          this.enterBuilderMode(false, {
+            width: 9,
+            height: 9,
+            cellData: Array.from({length: 81}, () => ({
+              isMine: false,
+              openState: 0,
+            })),
+          });
+          void this.resourcesReady.then(() => {
+            this.minefieldBoardWrapper.classList.remove('blank');
+          });
         }
+      } else {
+        let initialState: KnownBoardState | undefined;
+        if (boardId) {
+          try {
+            initialState = decodeBoardState({boardId, viewState});
+          } catch (e) {
+            console.error('Failed to decode board for Builder:', e);
+          }
+        }
+        const fallbackState: KnownBoardState = initialState ?? {
+          width: 9,
+          height: 9,
+          cellData: Array.from({length: 81}, () => ({
+            isMine: false,
+            openState: 0,
+          })),
+        };
+        this.enterBuilderMode(false, fallbackState, initialStartPos);
+        void this.resourcesReady.then(() => {
+          this.minefieldBoardWrapper.classList.remove('blank');
+        });
       }
-      const fallbackState: KnownBoardState = initialState ?? {
-        width: 9,
-        height: 9,
-        cellData: Array.from({length: 81}, () => ({
-          isMine: false,
-          openState: 0,
-        })),
-      };
-      this.enterBuilderMode(false, fallbackState, initialStartPos);
-      void this.resourcesReady.then(() => {
-        this.minefieldBoardWrapper.classList.remove('blank');
-      });
     } else if (boardId) {
       this.setPracticeMode(initialPracticeLevel);
       this.rebuildMineField(
@@ -1361,6 +1459,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.bodyElement.classList.remove('fate-failed');
           clearTimeout(this.fateFailedTimer);
           this.hintController.startHintPos = undefined;
+          this.preservedStartPos = undefined;
           this.updateBoardId();
         } else {
           this.applyStartHint();
@@ -1529,11 +1628,106 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.boardConfigMenu.ensureState();
   }
 
+  private setElementTooltip(el: HTMLElement, text: string | undefined): void {
+    el.removeAttribute('title');
+    if (text) {
+      el.dataset['tooltip'] = text;
+    } else {
+      delete el.dataset['tooltip'];
+    }
+  }
+
+  private syncShowBuilderMode(): void {
+    this.bodyElement.classList.toggle(
+      'hide-builder-entry',
+      !this.showBuilderModeElement.checked,
+    );
+  }
+
+  private syncBuilderValidity(status: ViewValidity): void {
+    const valid = status === 'valid';
+    const isViewBuilder =
+      this.builder.isActive() && this.builder.getMode() === 'VIEW';
+    const playTip =
+      status === 'unknown'
+        ? 'Play is unavailable because the solver timed out generating a matching board.'
+        : "Play doesn't work with an inconsistent board.";
+    const shareTip =
+      status === 'unknown'
+        ? 'Playable links are unavailable because the solver timed out generating a matching board.'
+        : "Playable links don't work with an inconsistent board.";
+    this.builderToggleBtn.disabled = !valid;
+    this.builderExitBtn.disabled = !valid;
+    this.shareViewCopy.disabled = isViewBuilder && !valid;
+    if (this.builder.isActive()) {
+      const tip = valid ? 'Play this board' : playTip;
+      this.setElementTooltip(this.builderToggleBtn, tip);
+      this.builderToggleBtn.setAttribute('aria-label', tip);
+      this.setElementTooltip(this.builderExitBtn, valid ? undefined : playTip);
+      this.setElementTooltip(
+        this.shareViewCopy,
+        isViewBuilder && !valid ? shareTip : undefined,
+      );
+    } else {
+      this.setElementTooltip(
+        this.builderToggleBtn,
+        'Edit this board in Board Builder',
+      );
+      this.builderToggleBtn.setAttribute(
+        'aria-label',
+        'Edit this board in Board Builder',
+      );
+      this.setElementTooltip(this.builderExitBtn, undefined);
+      this.setElementTooltip(this.shareViewCopy, undefined);
+    }
+  }
+
+  private enterBuilderViewMode(
+    pushHistory: boolean,
+    viewState: {
+      width: number;
+      height: number;
+      mineCount: number;
+      cells: ViewCell[];
+    },
+  ): void {
+    this.stopAutoPlay(true);
+    this.clearHintOverlays();
+    this.closeDropdownOverlays();
+    if (this.helpDialog.open) {
+      this.helpDialog.close();
+    }
+    this.pausedByOverlay = false;
+    this.bodyElement.classList.remove('paused');
+    this.game.pause();
+
+    this.builder.activateView(viewState);
+    this.builderToggleBtn.setAttribute('aria-pressed', 'true');
+    this.syncBuilderValidity(this.builder.getViewValidity());
+    this.timerDisplay.setValue('---');
+    this.setBuilderPanelPinned(this.win.innerWidth > 820);
+    this.boardConfigMenu.ensureState();
+    this.builderConfigMenu.ensureState();
+    this.syncResetEmojiAnimation();
+    this.syncOverlayPause();
+
+    if (pushHistory) {
+      this.win.history.pushState({}, '', this.builder.buildBuilderUrl());
+    }
+  }
+
   private enterBuilderMode(
     pushHistory: boolean,
     stateOverride?: KnownBoardState,
     startPosOverride?: Position,
   ): void {
+    if (!stateOverride && !startPosOverride) {
+      const currentParams = new URL(this.win.location.href).searchParams;
+      if (currentParams.has('view') && !currentParams.has('board_id')) {
+        this.enterBuilderViewMode(pushHistory, this.buildCurrentVisibleView());
+        return;
+      }
+    }
     this.stopAutoPlay(true);
     this.clearHintOverlays();
     this.closeDropdownOverlays();
@@ -1547,14 +1741,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const state = stateOverride ?? this.game.getBoardState();
     const startPos =
       startPosOverride ??
-      (this.game.isStarted()
-        ? this.game.getFirstClick()
-        : this.hintController.startHintPos);
+      this.game.getFirstClick() ??
+      this.hintController.startHintPos ??
+      this.preservedStartPos;
+    this.preservedStartPos = startPos ? {...startPos} : undefined;
 
     this.builder.activate(state, startPos);
     this.builderToggleBtn.setAttribute('aria-pressed', 'true');
-    this.builderToggleBtn.title = 'Play this board';
-    this.builderToggleBtn.setAttribute('aria-label', 'Play this board');
+    this.syncBuilderValidity('valid');
     this.timerDisplay.setValue('---');
     this.setBuilderPanelPinned(this.win.innerWidth > 820);
     this.boardConfigMenu.ensureState();
@@ -1571,22 +1765,70 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (!this.builder.isActive()) {
       return;
     }
-    const {state, startPos, dirty} = this.builder.deactivate();
+    if (!this.builder.isViewValid()) {
+      this.builder.showToast("Play doesn't work with an inconsistent board.");
+      return;
+    }
+    const isViewMode = this.builder.getMode() === 'VIEW';
+    let nextViewUrl: string | undefined;
+    if (isViewMode) {
+      const viewState = this.builder.getViewBoardState();
+      try {
+        this.game.applyViewBoardState(viewState, {DECODING: true});
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.error('Failed to play view board:', e);
+        this.builder.showToast(
+          msg.includes('No valid board')
+            ? 'No valid board matches this view (inconsistent constraints).'
+            : 'Timed out generating a playable board. Try simplifying constraints or adjusting mines.',
+        );
+        return;
+      }
+      nextViewUrl = this.builder.buildViewPlayableUrl();
+    }
+    const result = this.builder.deactivate();
     this.setBuilderPanelPinned(false);
     this.builderConfigMenu.close(false);
     this.closeDropdownOverlays();
 
-    if (dirty && this.activePracticeLevel !== undefined) {
+    if (result.dirty && this.activePracticeLevel !== undefined) {
       this.setPracticeMode(undefined);
     }
 
+    this.builderToggleBtn.disabled = false;
+    this.builderExitBtn.disabled = false;
+    this.shareViewCopy.disabled = false;
     this.builderToggleBtn.setAttribute('aria-pressed', 'false');
-    this.builderToggleBtn.title = 'Edit this board in Board Builder';
+    this.setElementTooltip(
+      this.builderToggleBtn,
+      'Edit this board in Board Builder',
+    );
     this.builderToggleBtn.setAttribute(
       'aria-label',
       'Edit this board in Board Builder',
     );
+    this.setElementTooltip(this.builderExitBtn, undefined);
+    this.setElementTooltip(this.shareViewCopy, undefined);
 
+    if (result.mode === 'VIEW') {
+      this.preservedStartPos = undefined;
+      this.hintController.startHintPos = undefined;
+      this.resetBoard();
+      this.syncDomCellsFromGame();
+      this.syncBoardStateUi(false);
+      this.boardConfigMenu.ensureState();
+      this.syncResetEmojiAnimation();
+      this.syncOverlayPause();
+      if (pushHistory && nextViewUrl) {
+        this.win.history.pushState({}, '', nextViewUrl);
+      }
+      return;
+    }
+
+    const {state, startPos, dirty} = result;
+
+    this.preservedStartPos = startPos ? {...startPos} : undefined;
     this.hintController.startHintPos = startPos;
     this.game.applyBoardState(state, {DECODING: true});
     // Reset timing after structural edits; otherwise seamlessly resume the
@@ -1611,8 +1853,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.syncBoardStateUi(false);
     if (!this.game.isStarted()) {
       this.applyStartHint();
-    } else {
-      this.clearStartHint();
     }
     this.boardConfigMenu.ensureState();
     this.syncResetEmojiAnimation();
@@ -1649,6 +1889,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
           target.searchParams.delete('view_state');
         }
       }
+      const startPos =
+        this.game.getFirstClick() ??
+        this.hintController.startHintPos ??
+        this.preservedStartPos;
+      if (startPos) {
+        target.searchParams.set('start', `${startPos.x},${startPos.y}`);
+      }
       builderLink.href = target.toString();
     }
     return builderLink;
@@ -1656,16 +1903,25 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private showShareMenu(): void {
     const isBuilder = this.builder.isActive();
+    const isViewBuilder = isBuilder && this.builder.getMode() === 'VIEW';
+    const isViewValid = !isViewBuilder || this.builder.isViewValid();
+    this.shareViewCopy.disabled = isViewBuilder && !isViewValid;
     const builderLink = this.updateBuilderLink('open_in_builder_link');
     if (builderLink) {
-      builderLink.tabIndex = isBuilder ? -1 : 0;
+      builderLink.tabIndex =
+        isBuilder || !this.showBuilderModeElement.checked ? -1 : 0;
     }
     show(this.shareMenu);
-    this.shareBoardCopy.tabIndex = 0;
-    this.shareStateCopy.tabIndex = 0;
-    this.shareViewCopy.tabIndex = isBuilder ? -1 : 0;
+    this.shareBoardCopy.tabIndex = isViewBuilder ? -1 : 0;
+    this.shareStateCopy.tabIndex = isViewBuilder ? -1 : 0;
+    this.shareViewCopy.tabIndex =
+      (!isBuilder || isViewBuilder) && isViewValid ? 0 : -1;
     this.shareBuilderCopy.tabIndex = isBuilder ? 0 : -1;
-    this.shareBoardCopy.focus();
+    if (isViewBuilder) {
+      (isViewValid ? this.shareViewCopy : this.shareBuilderCopy).focus();
+    } else {
+      this.shareBoardCopy.focus();
+    }
   }
 
   private hideShareMenu(): void {
@@ -2022,7 +2278,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
         break;
       case 'Tab':
         if (event.shiftKey) {
-          this.builderToggleBtn.focus();
+          if (this.showBuilderModeElement.checked) {
+            this.builderToggleBtn.focus();
+          } else {
+            this.resetButton.focus();
+          }
           event.preventDefault();
         }
         return;
@@ -2087,6 +2347,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.widthElement.valueAsNumber,
           this.heightElement.valueAsNumber,
         );
+      } else if (e.target === this.mineCountElement) {
+        this.builder.handleMineCountInput(this.mineCountElement.valueAsNumber);
       }
       e.preventDefault();
       return;
@@ -2516,6 +2778,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         hintFaceEnabled: this.enableHintFaceElement.checked,
       },
       emojiAnimations: this.enableEmojiAnimationsElement.checked,
+      showBuilderMode: this.showBuilderModeElement.checked,
       autoPlayEnabled: this.enableAutoPlayElement.checked,
       autoPlayDelayMs: this.getAutoPlayDelayMs(),
       autoPlayChordStrategy: this.autoPlayChordStrategySelect
@@ -2586,6 +2849,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
       configState?.hints?.hintFaceEnabled ?? true;
     this.enableEmojiAnimationsElement.checked =
       configState?.emojiAnimations ?? true;
+    this.showBuilderModeElement.checked = configState?.showBuilderMode ?? false;
+    this.syncShowBuilderMode();
     this.emojiController.syncStaticEmojiAnimations();
     this.autoPlay.setEnabled(configState?.autoPlayEnabled ?? false);
     this.autoPlay.setDelayMs(
@@ -3385,6 +3650,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
       );
       if (builderMode) {
         this.setPracticeMode(practiceLevel);
+        if (view && !boardId) {
+          try {
+            const nextView = decodeView(view);
+            if (this.builder.isActive()) {
+              this.builder.loadFromViewState(nextView);
+            } else {
+              this.enterBuilderViewMode(false, nextView);
+            }
+          } catch (e) {
+            console.error('Failed to decode view for Builder:', e);
+          }
+          return;
+        }
         let decodedState: KnownBoardState | undefined;
         if (boardId) {
           try {
@@ -3517,6 +3795,7 @@ interface ConfigState {
   lastPracticeLevel?: number;
   multiWorkerHunt?: boolean;
   emojiAnimations?: boolean;
+  showBuilderMode?: boolean;
   autoPlayEnabled?: boolean;
   autoPlayDelayMs?: number;
   autoPlayChordStrategy?: AutoPlayChordStrategy;
@@ -3691,6 +3970,9 @@ function getDocumentElements(win: Window) {
   const enableEmojiAnimationsElement = window.document.getElementById(
     'enable_emoji_animations',
   ) as HTMLInputElement;
+  const showBuilderModeElement = window.document.getElementById(
+    'show_builder_mode',
+  ) as HTMLInputElement;
   const enableAutoPlayElement = window.document.getElementById(
     'enable_auto_play',
   ) as HTMLInputElement;
@@ -3757,8 +4039,17 @@ function getDocumentElements(win: Window) {
   const boardMenuPin = window.document.getElementById(
     'board_menu_pin',
   ) as HTMLButtonElement;
+  const builderModeBoard = window.document.getElementById(
+    'builder_mode_board',
+  ) as HTMLInputElement;
+  const builderModeView = window.document.getElementById(
+    'builder_mode_view',
+  ) as HTMLInputElement;
   const builderAutoFlood = window.document.getElementById(
     'builder_auto_flood',
+  ) as HTMLInputElement;
+  const builderShowProbs = window.document.getElementById(
+    'builder_show_probs',
   ) as HTMLInputElement;
   const builderTouchPaint = window.document.getElementById(
     'builder_touch_paint',
@@ -3957,7 +4248,9 @@ function getDocumentElements(win: Window) {
     [bbbvMinElement, bbbvMaxElement],
     ...difficultyLevelElements.map(el => [el]),
     [resetCriteriaElement],
+    [builderModeBoard, builderModeView],
     [builderAutoFlood],
+    [builderShowProbs],
     [builderTouchPaint, builderTouchPan],
   ]);
 
@@ -4000,6 +4293,7 @@ function getDocumentElements(win: Window) {
     [emojiToggle],
     [enableHintFaceElement],
     [enableEmojiAnimationsElement],
+    [showBuilderModeElement],
     [menuHelpButton],
   ]);
 
@@ -4097,6 +4391,7 @@ function getDocumentElements(win: Window) {
     enableAutoFlagElement,
     enableHintFaceElement,
     enableEmojiAnimationsElement,
+    showBuilderModeElement,
     enableAutoPlayElement,
     autoPlayDelayMsElement,
     autoPlayChordStrategySelect,

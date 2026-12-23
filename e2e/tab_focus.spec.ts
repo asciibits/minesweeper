@@ -70,7 +70,6 @@ test.describe('Keyboard Tab & menu close focus indicators', () => {
       'help_button',
       'settings_menu_pulldown',
       'reset',
-      'builder_toggle_btn',
     ];
 
     for (let i = 1; i < expectedIds.length; i++) {

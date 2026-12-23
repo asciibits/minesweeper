@@ -10,37 +10,175 @@ import {
   KnownBoardState,
   KnownCell,
   OpenState,
+  ViewBoardState,
+  ViewCell,
   encodeBoardState,
+  encodeView,
 } from '../minesweeper/minesweeper_storage.js';
-import {PRACTICE_LEVEL_LABELS, buildBoardUrl} from './url_share_controller.js';
+import {
+  PRACTICE_LEVEL_LABELS,
+  buildBoardUrl,
+  syncPracticeUrlParam,
+} from './url_share_controller.js';
 import {formatProbabilityLabel} from './hint_controller.js';
 
+export type BuilderMode = 'BOARD' | 'VIEW';
+export type ViewValidity = 'valid' | 'invalid' | 'unknown';
 type BoardBrush = 'MINE' | 'WALL' | 'OPEN' | 'CLOSED' | 'FLAG' | 'START';
+type ViewBrush =
+  | 'OPEN_0'
+  | 'OPEN_1'
+  | 'OPEN_2'
+  | 'OPEN_3'
+  | 'OPEN_4'
+  | 'OPEN_5'
+  | 'OPEN_6'
+  | 'OPEN_7'
+  | 'OPEN_8'
+  | 'UNKNOWN'
+  | 'FLAG'
+  | 'WALL'
+  | 'MINE';
+type AnyBrush = BoardBrush | ViewBrush;
 type MouseSlot = 'left' | 'right' | 'middle';
 
-interface BrushSpec {
-  id: BoardBrush;
+interface BrushSpec<T extends AnyBrush = AnyBrush> {
+  id: T;
   label: string;
   swatchClass: string;
+  group: 'structural' | 'play' | 'count' | 'other';
   icon?: string;
   text?: string;
+  tooltip?: string;
 }
 
-const BOARD_BRUSHES: BrushSpec[] = [
-  {id: 'MINE', label: 'Mine', swatchClass: 'mine', icon: './images/mine.svg'},
-  {id: 'WALL', label: 'Wall', swatchClass: 'wall'},
-  {id: 'OPEN', label: 'Open', swatchClass: 'open'},
-  {id: 'CLOSED', label: 'Closed', swatchClass: 'empty'},
-  {id: 'FLAG', label: 'Flag', swatchClass: 'flag', icon: './images/flag.svg'},
-  {id: 'START', label: 'Start', swatchClass: 'start', text: 'S'},
+const BOARD_MODE_TOOLTIP =
+  'Place mines and walls, open any starting area, then optionally set a start cell.';
+const VIEW_MODE_TOOLTIP =
+  'Paint opened mine counts (0–8), flags, walls, or exposed mines. Flags are player marks, not mines. Use the mines input to set total mines.';
+const BOARD_MODE_NORMAL_LABEL_TOOLTIP =
+  'Edit ground-truth mines, walls, openings, and starting cell';
+const BOARD_MODE_INVALID_TOOLTIP =
+  "Board mode doesn't work with an inconsistent board.";
+const BOARD_MODE_UNKNOWN_TOOLTIP =
+  'Board mode is unavailable because the solver timed out generating a matching board.';
+
+function setTooltip(el: HTMLElement | null, text: string | undefined): void {
+  if (!el) return;
+  el.removeAttribute('title');
+  if (text) {
+    el.dataset['tooltip'] = text;
+  } else {
+    delete el.dataset['tooltip'];
+  }
+}
+
+function classifySampleError(err: unknown): 'infeasible' | 'timeout' {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes('No valid board') ? 'infeasible' : 'timeout';
+}
+
+const BOARD_BRUSHES: BrushSpec<BoardBrush>[] = [
+  {
+    id: 'MINE',
+    label: 'Mine',
+    swatchClass: 'mine',
+    group: 'structural',
+    icon: './images/mine.svg',
+  },
+  {id: 'WALL', label: 'Wall', swatchClass: 'wall', group: 'structural'},
+  {id: 'OPEN', label: 'Open', swatchClass: 'open', group: 'play'},
+  {id: 'CLOSED', label: 'Closed', swatchClass: 'empty', group: 'play'},
+  {
+    id: 'FLAG',
+    label: 'Flag',
+    swatchClass: 'flag',
+    group: 'play',
+    icon: './images/flag.svg',
+    tooltip: 'Player flag mark (not a mine)',
+  },
+  {id: 'START', label: 'Start', swatchClass: 'start', group: 'play', text: 'S'},
+];
+
+const VIEW_BRUSHES: BrushSpec<ViewBrush>[] = [
+  ...(Array.from({length: 9}, (_, n) => ({
+    id: `OPEN_${n}` as ViewBrush,
+    label: n === 0 ? '0' : String(n),
+    swatchClass: n === 0 ? 'count open' : `count n${n}`,
+    group: 'count' as const,
+    text: n === 0 ? '0' : String(n),
+    tooltip: `Opened cell with ${n} adjacent mine${n === 1 ? '' : 's'}`,
+  })) as BrushSpec<ViewBrush>[]),
+  {
+    id: 'UNKNOWN',
+    label: 'Unopened',
+    swatchClass: 'empty',
+    group: 'other',
+  },
+  {
+    id: 'FLAG',
+    label: 'Flag',
+    swatchClass: 'flag',
+    group: 'other',
+    icon: './images/flag.svg',
+    tooltip: 'Player flag mark (not a mine)',
+  },
+  {id: 'WALL', label: 'Wall', swatchClass: 'wall', group: 'other'},
+  {
+    id: 'MINE',
+    label: 'Mine',
+    swatchClass: 'mine',
+    group: 'other',
+    icon: './images/mine.svg',
+    tooltip: 'Exposed ground-truth mine',
+  },
 ];
 
 const MAX_DIM = 100;
 const ANALYSIS_DEBOUNCE_MS = 120;
 const ANALYSIS_TIMEOUT_MS = 250;
+const BOUNDS_SEARCH_BUDGET_MS = 80;
+const BOUNDS_PROBE_TIMEOUT_MS = 25;
+
+type ProbEntry = {probability: number; isEstimated: boolean} | undefined;
 
 function makeEmptyCell(): KnownCell {
   return {isMine: false, openState: OpenState.CLOSED};
+}
+
+function makeUnknownViewCell(): ViewCell {
+  return {kind: 'unknown'};
+}
+
+function cloneViewCell(cell: ViewCell): ViewCell {
+  return cell.kind === 'opened'
+    ? {kind: 'opened', adjacentMines: cell.adjacentMines}
+    : {kind: cell.kind};
+}
+
+function viewBrushToCell(brush: ViewBrush): ViewCell {
+  if (brush.startsWith('OPEN_')) {
+    return {kind: 'opened', adjacentMines: Number(brush.slice(5))};
+  }
+  switch (brush) {
+    case 'FLAG':
+      return {kind: 'flag'};
+    case 'WALL':
+      return {kind: 'wall'};
+    case 'MINE':
+      return {kind: 'mine'};
+    case 'UNKNOWN':
+    default:
+      return {kind: 'unknown'};
+  }
+}
+
+function viewCellsEqual(a: ViewCell, b: ViewCell): boolean {
+  if (a.kind !== b.kind) return false;
+  return (
+    a.kind !== 'opened' ||
+    (b.kind === 'opened' && a.adjacentMines === b.adjacentMines)
+  );
 }
 
 function clampDim(value: number, fallback: number): number {
@@ -52,15 +190,24 @@ export interface BoardBuilderCallbacks {
   onMineCountChanged: (mineCount: number) => void;
   onDimensionsChanged: (width: number, height: number) => void;
   onStructuralEdit: () => void;
+  onValidityChanged?: (status: ViewValidity) => void;
   hasOpenOverlay: () => boolean;
   getActivePracticeLevel: () => number | undefined;
 }
 
-export interface BoardBuilderResult {
-  state: KnownBoardState;
-  startPos?: Position;
-  dirty: boolean;
-}
+export type BoardBuilderResult =
+  | {
+      mode: 'BOARD';
+      state: KnownBoardState;
+      startPos?: Position;
+      dirty: boolean;
+    }
+  | {
+      mode: 'VIEW';
+      viewState: ViewBoardState;
+      valid: boolean;
+      dirty: boolean;
+    };
 
 /**
  * Integrated Board Builder controller that mounts directly onto `index.html`'s
@@ -69,20 +216,33 @@ export interface BoardBuilderResult {
  */
 export class BoardBuilderController {
   private active = false;
+  private mode: BuilderMode = 'BOARD';
   private dirty = false;
   private width = 9;
   private height = 9;
   private cellData: KnownCell[] = [];
+  private viewCells: ViewCell[] = [];
+  private viewMineCount = 0;
+  private viewMinMines = 0;
+  private viewMaxMines = 81;
+  private viewValid: ViewValidity = 'valid';
+  private invalidCellIndices = new Set<number>();
   private startPos?: Position;
 
   private autoFloodZeros = true;
+  private showProbabilities = false;
   private touchPaint = true;
   private altProbabilitiesActive = false;
 
-  private readonly bindings: Record<MouseSlot, BoardBrush> = {
+  private readonly boardBindings: Record<MouseSlot, BoardBrush> = {
     left: 'MINE',
     right: 'OPEN',
     middle: 'WALL',
+  };
+  private readonly viewBindings: Record<MouseSlot, ViewBrush> = {
+    left: 'OPEN_1',
+    right: 'UNKNOWN',
+    middle: 'FLAG',
   };
 
   private cellElements: HTMLButtonElement[] = [];
@@ -94,22 +254,28 @@ export class BoardBuilderController {
 
   private dragState?: {
     slot: MouseSlot;
-    brush: BoardBrush;
+    brush: AnyBrush;
     erase: boolean;
     changed: boolean;
     lastIndex: number;
   };
 
   private analysisTimer?: ReturnType<typeof setTimeout>;
+  private wheelCommitTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   private abortController?: AbortController;
 
   private readonly body: HTMLBodyElement;
   private readonly gridEl: HTMLElement;
   private readonly boardStatsEl: HTMLElement;
+  private readonly sectionLegendEl: HTMLElement;
   private readonly paletteEl: HTMLElement;
+  private readonly modeBoardInput: HTMLInputElement;
+  private readonly modeBoardLabelEl: HTMLElement | null;
+  private readonly modeViewInput: HTMLInputElement;
   private readonly minesInput: HTMLInputElement;
   private readonly autoFloodInput: HTMLInputElement;
+  private readonly showProbsInput: HTMLInputElement;
   private readonly touchPaintInput: HTMLInputElement;
   private readonly touchPanInput: HTMLInputElement;
   private readonly selectionBar: HTMLElement;
@@ -124,10 +290,25 @@ export class BoardBuilderController {
     this.body = doc.body as HTMLBodyElement;
     this.gridEl = doc.getElementById('minefield') as HTMLElement;
     this.boardStatsEl = doc.getElementById('board_stats') as HTMLElement;
+    this.sectionLegendEl = doc.querySelector(
+      '#builder_mode_section > legend',
+    ) as HTMLElement;
     this.paletteEl = doc.getElementById('builder_palette') as HTMLElement;
+    this.modeBoardInput = doc.getElementById(
+      'builder_mode_board',
+    ) as HTMLInputElement;
+    this.modeBoardLabelEl = doc.querySelector(
+      'label[for="builder_mode_board"]',
+    );
+    this.modeViewInput = doc.getElementById(
+      'builder_mode_view',
+    ) as HTMLInputElement;
     this.minesInput = doc.getElementById('mines') as HTMLInputElement;
     this.autoFloodInput = doc.getElementById(
       'builder_auto_flood',
+    ) as HTMLInputElement;
+    this.showProbsInput = doc.getElementById(
+      'builder_show_probs',
     ) as HTMLInputElement;
     this.touchPaintInput = doc.getElementById(
       'builder_touch_paint',
@@ -146,6 +327,22 @@ export class BoardBuilderController {
 
   isActive(): boolean {
     return this.active;
+  }
+
+  getMode(): BuilderMode {
+    return this.mode;
+  }
+
+  isViewValid(): boolean {
+    if (this.mode !== 'VIEW') return true;
+    this.flushPendingAnalysis();
+    return this.viewValid === 'valid';
+  }
+
+  getViewValidity(): ViewValidity {
+    if (this.mode !== 'VIEW') return 'valid';
+    this.flushPendingAnalysis();
+    return this.viewValid;
   }
 
   isDirty(): boolean {
@@ -168,35 +365,80 @@ export class BoardBuilderController {
     };
   }
 
+  getViewBoardState(): ViewBoardState {
+    return {
+      width: this.width,
+      height: this.height,
+      mineCount: this.viewMineCount,
+      cells: this.viewCells.map(cloneViewCell),
+    };
+  }
+
   activate(state: KnownBoardState, startPos?: Position): void {
     this.active = true;
+    this.mode = 'BOARD';
     this.dirty = false;
+    this.viewValid = 'valid';
+    this.invalidCellIndices.clear();
     this.altProbabilitiesActive = false;
     this.autoFloodZeros = this.autoFloodInput.checked;
+    this.showProbabilities = this.showProbsInput.checked;
     this.touchPaint = this.touchPaintInput.checked;
     this.body.classList.add('builder-mode');
-    this.minesInput.disabled = true;
     this.gridEl.classList.toggle('paint_touch', this.touchPaint);
 
     this.loadState(state, startPos);
+    this.syncModeUi();
     this.bindEvents();
     this.renderPalette();
     this.rebuildGrid();
     this.scheduleAnalysis();
   }
 
+  activateView(viewState: ViewBoardState): void {
+    this.active = true;
+    this.mode = 'VIEW';
+    this.dirty = false;
+    this.altProbabilitiesActive = false;
+    this.autoFloodZeros = this.autoFloodInput.checked;
+    this.showProbabilities = this.showProbsInput.checked;
+    this.touchPaint = this.touchPaintInput.checked;
+    this.body.classList.add('builder-mode');
+    this.gridEl.classList.toggle('paint_touch', this.touchPaint);
+
+    this.loadViewState(viewState);
+    this.syncModeUi();
+    this.bindEvents();
+    this.renderPalette();
+    this.rebuildGrid();
+    this.runViewAnalysis();
+  }
+
   deactivate(): BoardBuilderResult {
-    const result: BoardBuilderResult = {
-      state: this.getKnownBoardState(),
-      startPos: this.getStartPos(),
-      dirty: this.dirty,
-    };
+    const result: BoardBuilderResult =
+      this.mode === 'VIEW'
+        ? {
+            mode: 'VIEW',
+            viewState: this.getViewBoardState(),
+            valid: this.viewValid === 'valid',
+            dirty: this.dirty,
+          }
+        : {
+            mode: 'BOARD',
+            state: this.getKnownBoardState(),
+            startPos: this.getStartPos(),
+            dirty: this.dirty,
+          };
     this.active = false;
     this.abortController?.abort();
     this.abortController = undefined;
     if (this.analysisTimer !== undefined) {
       clearTimeout(this.analysisTimer);
       this.analysisTimer = undefined;
+    }
+    if (this.wheelCommitTimer !== undefined) {
+      clearTimeout(this.wheelCommitTimer);
+      this.wheelCommitTimer = undefined;
     }
     if (this.toastTimer !== undefined) {
       clearTimeout(this.toastTimer);
@@ -207,18 +449,32 @@ export class BoardBuilderController {
     this.selectionAnchor = undefined;
     this.dragState = undefined;
     this.altProbabilitiesActive = false;
+    this.invalidCellIndices.clear();
     this.selectionBar.hidden = true;
     this.toastEl.hidden = true;
     this.gridEl.classList.remove('paint_touch');
-    this.body.classList.remove('builder-mode');
+    this.body.classList.remove('builder-mode', 'builder-view-mode');
     this.minesInput.disabled = false;
+    this.minesInput.min = '1';
+    this.minesInput.max = '999999';
+    this.modeBoardInput.disabled = false;
+    setTooltip(this.modeBoardLabelEl, BOARD_MODE_NORMAL_LABEL_TOOLTIP);
+    this.callbacks.onValidityChanged?.('valid');
     return result;
   }
 
   loadFromState(state: KnownBoardState, startPos?: Position): void {
     const prevW = this.width;
     const prevH = this.height;
+    const prevMode = this.mode;
+    this.mode = 'BOARD';
+    this.invalidCellIndices.clear();
+    this.viewValid = 'valid';
     this.loadState(state, startPos);
+    this.syncModeUi();
+    if (prevMode !== 'BOARD') {
+      this.renderPalette();
+    }
     if (this.width !== prevW || this.height !== prevH) {
       this.rebuildGrid();
     } else {
@@ -227,7 +483,110 @@ export class BoardBuilderController {
     this.scheduleAnalysis();
   }
 
+  loadFromViewState(viewState: ViewBoardState): void {
+    const prevW = this.width;
+    const prevH = this.height;
+    const prevMode = this.mode;
+    this.mode = 'VIEW';
+    this.loadViewState(viewState);
+    this.syncModeUi();
+    if (prevMode !== 'VIEW') {
+      this.renderPalette();
+    }
+    if (this.width !== prevW || this.height !== prevH) {
+      this.rebuildGrid();
+    } else {
+      this.updateAllCells();
+    }
+    this.runViewAnalysis();
+  }
+
+  setMode(nextMode: BuilderMode): void {
+    if (this.mode === nextMode) return;
+    if (nextMode === 'VIEW') {
+      const viewState = this.boardToViewState();
+      this.mode = 'VIEW';
+      this.loadViewState(viewState);
+      this.clearSelectionState();
+      this.syncModeUi();
+      this.renderPalette();
+      this.updateAllCells();
+      this.runViewAnalysis();
+    } else {
+      this.flushPendingAnalysis();
+      if (this.viewValid !== 'valid') {
+        this.modeViewInput.checked = true;
+        this.modeBoardInput.checked = false;
+        this.showToast(
+          this.viewValid === 'unknown'
+            ? BOARD_MODE_UNKNOWN_TOOLTIP
+            : BOARD_MODE_INVALID_TOOLTIP,
+        );
+        return;
+      }
+      const converted = this.viewToBoardState();
+      if (!converted.sampled) {
+        this.modeViewInput.checked = true;
+        this.modeBoardInput.checked = false;
+        if (converted.reason === 'infeasible') {
+          this.setViewValidity('invalid');
+          this.showToast(
+            'No valid board matches this view (inconsistent constraints).',
+          );
+        } else {
+          this.setViewValidity('unknown');
+          this.showToast(BOARD_MODE_UNKNOWN_TOOLTIP);
+          if (!this.boardStatsEl.textContent?.includes('timed out')) {
+            this.boardStatsEl.textContent = `${this.boardStatsEl.textContent ?? ''} · Solver timed out`;
+          }
+        }
+        return;
+      }
+      this.mode = 'BOARD';
+      this.invalidCellIndices.clear();
+      this.viewValid = 'valid';
+      this.loadState(converted.state, this.startPos);
+      this.clearSelectionState();
+      this.syncModeUi();
+      this.renderPalette();
+      this.updateAllCells();
+      this.scheduleAnalysis();
+    }
+    this.pushUrlState();
+  }
+
+  handleMineCountInput(rawValue: number): void {
+    if (this.mode !== 'VIEW') return;
+    const fallback = this.viewMineCount;
+    const parsed = Number.isFinite(rawValue) ? Math.trunc(rawValue) : fallback;
+    const clamped = Math.min(
+      Math.max(parsed, this.viewMinMines),
+      this.viewMaxMines,
+    );
+    this.viewMineCount = clamped;
+    this.minesInput.value = String(clamped);
+    this.markStructuralEdit();
+    this.updateAllCells();
+    this.pushUrlState();
+    this.runViewAnalysis();
+  }
+
   handleReset(): void {
+    this.showProbabilities = false;
+    this.showProbsInput.checked = false;
+    if (this.mode === 'VIEW') {
+      this.viewCells = Array.from(
+        {length: this.width * this.height},
+        makeUnknownViewCell,
+      );
+      this.viewMineCount = 0;
+      this.invalidCellIndices.clear();
+      this.markStructuralEdit();
+      this.setSelection(undefined);
+      this.runViewAnalysis();
+      this.pushUrlState();
+      return;
+    }
     this.cellData = Array.from(
       {length: this.width * this.height},
       makeEmptyCell,
@@ -246,9 +605,33 @@ export class BoardBuilderController {
     if (clampedW === this.width && clampedH === this.height) {
       return;
     }
-    const nextCells = Array.from({length: clampedW * clampedH}, makeEmptyCell);
     const copyW = Math.min(this.width, clampedW);
     const copyH = Math.min(this.height, clampedH);
+    if (this.mode === 'VIEW') {
+      const nextView = Array.from(
+        {length: clampedW * clampedH},
+        makeUnknownViewCell,
+      );
+      for (let y = 0; y < copyH; y++) {
+        for (let x = 0; x < copyW; x++) {
+          nextView[y * clampedW + x] = cloneViewCell(
+            this.viewCells[y * this.width + x],
+          );
+        }
+      }
+      this.width = clampedW;
+      this.height = clampedH;
+      this.viewCells = nextView;
+      this.focusedIndex = 0;
+      this.clearSelectionState();
+      this.callbacks.onDimensionsChanged(this.width, this.height);
+      this.markStructuralEdit();
+      this.rebuildGrid();
+      this.runViewAnalysis();
+      this.pushUrlState();
+      return;
+    }
+    const nextCells = Array.from({length: clampedW * clampedH}, makeEmptyCell);
     for (let y = 0; y < copyH; y++) {
       for (let x = 0; x < copyW; x++) {
         nextCells[y * clampedW + x] = this.cellData[y * this.width + x];
@@ -273,6 +656,9 @@ export class BoardBuilderController {
   }
 
   buildPlayableUrl(includeViewState: boolean): string {
+    if (this.mode === 'VIEW') {
+      return this.buildViewPlayableUrl();
+    }
     const encoded = encodeBoardState(this.getKnownBoardState());
     const {url} = buildBoardUrl({
       href: this.win.location.href,
@@ -280,13 +666,31 @@ export class BoardBuilderController {
       accumulatedElapsedTime: 0,
       builderMode: false,
     });
+    url.searchParams.delete('view');
     if (!includeViewState && this.startPos) {
       url.searchParams.set('start', `${this.startPos.x},${this.startPos.y}`);
     }
     return url.toString();
   }
 
+  buildViewPlayableUrl(): string {
+    const url = new URL(this.win.location.href);
+    url.searchParams.delete('board_id');
+    url.searchParams.delete('view_state');
+    url.searchParams.delete('timing');
+    url.searchParams.delete('start');
+    url.searchParams.delete('builder');
+    url.searchParams.set('view', encodeView(this.getViewBoardState()));
+    syncPracticeUrlParam(url, this.callbacks.getActivePracticeLevel());
+    return url.toString();
+  }
+
   buildBuilderUrl(): string {
+    if (this.mode === 'VIEW') {
+      const url = new URL(this.buildViewPlayableUrl());
+      url.searchParams.set('builder', '1');
+      return url.toString();
+    }
     const encoded = encodeBoardState(this.getKnownBoardState());
     const {url} = buildBoardUrl({
       href: this.win.location.href,
@@ -296,6 +700,7 @@ export class BoardBuilderController {
       builderMode: true,
       startPos: this.startPos,
     });
+    url.searchParams.delete('view');
     return url.toString();
   }
 
@@ -331,13 +736,168 @@ export class BoardBuilderController {
       startPos.x >= 0 &&
       startPos.x < this.width &&
       startPos.y >= 0 &&
-      startPos.y < this.height &&
-      !this.cellData[startPos.y * this.width + startPos.x].isWall &&
-      !this.cellData[startPos.y * this.width + startPos.x].isMine
+      startPos.y < this.height
         ? {x: startPos.x, y: startPos.y}
         : undefined;
     this.focusedIndex = 0;
     this.callbacks.onDimensionsChanged(this.width, this.height);
+  }
+
+  private syncModeUi(): void {
+    const isView = this.mode === 'VIEW';
+    const disabledBoard = isView && this.viewValid !== 'valid';
+    this.body.classList.toggle('builder-view-mode', isView);
+    this.modeBoardInput.checked = !isView;
+    this.modeViewInput.checked = isView;
+    this.modeBoardInput.disabled = disabledBoard;
+    setTooltip(
+      this.modeBoardLabelEl,
+      disabledBoard
+        ? this.viewValid === 'unknown'
+          ? BOARD_MODE_UNKNOWN_TOOLTIP
+          : BOARD_MODE_INVALID_TOOLTIP
+        : BOARD_MODE_NORMAL_LABEL_TOOLTIP,
+    );
+    this.paletteEl.classList.toggle('view_mode', isView);
+    this.minesInput.disabled = !isView;
+    if (!isView) {
+      this.minesInput.min = '1';
+      this.minesInput.max = '999999';
+      this.callbacks.onValidityChanged?.('valid');
+    }
+    const tip = isView ? VIEW_MODE_TOOLTIP : BOARD_MODE_TOOLTIP;
+    setTooltip(this.sectionLegendEl, tip);
+    setTooltip(this.paletteEl, tip);
+  }
+
+  private flushPendingAnalysis(): void {
+    if (this.analysisTimer !== undefined) {
+      clearTimeout(this.analysisTimer);
+      this.analysisTimer = undefined;
+      if (this.mode === 'VIEW') {
+        this.runViewAnalysis();
+      } else {
+        this.runAnalysis();
+      }
+    }
+  }
+
+  private setViewValidity(status: ViewValidity): void {
+    this.viewValid = status;
+    const disabledBoard = this.mode === 'VIEW' && status !== 'valid';
+    this.modeBoardInput.disabled = disabledBoard;
+    setTooltip(
+      this.modeBoardLabelEl,
+      disabledBoard
+        ? status === 'unknown'
+          ? BOARD_MODE_UNKNOWN_TOOLTIP
+          : BOARD_MODE_INVALID_TOOLTIP
+        : BOARD_MODE_NORMAL_LABEL_TOOLTIP,
+    );
+    this.callbacks.onValidityChanged?.(this.mode === 'VIEW' ? status : 'valid');
+  }
+
+  private loadViewState(viewState: ViewBoardState): void {
+    this.width = clampDim(viewState.width, 9);
+    this.height = clampDim(viewState.height, 9);
+    const size = this.width * this.height;
+    this.viewCells = Array.from({length: size}, (_, i) =>
+      viewState.cells[i]
+        ? cloneViewCell(viewState.cells[i])
+        : {kind: 'unknown'},
+    );
+    this.viewMineCount = Math.max(0, Math.trunc(viewState.mineCount || 0));
+    this.viewMinMines = 0;
+    this.viewMaxMines = size;
+    this.invalidCellIndices.clear();
+    this.focusedIndex = 0;
+    this.callbacks.onDimensionsChanged(this.width, this.height);
+  }
+
+  private boardToViewState(): ViewBoardState {
+    let mineCount = 0;
+    const cells: ViewCell[] = [];
+    for (let y = 0, idx = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++, idx++) {
+        const c = this.cellData[idx];
+        if (c.isWall) {
+          cells.push({kind: 'wall'});
+        } else {
+          if (c.isMine) mineCount++;
+          if (c.openState === OpenState.OPENED && !c.isMine) {
+            cells.push({
+              kind: 'opened',
+              adjacentMines: this.countAdjacentMines(x, y),
+            });
+          } else if (c.openState === OpenState.FLAGGED) {
+            cells.push({kind: 'flag'});
+          } else {
+            cells.push({kind: 'unknown'});
+          }
+        }
+      }
+    }
+    return {width: this.width, height: this.height, mineCount, cells};
+  }
+
+  private viewToBoardState():
+    | {state: KnownBoardState; sampled: true}
+    | {sampled: false; reason: 'infeasible' | 'timeout'} {
+    const size = this.width * this.height;
+    const cellData: KnownCell[] = this.viewCells.map(c => {
+      switch (c.kind) {
+        case 'wall':
+          return {isMine: false, isWall: true, openState: OpenState.CLOSED};
+        case 'mine':
+          return {isMine: true, openState: OpenState.CLOSED};
+        case 'opened':
+          return {isMine: false, openState: OpenState.OPENED};
+        case 'flag':
+          return {isMine: false, openState: OpenState.FLAGGED};
+        case 'unknown':
+          return {isMine: false, openState: OpenState.CLOSED};
+      }
+    });
+    if (this.viewValid !== 'valid') {
+      return {
+        sampled: false,
+        reason: this.viewValid === 'unknown' ? 'timeout' : 'infeasible',
+      };
+    }
+    const {cells} = this.collectViewSolverCells(false);
+    let field: MineField | undefined;
+    let board: Board | undefined;
+    try {
+      field = MineField.from_cells(
+        new Dimensions(this.width, this.height),
+        this.viewMineCount,
+        cells,
+      );
+      board = field.sample_board_with_timeout(
+        1500,
+        (buf: Uint8Array<ArrayBuffer>) => this.win.crypto.getRandomValues(buf),
+      );
+      const minePoints = board.mines();
+      for (const p of minePoints) {
+        const idx = p.y * this.width + p.x;
+        p.free();
+        if (idx >= 0 && idx < size && !cellData[idx].isWall) {
+          cellData[idx].isMine = true;
+          if (cellData[idx].openState === OpenState.OPENED) {
+            cellData[idx].openState = OpenState.CLOSED;
+          }
+        }
+      }
+      return {
+        state: {width: this.width, height: this.height, cellData},
+        sampled: true,
+      };
+    } catch (e) {
+      return {sampled: false, reason: classifySampleError(e)};
+    } finally {
+      board?.free();
+      field?.free();
+    }
   }
 
   private bindEvents(): void {
@@ -347,10 +907,32 @@ export class BoardBuilderController {
     const opts = {signal: ac.signal};
     const doc = this.win.document;
 
+    this.modeBoardInput.addEventListener(
+      'change',
+      () => {
+        if (this.modeBoardInput.checked) this.setMode('BOARD');
+      },
+      opts,
+    );
+    this.modeViewInput.addEventListener(
+      'change',
+      () => {
+        if (this.modeViewInput.checked) this.setMode('VIEW');
+      },
+      opts,
+    );
     this.autoFloodInput.addEventListener(
       'change',
       () => {
         this.autoFloodZeros = this.autoFloodInput.checked;
+      },
+      opts,
+    );
+    this.showProbsInput.addEventListener(
+      'change',
+      () => {
+        this.showProbabilities = this.showProbsInput.checked;
+        this.updateAllCells();
       },
       opts,
     );
@@ -369,14 +951,29 @@ export class BoardBuilderController {
       opts,
     );
 
+    this.gridEl.addEventListener('wheel', e => this.handleGridWheel(e), {
+      passive: false,
+      signal: ac.signal,
+    });
     this.paletteEl.addEventListener(
       'wheel',
       e => {
         e.preventDefault();
-        const cur = BOARD_BRUSHES.findIndex(b => b.id === this.bindings.left);
         const dir = e.deltaY >= 0 ? 1 : -1;
-        const next = (cur + dir + BOARD_BRUSHES.length) % BOARD_BRUSHES.length;
-        this.bindings.left = BOARD_BRUSHES[next].id;
+        if (this.mode === 'VIEW') {
+          const cur = VIEW_BRUSHES.findIndex(
+            b => b.id === this.viewBindings.left,
+          );
+          const next = (cur + dir + VIEW_BRUSHES.length) % VIEW_BRUSHES.length;
+          this.viewBindings.left = VIEW_BRUSHES[next].id;
+        } else {
+          const cur = BOARD_BRUSHES.findIndex(
+            b => b.id === this.boardBindings.left,
+          );
+          const next =
+            (cur + dir + BOARD_BRUSHES.length) % BOARD_BRUSHES.length;
+          this.boardBindings.left = BOARD_BRUSHES[next].id;
+        }
         this.renderPalette();
       },
       {passive: false, signal: ac.signal},
@@ -456,16 +1053,36 @@ export class BoardBuilderController {
   }
 
   private renderPalette(): void {
-    const active = this.bindings;
+    const isView = this.mode === 'VIEW';
+    const brushes: BrushSpec[] = isView ? VIEW_BRUSHES : BOARD_BRUSHES;
+    const active: Record<MouseSlot, AnyBrush> = isView
+      ? this.viewBindings
+      : this.boardBindings;
     const doc = this.win.document;
     this.paletteEl.replaceChildren();
 
-    for (const brush of BOARD_BRUSHES) {
+    let prevGroup: BrushSpec['group'] | undefined;
+    for (const brush of brushes) {
+      if (prevGroup !== undefined && prevGroup !== brush.group) {
+        const divider = doc.createElement('div');
+        divider.className = 'builder_palette_divider';
+        divider.setAttribute('role', 'separator');
+        divider.setAttribute('aria-orientation', 'horizontal');
+        this.paletteEl.appendChild(divider);
+      }
+      prevGroup = brush.group;
+
       const btn = doc.createElement('button');
       btn.type = 'button';
-      btn.className = 'builder_brush';
+      btn.className =
+        brush.group === 'count'
+          ? 'builder_brush builder_brush_count'
+          : 'builder_brush';
       btn.dataset['brush'] = brush.id;
       btn.setAttribute('aria-label', brush.label);
+      if (brush.tooltip) {
+        btn.title = brush.tooltip;
+      }
 
       const swatch = doc.createElement('span');
       swatch.className = `builder_brush_swatch ${brush.swatchClass}`;
@@ -479,9 +1096,11 @@ export class BoardBuilderController {
       }
       btn.appendChild(swatch);
 
-      const label = doc.createElement('span');
-      label.textContent = brush.label;
-      btn.appendChild(label);
+      if (brush.group !== 'count') {
+        const label = doc.createElement('span');
+        label.textContent = brush.label;
+        btn.appendChild(label);
+      }
 
       const badges = doc.createElement('span');
       badges.className = 'builder_brush_badges';
@@ -496,18 +1115,30 @@ export class BoardBuilderController {
       btn.appendChild(badges);
 
       btn.addEventListener('click', () => {
-        this.bindings.left = brush.id;
+        if (this.mode === 'VIEW') {
+          this.viewBindings.left = brush.id as ViewBrush;
+        } else {
+          this.boardBindings.left = brush.id as BoardBrush;
+        }
         this.renderPalette();
       });
       btn.addEventListener('contextmenu', e => {
         e.preventDefault();
-        this.bindings.right = brush.id;
+        if (this.mode === 'VIEW') {
+          this.viewBindings.right = brush.id as ViewBrush;
+        } else {
+          this.boardBindings.right = brush.id as BoardBrush;
+        }
         this.renderPalette();
       });
       btn.addEventListener('auxclick', e => {
         if (e.button === 1) {
           e.preventDefault();
-          this.bindings.middle = brush.id;
+          if (this.mode === 'VIEW') {
+            this.viewBindings.middle = brush.id as ViewBrush;
+          } else {
+            this.boardBindings.middle = brush.id as BoardBrush;
+          }
           this.renderPalette();
         }
       });
@@ -516,14 +1147,102 @@ export class BoardBuilderController {
     }
   }
 
+  private getBrushForCell(idx: number): AnyBrush | undefined {
+    if (this.mode === 'VIEW') {
+      const c = this.viewCells[idx];
+      if (!c) return undefined;
+      switch (c.kind) {
+        case 'opened':
+          return `OPEN_${c.adjacentMines}` as ViewBrush;
+        case 'unknown':
+          return 'UNKNOWN';
+        case 'flag':
+          return 'FLAG';
+        case 'wall':
+          return 'WALL';
+        case 'mine':
+          return 'MINE';
+      }
+    }
+    const c = this.cellData[idx];
+    if (!c) return undefined;
+    if (c.isWall) return 'WALL';
+    if (c.isMine) return 'MINE';
+    if (c.openState === OpenState.OPENED) return 'OPEN';
+    if (c.openState === OpenState.FLAGGED) return 'FLAG';
+    return 'CLOSED';
+  }
+
+  private hasBoardScrollbars(): boolean {
+    const scrollEl = this.gridEl.closest(
+      '.minefield_scroll',
+    ) as HTMLElement | null;
+    if (!scrollEl) return false;
+    return (
+      scrollEl.scrollWidth > scrollEl.clientWidth + 1 ||
+      scrollEl.scrollHeight > scrollEl.clientHeight + 1
+    );
+  }
+
+  private handleGridWheel(e: WheelEvent): void {
+    if (!e.shiftKey && this.hasBoardScrollbars()) return;
+    const idx = this.getCellIndexFromTarget(e.target);
+    if (idx < 0) return;
+    e.preventDefault();
+
+    const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+    const dir = delta >= 0 ? -1 : 1;
+    const current = this.getBrushForCell(idx);
+    let nextBrush: AnyBrush;
+    if (this.mode === 'VIEW') {
+      const curIdx = VIEW_BRUSHES.findIndex(
+        b => b.id === (current ?? this.viewBindings.left),
+      );
+      const nextIdx =
+        (curIdx + dir + VIEW_BRUSHES.length) % VIEW_BRUSHES.length;
+      nextBrush = VIEW_BRUSHES[nextIdx].id;
+      this.viewBindings.left = nextBrush as ViewBrush;
+    } else {
+      const curIdx = BOARD_BRUSHES.findIndex(
+        b => b.id === (current ?? this.boardBindings.left),
+      );
+      const nextIdx =
+        (curIdx + dir + BOARD_BRUSHES.length) % BOARD_BRUSHES.length;
+      nextBrush = BOARD_BRUSHES[nextIdx].id;
+      this.boardBindings.left = nextBrush as BoardBrush;
+    }
+
+    this.renderPalette();
+    const prevFlood = this.autoFloodZeros;
+    this.autoFloodZeros = false;
+    try {
+      this.applyBrushToCell(idx, nextBrush, false);
+    } finally {
+      this.autoFloodZeros = prevFlood;
+    }
+
+    if (this.wheelCommitTimer !== undefined) {
+      clearTimeout(this.wheelCommitTimer);
+    }
+    this.wheelCommitTimer = setTimeout(() => {
+      this.wheelCommitTimer = undefined;
+      this.pushUrlState();
+      if (this.mode === 'VIEW') {
+        this.runViewAnalysis();
+      } else {
+        this.scheduleAnalysis();
+      }
+    }, 250);
+  }
+
   private getCellIndexFromTarget(target: EventTarget | null): number {
     if (!(target instanceof HTMLElement)) return -1;
     const cellEl = target.closest<HTMLElement>('.cell');
     if (!cellEl || !this.gridEl.contains(cellEl)) return -1;
     const idx = Number(cellEl.dataset['index']);
-    return Number.isInteger(idx) && idx >= 0 && idx < this.cellData.length
-      ? idx
-      : -1;
+    const len =
+      this.mode === 'VIEW' ? this.viewCells.length : this.cellData.length;
+    return Number.isInteger(idx) && idx >= 0 && idx < len ? idx : -1;
   }
 
   private handleGridPointerDown(e: PointerEvent): void {
@@ -552,7 +1271,8 @@ export class BoardBuilderController {
     if (this.selection) {
       this.setSelection(undefined);
     }
-    const brush = this.bindings[slot];
+    const brush: AnyBrush =
+      this.mode === 'VIEW' ? this.viewBindings[slot] : this.boardBindings[slot];
     const erase = this.isBrushActiveOnCell(brush, idx);
     this.dragState = {slot, brush, erase, changed: false, lastIndex: -1};
     this.applyBrushToCell(idx, brush, erase);
@@ -591,15 +1311,24 @@ export class BoardBuilderController {
     this.dragState = undefined;
     if (changed) {
       this.pushUrlState();
-      this.scheduleAnalysis();
+      if (this.mode === 'VIEW') {
+        this.runViewAnalysis();
+      } else {
+        this.scheduleAnalysis();
+      }
     }
   }
 
-  private isBrushActiveOnCell(brush: BoardBrush, idx: number): boolean {
+  private isBrushActiveOnCell(brush: AnyBrush, idx: number): boolean {
+    if (this.mode === 'VIEW') {
+      const vb = brush as ViewBrush;
+      if (vb === 'UNKNOWN') return false;
+      return viewCellsEqual(this.viewCells[idx], viewBrushToCell(vb));
+    }
     const cell = this.cellData[idx];
     const x = idx % this.width;
     const y = Math.floor(idx / this.width);
-    switch (brush) {
+    switch (brush as BoardBrush) {
       case 'MINE':
         return !cell.isWall && cell.isMine;
       case 'WALL':
@@ -619,11 +1348,23 @@ export class BoardBuilderController {
     }
   }
 
-  private applyBrushToCell(
-    idx: number,
-    brush: BoardBrush,
-    erase: boolean,
-  ): void {
+  private applyBrushToCell(idx: number, brush: AnyBrush, erase: boolean): void {
+    if (this.mode === 'VIEW') {
+      const next: ViewCell = erase
+        ? {kind: 'unknown'}
+        : viewBrushToCell(brush as ViewBrush);
+      if (!viewCellsEqual(this.viewCells[idx], next)) {
+        this.viewCells[idx] = next;
+        if (next.kind !== 'flag') {
+          this.markStructuralEdit();
+        }
+        if (this.dragState) {
+          this.dragState.changed = true;
+        }
+        this.updateAllCells();
+      }
+      return;
+    }
     const cell = this.cellData[idx];
     const x = idx % this.width;
     const y = Math.floor(idx / this.width);
@@ -637,7 +1378,7 @@ export class BoardBuilderController {
       }
     };
 
-    switch (brush) {
+    switch (brush as BoardBrush) {
       case 'MINE':
         if (erase) {
           if (cell.isMine) {
@@ -656,7 +1397,6 @@ export class BoardBuilderController {
             if (cell.openState === OpenState.OPENED) {
               cell.openState = OpenState.CLOSED;
             }
-            clearStartIfHere();
             changed = true;
             structural = true;
           }
@@ -673,7 +1413,6 @@ export class BoardBuilderController {
           cell.isWall = true;
           cell.isMine = false;
           cell.openState = OpenState.CLOSED;
-          clearStartIfHere();
           changed = true;
           structural = true;
         }
@@ -807,15 +1546,44 @@ export class BoardBuilderController {
       case ' ':
       case 'Enter': {
         e.preventDefault();
-        const brush = this.bindings.left;
+        const brush: AnyBrush =
+          this.mode === 'VIEW'
+            ? this.viewBindings.left
+            : this.boardBindings.left;
         const erase = this.isBrushActiveOnCell(brush, idx);
         this.applyBrushToCell(idx, brush, erase);
         this.pushUrlState();
         this.scheduleAnalysis();
         return;
       }
-      default:
+      default: {
+        if (this.mode === 'VIEW') {
+          let vb: ViewBrush | undefined;
+          if (/^[0-8]$/.test(e.key)) {
+            vb = `OPEN_${e.key}` as ViewBrush;
+          } else {
+            const lower = e.key.toLowerCase();
+            if (lower === 'f') vb = 'FLAG';
+            else if (lower === 'w') vb = 'WALL';
+            else if (lower === 'm') vb = 'MINE';
+            else if (
+              lower === 'u' ||
+              e.key === 'Backspace' ||
+              e.key === 'Delete'
+            ) {
+              vb = 'UNKNOWN';
+            }
+          }
+          if (vb) {
+            e.preventDefault();
+            this.applyBrushToCell(idx, vb, false);
+            this.pushUrlState();
+            this.scheduleAnalysis();
+            return;
+          }
+        }
         return;
+      }
     }
     e.preventDefault();
     const nextIdx = y * this.width + x;
@@ -881,6 +1649,16 @@ export class BoardBuilderController {
         });
         return;
       }
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        this.win.history.back();
+        return;
+      }
+      if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+        e.preventDefault();
+        this.win.history.forward();
+        return;
+      }
     }
   }
 
@@ -920,7 +1698,8 @@ export class BoardBuilderController {
 
   private fillSelection(): void {
     if (!this.selection) return;
-    const brush = this.bindings.left;
+    const brush: AnyBrush =
+      this.mode === 'VIEW' ? this.viewBindings.left : this.boardBindings.left;
     const prevFlood = this.autoFloodZeros;
     this.autoFloodZeros = false;
     try {
@@ -936,17 +1715,24 @@ export class BoardBuilderController {
 
   private clearSelectionCells(): void {
     if (!this.selection) return;
+    if (this.mode === 'VIEW') {
+      this.forEachSelectedIndex(idx => {
+        if (this.viewCells[idx].kind !== 'unknown') {
+          this.markStructuralEdit();
+        }
+        this.viewCells[idx] = {kind: 'unknown'};
+      });
+      this.updateAllCells();
+      this.pushUrlState();
+      this.scheduleAnalysis();
+      return;
+    }
     this.forEachSelectedIndex(idx => {
       const cell = this.cellData[idx];
       if (cell.isMine || cell.isWall) this.markStructuralEdit();
       cell.isMine = false;
       cell.isWall = false;
       cell.openState = OpenState.CLOSED;
-      const x = idx % this.width;
-      const y = Math.floor(idx / this.width);
-      if (this.startPos && this.startPos.x === x && this.startPos.y === y) {
-        this.startPos = undefined;
-      }
     });
     this.updateAllCells();
     this.pushUrlState();
@@ -954,21 +1740,14 @@ export class BoardBuilderController {
   }
 
   private invertSelectionMines(): void {
-    if (!this.selection) return;
+    if (!this.selection || this.mode === 'VIEW') return;
     this.forEachSelectedIndex(idx => {
       const cell = this.cellData[idx];
       if (cell.isWall) return;
       cell.isMine = !cell.isMine;
       this.markStructuralEdit();
-      if (cell.isMine) {
-        if (cell.openState === OpenState.OPENED) {
-          cell.openState = OpenState.CLOSED;
-        }
-        const x = idx % this.width;
-        const y = Math.floor(idx / this.width);
-        if (this.startPos && this.startPos.x === x && this.startPos.y === y) {
-          this.startPos = undefined;
-        }
+      if (cell.isMine && cell.openState === OpenState.OPENED) {
+        cell.openState = OpenState.CLOSED;
       }
     });
     this.updateAllCells();
@@ -981,6 +1760,27 @@ export class BoardBuilderController {
     const {x0, y0, x1, y1} = this.selection;
     const newW = x1 - x0 + 1;
     const newH = y1 - y0 + 1;
+    if (this.mode === 'VIEW') {
+      const nextView: ViewCell[] = new Array<ViewCell>(newW * newH);
+      for (let y = 0; y < newH; y++) {
+        for (let x = 0; x < newW; x++) {
+          nextView[y * newW + x] = cloneViewCell(
+            this.viewCells[(y + y0) * this.width + (x + x0)],
+          );
+        }
+      }
+      this.width = newW;
+      this.height = newH;
+      this.viewCells = nextView;
+      this.focusedIndex = 0;
+      this.clearSelectionState();
+      this.callbacks.onDimensionsChanged(this.width, this.height);
+      this.markStructuralEdit();
+      this.rebuildGrid();
+      this.runViewAnalysis();
+      this.pushUrlState();
+      return;
+    }
     const nextCells: KnownCell[] = new Array<KnownCell>(newW * newH);
     for (let y = 0; y < newH; y++) {
       for (let x = 0; x < newW; x++) {
@@ -1052,12 +1852,41 @@ export class BoardBuilderController {
     this.updateAllCells();
   }
 
-  private computeProbabilities():
-    Array<{probability: number; isEstimated: boolean} | undefined> | undefined {
+  private collectViewSolverCells(excludeInvalid: boolean): {
+    cells: Cell[];
+    exposedMines: number;
+    wallCount: number;
+    openedCount: number;
+  } {
+    const cells: Cell[] = [];
+    let exposedMines = 0;
+    let wallCount = 0;
+    let openedCount = 0;
+    for (let y = 0, idx = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++, idx++) {
+        const c = this.viewCells[idx];
+        if (c.kind === 'wall') {
+          wallCount++;
+          cells.push(Cell.wall(new Point(x, y)));
+        } else if (c.kind === 'mine') {
+          exposedMines++;
+          cells.push(Cell.mine(new Point(x, y)));
+        } else if (c.kind === 'opened') {
+          if (excludeInvalid && this.invalidCellIndices.has(idx)) {
+            continue;
+          }
+          openedCount++;
+          cells.push(Cell.opened(new Point(x, y), c.adjacentMines));
+        }
+        // NOTE: Flags are strictly player marks and are NOT passed as mines.
+      }
+    }
+    return {cells, exposedMines, wallCount, openedCount};
+  }
+
+  private computeProbabilities(): ProbEntry[] | undefined {
     const size = this.width * this.height;
-    const probs = new Array<
-      {probability: number; isEstimated: boolean} | undefined
-    >(size).fill(undefined);
+    const probs = new Array<ProbEntry>(size).fill(undefined);
     let mineCount = 0;
     const cells: Cell[] = [];
     for (let y = 0, idx = 0; y < this.height; y++) {
@@ -1108,9 +1937,133 @@ export class BoardBuilderController {
     }
   }
 
-  private updateAllCells(): void {
-    const showProbs = this.altProbabilitiesActive;
-    const probs = showProbs ? this.computeProbabilities() : undefined;
+  private readFieldProbabilities(field: MineField): ProbEntry[] {
+    const size = this.width * this.height;
+    const probs = new Array<ProbEntry>(size).fill(undefined);
+    for (let y = 0, idx = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++, idx++) {
+        const c = this.viewCells[idx];
+        if (c.kind !== 'unknown' && c.kind !== 'flag') {
+          continue;
+        }
+        const prob = field.cell_probability(new Point(x, y));
+        try {
+          const value = prob.value();
+          if (value !== undefined) {
+            probs[idx] = {probability: value, isEstimated: !prob.is_exact()};
+          }
+        } finally {
+          prob.free();
+        }
+      }
+    }
+    return probs;
+  }
+
+  private computeViewProbabilities(): ProbEntry[] | undefined {
+    const {cells} = this.collectViewSolverCells(false);
+    let field: MineField | undefined;
+    try {
+      field = MineField.from_cells(
+        new Dimensions(this.width, this.height),
+        this.viewMineCount,
+        cells,
+      );
+      field.calculate_probabilities_with_timeout(150);
+      return this.readFieldProbabilities(field);
+    } catch {
+      return undefined;
+    } finally {
+      field?.free();
+    }
+  }
+
+  private shouldShowProbabilities(): boolean {
+    return this.showProbabilities || this.altProbabilitiesActive;
+  }
+
+  private updateAllCells(precomputedProbs?: ProbEntry[]): void {
+    const showProbs = this.shouldShowProbabilities();
+    if (this.mode === 'VIEW') {
+      const probs = showProbs
+        ? (precomputedProbs ?? this.computeViewProbabilities())
+        : undefined;
+      let flagCount = 0;
+      for (let i = 0; i < this.cellElements.length; i++) {
+        const el = this.cellElements[i];
+        const cell = this.viewCells[i];
+        const x = i % this.width;
+        const y = Math.floor(i / this.width);
+
+        el.className = 'cell';
+        el.textContent = '';
+        delete el.dataset['count'];
+        el.removeAttribute('data-prob');
+
+        switch (cell.kind) {
+          case 'wall':
+            el.classList.add('wall');
+            break;
+          case 'mine':
+            el.classList.add('open', 'mine');
+            break;
+          case 'opened':
+            el.classList.add('open');
+            if (cell.adjacentMines > 0) {
+              el.classList.add(`n${cell.adjacentMines}`);
+              el.textContent = String(cell.adjacentMines);
+            }
+            if (this.invalidCellIndices.has(i)) {
+              el.classList.add('invalid_cell');
+            }
+            break;
+          case 'flag':
+          case 'unknown': {
+            el.classList.add('closed');
+            const isFlagged = cell.kind === 'flag';
+            if (isFlagged) {
+              flagCount++;
+              el.classList.add('flagged');
+            }
+            if (showProbs) {
+              const probInfo = probs?.[i];
+              if (probInfo !== undefined) {
+                const p = probInfo.probability;
+                if (p === 0) {
+                  el.classList.add(isFlagged ? 'hint_wrong' : 'hint_safe');
+                } else if (p === 1) {
+                  if (!isFlagged) {
+                    el.classList.add('hint_mine');
+                  }
+                } else {
+                  el.setAttribute(
+                    'data-prob',
+                    formatProbabilityLabel(p, probInfo.isEstimated),
+                  );
+                }
+              }
+            }
+            break;
+          }
+        }
+        if (
+          this.selection &&
+          x >= this.selection.x0 &&
+          x <= this.selection.x1 &&
+          y >= this.selection.y0 &&
+          y <= this.selection.y1
+        ) {
+          el.classList.add('selected');
+        }
+      }
+      this.minesInput.value = String(this.viewMineCount);
+      this.callbacks.onMineCountChanged(this.viewMineCount - flagCount);
+      return;
+    }
+
+    const probs = showProbs
+      ? (precomputedProbs ?? this.computeProbabilities())
+      : undefined;
     let mineCount = 0;
     for (let i = 0; i < this.cellElements.length; i++) {
       const el = this.cellElements[i];
@@ -1202,8 +2155,284 @@ export class BoardBuilderController {
     }
     this.analysisTimer = setTimeout(() => {
       this.analysisTimer = undefined;
-      this.runAnalysis();
+      if (this.mode === 'VIEW') {
+        this.runViewAnalysis();
+      } else {
+        this.runAnalysis();
+      }
     }, ANALYSIS_DEBOUNCE_MS);
+  }
+
+  private checkMineCountFeasible(
+    cells: Cell[],
+    mineCount: number,
+    timeoutMs = BOUNDS_PROBE_TIMEOUT_MS,
+  ): 'feasible' | 'infeasible' | 'unknown' {
+    let field: MineField | undefined;
+    let board: Board | undefined;
+    try {
+      field = MineField.from_cells(
+        new Dimensions(this.width, this.height),
+        mineCount,
+        cells,
+      );
+      board = field.sample_board_with_timeout(
+        timeoutMs,
+        (buf: Uint8Array<ArrayBuffer>) => this.win.crypto.getRandomValues(buf),
+      );
+      return 'feasible';
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes('No valid board')) {
+        return 'infeasible';
+      }
+      return 'unknown';
+    } finally {
+      board?.free();
+      field?.free();
+    }
+  }
+
+  private runViewAnalysis(): void {
+    const size = this.width * this.height;
+    const {cells} = this.collectViewSolverCells(false);
+
+    let field: MineField | undefined;
+    let validField: MineField | undefined;
+    let evalField: MineField | undefined;
+    try {
+      field = MineField.from_cells(
+        new Dimensions(this.width, this.height),
+        undefined,
+        cells,
+      );
+      field.solve_with_timeout(120);
+      const invalidPts = field.invalid_cells();
+      const nextInvalid = new Set<number>();
+      for (const p of invalidPts) {
+        nextInvalid.add(p.y * this.width + p.x);
+        p.free();
+      }
+      this.invalidCellIndices = nextInvalid;
+
+      const validInfo = this.collectViewSolverCells(nextInvalid.size > 0);
+      const hardMin = validInfo.exposedMines;
+      const hardMax = Math.max(
+        hardMin,
+        size - validInfo.wallCount - validInfo.openedCount,
+      );
+
+      if (nextInvalid.size > 0) {
+        validField = MineField.from_cells(
+          new Dimensions(this.width, this.height),
+          undefined,
+          validInfo.cells,
+        );
+        validField.solve_with_timeout(120);
+      } else {
+        validField = field;
+      }
+
+      const inferredMines = validField.inferred_mine_cells();
+      const inferredSafe = validField.inferred_safe_cells();
+      const inferredMineCount = inferredMines.length;
+      const inferredSafeCount = inferredSafe.length;
+      for (const p of inferredMines) p.free();
+      for (const p of inferredSafe) p.free();
+
+      let lower = Math.min(hardMax, hardMin + inferredMineCount);
+      let upper = Math.max(lower, hardMax - inferredSafeCount);
+
+      // Tighten bounds using single-cell neighborhood constraints on valid opened cells.
+      for (let y = 0, idx = 0; y < this.height; y++) {
+        for (let x = 0; x < this.width; x++, idx++) {
+          const c = this.viewCells[idx];
+          if (c.kind !== 'opened' || nextInvalid.has(idx)) continue;
+          let unknownNeighbors = 0;
+          let mineNeighbors = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= this.height) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = x + dx;
+              if (nx < 0 || nx >= this.width) continue;
+              const n = this.viewCells[ny * this.width + nx];
+              if (n.kind === 'mine') mineNeighbors++;
+              else if (n.kind === 'unknown' || n.kind === 'flag') {
+                unknownNeighbors++;
+              }
+            }
+          }
+          const remaining = c.adjacentMines - mineNeighbors;
+          if (remaining > 0) {
+            lower = Math.max(lower, hardMin + remaining);
+          }
+          if (unknownNeighbors - remaining > 0) {
+            upper = Math.min(upper, hardMax - (unknownNeighbors - remaining));
+          }
+        }
+      }
+      lower = Math.min(Math.max(lower, hardMin), hardMax);
+      upper = Math.max(Math.min(upper, hardMax), lower);
+
+      // Refine [lower, upper] against the solver within a short time budget.
+      // Only tighten bounds when the solver proves a count infeasible; on
+      // timeout ('unknown'), leave the unproven side wide rather than guessing.
+      const deadline = Date.now() + BOUNDS_SEARCH_BUDGET_MS;
+      const cloneValidCells = () => this.collectViewSolverCells(true).cells;
+      let minFound = lower;
+      let maxFound = upper;
+      let boundsExact = true;
+      if (lower < upper && Date.now() < deadline) {
+        const lowStatus = this.checkMineCountFeasible(cloneValidCells(), lower);
+        if (lowStatus === 'infeasible') {
+          let lo = lower + 1;
+          let hi = upper;
+          minFound = lo;
+          while (lo < hi && Date.now() < deadline) {
+            const mid = (lo + hi) >> 1;
+            const st = this.checkMineCountFeasible(cloneValidCells(), mid);
+            if (st === 'feasible') {
+              hi = mid;
+            } else if (st === 'infeasible') {
+              lo = mid + 1;
+              minFound = lo;
+            } else {
+              boundsExact = false;
+              break;
+            }
+          }
+          if (lo < hi) boundsExact = false;
+        } else if (lowStatus === 'unknown') {
+          boundsExact = false;
+        }
+        if (Date.now() < deadline && minFound < upper) {
+          const highStatus = this.checkMineCountFeasible(
+            cloneValidCells(),
+            upper,
+          );
+          if (highStatus === 'infeasible') {
+            let lo = minFound;
+            let hi = upper - 1;
+            maxFound = hi;
+            while (lo < hi && Date.now() < deadline) {
+              const mid = (lo + hi + 1) >> 1;
+              const st = this.checkMineCountFeasible(cloneValidCells(), mid);
+              if (st === 'feasible') {
+                lo = mid;
+              } else if (st === 'infeasible') {
+                hi = mid - 1;
+                maxFound = hi;
+              } else {
+                boundsExact = false;
+                break;
+              }
+            }
+            if (lo < hi) boundsExact = false;
+          } else if (highStatus === 'unknown') {
+            boundsExact = false;
+          }
+        } else if (minFound < upper) {
+          boundsExact = false;
+        }
+      }
+
+      if (minFound > maxFound) {
+        minFound = hardMin;
+        maxFound = hardMax;
+      }
+
+      this.viewMinMines = minFound;
+      this.viewMaxMines = maxFound;
+      this.minesInput.min = String(minFound);
+      this.minesInput.max = String(maxFound);
+
+      const prevMines = this.viewMineCount;
+      this.viewMineCount = Math.min(
+        Math.max(this.viewMineCount, minFound),
+        maxFound,
+      );
+      const clampedChanged = this.viewMineCount !== prevMines;
+
+      let probs: ProbEntry[] | undefined;
+      let sampleStatus: 'feasible' | 'infeasible' | 'unknown' = 'feasible';
+      let status: ViewValidity =
+        nextInvalid.size > 0 || this.viewMineCount < validInfo.exposedMines
+          ? 'invalid'
+          : 'valid';
+      if (status === 'valid') {
+        sampleStatus = this.checkMineCountFeasible(
+          cloneValidCells(),
+          this.viewMineCount,
+          150,
+        );
+        if (sampleStatus === 'infeasible') {
+          status = 'invalid';
+        } else if (sampleStatus === 'unknown') {
+          status = 'unknown';
+        }
+      }
+
+      let displaySafeCount = inferredSafeCount;
+      let displayMineCount = inferredMineCount;
+      if (this.shouldShowProbabilities()) {
+        evalField = MineField.from_cells(
+          new Dimensions(this.width, this.height),
+          this.viewMineCount,
+          this.collectViewSolverCells(false).cells,
+        );
+        evalField.calculate_probabilities_with_timeout(150);
+        probs = this.readFieldProbabilities(evalField);
+        if (status === 'valid') {
+          let safeFromProbs = 0;
+          let mineFromProbs = 0;
+          for (const entry of probs) {
+            if (entry?.probability === 0) safeFromProbs++;
+            else if (entry?.probability === 1) mineFromProbs++;
+          }
+          displaySafeCount = safeFromProbs;
+          displayMineCount = mineFromProbs;
+        }
+      }
+
+      this.setViewValidity(status);
+      this.updateAllCells(probs);
+
+      const rangeLabel = boundsExact
+        ? `${minFound}–${maxFound}`
+        : `${minFound}–${maxFound} (approx)`;
+      if (nextInvalid.size > 0) {
+        const n = nextInvalid.size;
+        this.boardStatsEl.textContent = `Invalid board · ${n} contradictory cell${n === 1 ? '' : 's'} · Mines: ${rangeLabel}`;
+      } else if (status === 'invalid') {
+        this.boardStatsEl.textContent = `Invalid board · No solution for ${this.viewMineCount} mines · Valid: ${rangeLabel}`;
+      } else if (status === 'unknown') {
+        this.boardStatsEl.textContent = `Unverified (solver timed out) · Mines: ${this.viewMineCount} (range ${rangeLabel})`;
+      } else {
+        const parts = [
+          `Valid · Mines: ${this.viewMineCount} (range ${rangeLabel})`,
+        ];
+        if (displaySafeCount > 0 || displayMineCount > 0) {
+          parts.push(`${displaySafeCount} safe, ${displayMineCount} mines`);
+        }
+        this.boardStatsEl.textContent = parts.join(' · ');
+      }
+
+      if (clampedChanged) {
+        this.pushUrlState();
+      }
+    } catch {
+      this.setViewValidity('unknown');
+      this.updateAllCells();
+      this.boardStatsEl.textContent = 'Unverified (solver timed out)';
+    } finally {
+      evalField?.free();
+      if (validField && validField !== field) {
+        validField.free();
+      }
+      field?.free();
+    }
   }
 
   private runAnalysis(): void {

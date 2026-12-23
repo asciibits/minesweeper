@@ -1092,7 +1092,6 @@ export class WasmGameEngine implements GameEngine {
     viewState: ViewBoardState,
     attributes?: Record<string, unknown>,
   ): void {
-    this.freeWasmGame();
     const field = new MineField(
       new Dimensions(viewState.width, viewState.height),
       viewState.mineCount,
@@ -1110,11 +1109,12 @@ export class WasmGameEngine implements GameEngine {
         }
       }
     }
+    let nextWasmGame: WasmGame;
     try {
       if (cells.length > 0) {
         field.set_cells(cells);
       }
-      this.wasmGame = WasmGame.from_mine_field_with_timeout(
+      nextWasmGame = WasmGame.from_mine_field_with_timeout(
         field,
         3000,
         fillRandomBytes,
@@ -1122,6 +1122,8 @@ export class WasmGameEngine implements GameEngine {
     } finally {
       field.free();
     }
+    this.freeWasmGame();
+    this.wasmGame = nextWasmGame;
 
     const walls = new Array<boolean>(viewState.width * viewState.height).fill(
       false,

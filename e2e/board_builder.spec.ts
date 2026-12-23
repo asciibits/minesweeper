@@ -189,6 +189,34 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await page.setViewportSize({width: 1280, height: 800});
     await gotoBuilder(page);
 
+    // Structural brushes (Mine, Wall) are separated from play brushes, and palette shows workflow tooltip.
+    await expect(
+      page.locator('#builder_palette .builder_palette_divider'),
+    ).toHaveCount(1);
+    const paletteLayout = await page.evaluate(() => {
+      const rect = (sel: string) =>
+        document.querySelector(sel)!.getBoundingClientRect();
+      const mine = rect('#builder_palette .builder_brush[data-brush="MINE"]');
+      const open = rect('#builder_palette .builder_brush[data-brush="OPEN"]');
+      const flag = rect('#builder_palette .builder_brush[data-brush="FLAG"]');
+      return {
+        structuralGap: open.top - mine.bottom,
+        playRowGap: flag.top - open.bottom,
+      };
+    });
+    expect(paletteLayout.structuralGap).toBeGreaterThan(
+      paletteLayout.playRowGap,
+    );
+
+    const expectedTooltip =
+      'Place mines and walls, open any starting area, then optionally set a start cell.';
+    await page.locator('#builder_mode_section > legend').hover();
+    await expect(page.locator('.tooltip')).toBeVisible();
+    await expect(page.locator('.tooltip')).toHaveText(expectedTooltip);
+    await page.locator('#builder_palette').hover();
+    await expect(page.locator('.tooltip')).toBeVisible();
+    await expect(page.locator('.tooltip')).toHaveText(expectedTooltip);
+
     // Assign WALL to right button and START to middle button.
     const wallSwatch = page.locator(
       '#builder_palette .builder_brush[data-brush="WALL"]',
@@ -238,6 +266,17 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await page.goBack();
     await expectMineCount(page, 0);
     await page.goForward();
+    await expectMineCount(page, 3);
+
+    // Standard keyboard undo/redo bindings mirror Back/Forward history.
+    await builderCell(page, 0).focus();
+    await page.keyboard.press('Control+z');
+    await expectMineCount(page, 0);
+    await page.keyboard.press('Control+Shift+z');
+    await expectMineCount(page, 3);
+    await page.keyboard.press('Control+z');
+    await expectMineCount(page, 0);
+    await page.keyboard.press('Control+y');
     await expectMineCount(page, 3);
 
     // Clear with #reset, then test Ctrl+A / Shift+Drag / Fill / Invert / Clear / Crop.
@@ -395,11 +434,40 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(c20).toHaveClass(/\bflagged\b/);
     await expect(page.locator('#board_stats')).toContainText(/3BV:\s*1/);
 
-    // Toggle back to Builder preserves walls.
+    // Enable Board Builder entry point in Settings so we can toggle back from Play.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#show_builder_mode_row .switch').click();
+    await page.keyboard.press('Escape');
+
+    // Toggle back to Builder preserves walls and start cell.
     await page.locator('#builder_toggle_btn').click();
     await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
     await expect(builderCell(page, 0)).toHaveClass(/\bwall\b/);
     await expect(builderCell(page, 1)).toHaveClass(/\bwall\b/);
+    await expect(builderCell(page, 80)).toHaveClass(/\bstart_hint\b/);
+
+    // Turning the start cell into a mine or wall still preserves start= across transitions.
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="MINE"]')
+      .click();
+    await builderCell(page, 80).click();
+    await expect(page).toHaveURL(/start=8%2C8|start=8,8/);
+    await expect(page.locator('#board_stats')).toContainText(
+      /Invalid start cell/i,
+    );
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="WALL"]')
+      .click();
+    await builderCell(page, 80).click();
+    await expect(page).toHaveURL(/start=8%2C8|start=8,8/);
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
+    await expect(page).toHaveURL(/start=8%2C8|start=8,8/);
+    await expect(page.locator('#board_stats')).toContainText(
+      /Invalid start cell/i,
+    );
 
     expect(errors).toEqual([]);
   });
@@ -410,6 +478,9 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     const errors = trackPageErrors(page);
     await page.setViewportSize({width: 1280, height: 800});
     await gotoGame(page);
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#show_builder_mode_row .switch').click();
+    await page.keyboard.press('Escape');
 
     await page.locator('#practice_toggle_button').click();
     await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
@@ -470,6 +541,14 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     const errors = trackPageErrors(page);
     await page.setViewportSize({width: 1280, height: 800});
     await gotoGame(page);
+    // Builder entry points are hidden by default until enabled in Settings.
+    await expect(page.locator('#builder_toggle_btn')).toBeHidden();
+    await page.locator('#settings_menu_pulldown').click();
+    await expect(page.locator('#show_builder_mode')).not.toBeChecked();
+    await page.locator('#show_builder_mode_row .switch').click();
+    await expect(page.locator('#show_builder_mode')).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#builder_toggle_btn')).toBeVisible();
     await page.locator('#board_menu_pulldown').click();
     await page.locator('#beginner_preset').click();
     await page.keyboard.press('Escape');
@@ -581,6 +660,166 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await page.keyboard.down('Alt');
     await expect(builderCell(page, 3)).toHaveClass(/\bhint_wrong\b/);
     await page.keyboard.up('Alt');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('View Mode: palette, invalid highlight, mine-count clamping, probabilities, and Play round-trip', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    // Switch to View Mode.
+    await page.locator('label[for="builder_mode_view"]').click();
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
+    await expect(page.locator('#mines')).toBeEnabled();
+    await expect(page.locator('#builder_auto_flood_row')).toBeHidden();
+    await expect(
+      page.locator('#builder_palette .builder_palette_divider'),
+    ).toHaveCount(1);
+    await expect(page.locator('#builder_palette .builder_brush')).toHaveCount(
+      13,
+    );
+
+    // Share menu shows Visible state and Builder link, hides From start / Current state.
+    await page.locator('#share_button').click();
+    await expect(page.locator('#share_view_copy')).toBeVisible();
+    await expect(page.locator('#share_builder_copy')).toBeVisible();
+    await expect(page.locator('#share_board_copy')).toBeHidden();
+    await expect(page.locator('#share_state_copy')).toBeHidden();
+    await page.locator('#share_menu_close').click();
+
+    // Resize to 4x4 so feasible mine bounds are fast and exact.
+    await page.locator('#width').fill('4');
+    await page.locator('#width').dispatchEvent('change');
+    await page.locator('#height').fill('4');
+    await page.locator('#height').dispatchEvent('change');
+    await expect(page.locator('#minefield .cell')).toHaveCount(16);
+
+    // Paint (1,1) = 1 (default left brush is OPEN_1).
+    await builderCell(page, 5).click();
+    await expect(builderCell(page, 5)).toHaveClass(/\bopen\b/);
+    await expect(builderCell(page, 5)).toHaveText('1');
+    // On 4x4 with (1,1)=1, valid mine count is 1..8.
+    await expect(page.locator('#mines')).toHaveAttribute('min', '1');
+    await expect(page.locator('#mines')).toHaveAttribute('max', '8');
+    await expect(page.locator('#mines')).toHaveValue('1');
+    await expect(page.locator('#builder_toggle_btn')).toBeEnabled();
+    await expect(page.locator('#board_stats')).toContainText('Valid');
+    expect(new URL(page.url()).searchParams.get('view')).toBeTruthy();
+
+    // Entering out-of-range mine count clamps to [1, 8].
+    await page.locator('#mines').fill('0');
+    await page.locator('#mines').dispatchEvent('change');
+    await expect(page.locator('#mines')).toHaveValue('1');
+    await page.locator('#mines').fill('15');
+    await page.locator('#mines').dispatchEvent('change');
+    await expect(page.locator('#mines')).toHaveValue('8');
+    // Set mines = 1 so exterior corner (3,3) is inferred safe.
+    await page.locator('#mines').fill('1');
+    await page.locator('#mines').dispatchEvent('change');
+    await expect(page.locator('#mines')).toHaveValue('1');
+
+    // Place a player flag on (3,3) (inferred safe; flags are NOT mines).
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="FLAG"]')
+      .click();
+    await builderCell(page, 15).click();
+    await expect(builderCell(page, 15)).toHaveClass(/\bflagged\b/);
+
+    // Turn on persistent "Show probabilities" switch (without holding Alt).
+    await page.locator('#builder_show_probs_row .switch').click();
+    await expect(builderCell(page, 15)).toHaveClass(/\bhint_wrong\b/);
+    await expect(builderCell(page, 0)).toHaveAttribute('data-prob', '13');
+    await expect(builderCell(page, 14)).toHaveClass(/\bhint_safe\b/);
+
+    // Introduce a contradiction: (0,0) = 2 adjacent to (1,0) = 0 and (0,1) = 0.
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="OPEN_2"]')
+      .click();
+    await builderCell(page, 0).click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="OPEN_0"]')
+      .click();
+    await builderCell(page, 1).click();
+    await builderCell(page, 4).click();
+
+    await expect(builderCell(page, 0)).toHaveClass(/\binvalid_cell\b/);
+    await expect(page.locator('#board_stats')).toContainText('Invalid board');
+    await expect(page.locator('#builder_mode_board')).toBeDisabled();
+    await expect(
+      page.locator('label[for="builder_mode_board"]'),
+    ).toHaveAttribute('data-tooltip', /inconsistent board/i);
+    await expect(page.locator('#builder_toggle_btn')).toBeDisabled();
+    await expect(page.locator('#builder_toggle_btn')).toHaveAttribute(
+      'data-tooltip',
+      /inconsistent board/i,
+    );
+    await expect(page.locator('#builder_exit_btn')).toBeDisabled();
+    await expect(page.locator('#builder_exit_btn')).toHaveAttribute(
+      'data-tooltip',
+      /inconsistent board/i,
+    );
+    await page.locator('label[for="builder_mode_board"]').hover();
+    await expect(page.locator('.tooltip')).toBeVisible();
+    await expect(page.locator('.tooltip')).toContainText(/inconsistent board/i);
+    await page.locator('#share_button').click();
+    await expect(page.locator('#share_view_copy')).toBeDisabled();
+    await expect(page.locator('#share_view_copy')).toHaveAttribute(
+      'data-tooltip',
+      /inconsistent board/i,
+    );
+    await expect(page.locator('#share_builder_copy')).toBeEnabled();
+    await page.locator('#share_menu_close').click();
+
+    // Reloading an invalid ?view=...&builder=1 URL preserves View Mode and invalid highlights.
+    const invalidUrl = page.url();
+    await page.goto(invalidUrl);
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\binvalid_cell\b/);
+    await expect(page.locator('#builder_mode_board')).toBeDisabled();
+    await expect(page.locator('#builder_toggle_btn')).toBeDisabled();
+    await expect(page.locator('#builder_exit_btn')).toBeDisabled();
+
+    // Clear the contradictory cells -> board becomes valid and playable again.
+    await builderCell(page, 0).focus();
+    await page.keyboard.press('u');
+    await builderCell(page, 1).focus();
+    await page.keyboard.press('u');
+    await builderCell(page, 4).focus();
+    await page.keyboard.press('u');
+    await expect(page.locator('#board_stats')).toContainText('Valid');
+    await expect(page.locator('#builder_mode_board')).toBeEnabled();
+    await expect(page.locator('#builder_toggle_btn')).toBeEnabled();
+    await expect(page.locator('#builder_exit_btn')).toBeEnabled();
+    await page.locator('#share_button').click();
+    await expect(page.locator('#share_view_copy')).toBeEnabled();
+    await page.locator('#share_menu_close').click();
+
+    // Transition to Play mode via header toggle -> loads ?view=... without builder=1.
+    await page.evaluate(() => {
+      localStorage.setItem('settings', JSON.stringify({showBuilderMode: true}));
+    });
+    await page.goto(page.url());
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
+    const playUrl = new URL(page.url());
+    expect(playUrl.searchParams.get('builder')).toBeNull();
+    expect(playUrl.searchParams.get('view')).toBeTruthy();
+    await expect(page.locator('#minefield .cell[x="1"][y="1"]')).toHaveClass(
+      /\bopen\b/,
+    );
+    await expect(page.locator('#minefield .cell[x="3"][y="3"]')).toHaveClass(
+      /\bflagged\b/,
+    );
+
+    // Clicking header toggle on a ?view=... play link returns directly to View Mode.
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
+    await expect(builderCell(page, 5)).toHaveText('1');
+    await expect(builderCell(page, 15)).toHaveClass(/\bflagged\b/);
 
     expect(errors).toEqual([]);
   });

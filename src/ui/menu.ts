@@ -78,6 +78,7 @@ export function isMenuItemVisible(el: HTMLElement | null | undefined): boolean {
 export class Menu {
   private onToggle?: (keyboard: boolean) => void;
   private onClose?: () => void;
+  private isPinnedFn?: () => boolean;
 
   constructor(
     private readonly menu: HTMLElement,
@@ -94,7 +95,7 @@ export class Menu {
       }
     });
     this.menu.addEventListener('change', () => {
-      if (this.isOpen()) {
+      if (this.isOpen() || this.isPinnedFn?.()) {
         this.ensureState();
       }
     });
@@ -118,6 +119,10 @@ export class Menu {
 
   setOnClose(callback: () => void): void {
     this.onClose = callback;
+  }
+
+  setIsPinned(callback: () => boolean): void {
+    this.isPinnedFn = callback;
   }
 
   isOpen(): boolean {
@@ -197,7 +202,7 @@ export class Menu {
   ensureState(): void {
     this.menuButton.tabIndex = 0;
     const allItems = this.menuGroups.flatMap(g => g);
-    if (!this.isOpen()) {
+    if (!this.isOpen() && !this.isPinnedFn?.()) {
       allItems.forEach(e => {
         if (e) e.tabIndex = -1;
       });

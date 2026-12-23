@@ -22,6 +22,7 @@
   --emoji-heaven: url('./images/halo.svg');
   --icon-target: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iY3VycmVudENvbG9yIiB2aWV3Qm94PSIwIDAgMjQgMjQiPjxwYXRoIGQ9Ik0xMiA5YTMgMyAwIDEgMCAwIDYgMyAzIDAgMSAwIDAtNiIvPjxwYXRoIGQ9Ik0xMyA0LjA3VjJoLTJ2Mi4wN0E4IDggMCAwIDAgNC4wNyAxMUgydjJoMi4wN0E4IDggMCAwIDAgMTEgMTkuOTNWMjJoMnYtMi4wN0E4IDggMCAwIDAgMTkuOTMgMTNIMjJ2LTJoLTIuMDdBOCA4IDAgMCAwIDEzIDQuMDdNMTIgMThjLTMuMzEgMC02LTIuNjktNi02czIuNjktNiA2LTYgNiAyLjY5IDYgNi0yLjY5IDYtNiA2Ii8+PC9zdmc+);
   --icon-wrench: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iY3VycmVudENvbG9yIiB2aWV3Qm94PSIwIDAgMjQgMjQiPjxwYXRoIGQ9Ik0yMC43MSA2LjA0YS45OS45OSAwIDAgMC0uOS4yN2wtMy4xOCAzLjE4LTIuMTItMi4xMiAzLjE4LTMuMThhLjk4Ljk4IDAgMCAwIC4yNy0uOWMtLjA3LS4zMy0uMjktLjYtLjYtLjczQTcuNDcgNy40NyAwIDAgMCA5LjIgNC4xOWE3LjQ5IDcuNDkgMCAwIDAtMS44NiA3LjUyTDIuMyAxNi43NWMtLjE5LjE5LS4yOS40NC0uMjkuNzFzLjExLjUyLjI5LjcxbDMuNTQgMy41NGMuMTkuMTkuNDQuMjkuNzEuMjlzLjUyLS4xMS43MS0uMjlsNS4wNC01LjA0YzIuNjUuODIgNS41My4xMiA3LjUyLTEuODZhNy40NyA3LjQ3IDAgMCAwIDEuNjMtOC4xNmMtLjEzLS4zMS0uNC0uNTMtLjczLS42Wm0tMi4zMiA3LjM1YTUuNTEgNS41MSAwIDAgMS01Ljk4IDEuMmMtLjM3LS4xNS0uOC0uMDctMS4wOS4yMmwtNC43OCA0Ljc4LTIuMTItMi4xMiA0Ljc4LTQuNzhjLjI5LS4yOS4zNy0uNzEuMjItMS4wOWE1LjQ3IDUuNDcgMCAwIDEgMS4yLTUuOTggNS41IDUuNSAwIDAgMSA0LjQxLTEuNTlsLTIuNjUgMi42NWEuOTk2Ljk5NiAwIDAgMCAwIDEuNDFsMy41NCAzLjU0Yy4xOS4xOS40NC4yOS43MS4yOXMuNTItLjExLjcxLS4yOWwyLjY1LTIuNjVjLjE2IDEuNjEtLjQgMy4yMy0xLjU5IDQuNDJaIi8+PC9zdmc+);
+
   --light-background-color: #f7f7f7;
   --light-select-color: #d9e6f2;
   --light-text-color: #333333;
@@ -3064,9 +3065,14 @@ body.builder-mode #settings_menu #play_style_section,
 body.builder-mode #settings_menu #touch_controls_section,
 body.builder-mode #settings_menu #hints_section,
 body.builder-mode #settings_menu #auto_play_section,
+body.builder-mode #settings_menu .builder_entry_setting,
 body.builder-mode #auto_play_bar,
 body.builder-mode #mobile_controls_bar,
-body.builder-mode .share_play_only {
+body.builder-mode .share_play_only,
+body.builder-mode:not(.builder-view-mode) .share_view_capable,
+body.builder-mode.builder-view-mode .share_not_view_mode,
+body.builder-mode.builder-view-mode #builder_auto_flood_row,
+body.builder-mode.builder-view-mode #builder_sel_invert {
   display: none;
 }
 
@@ -3139,25 +3145,45 @@ body.builder-mode .share_button_wrapper {
 }
 
 .menu_pin_button {
+  position: relative;
   width: 1.35rem;
   height: 1.35rem;
   padding: 0;
-  background-color: var(--text-subdued);
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z'/%3E%3C/svg%3E");
-  mask-size: 75%;
-  mask-repeat: no-repeat;
-  mask-position: center;
+  background-color: transparent;
+  color: var(--text-subdued);
   opacity: 0.65;
 }
 
+.menu_pin_button::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: currentColor;
+  mask-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iY3VycmVudENvbG9yIiB2aWV3Qm94PSIwIDAgMjQgMjQiPjxwYXRoIGQ9Ik0xOCAySDZjLS41NSAwLTEgLjQ1LTEgMXY0YzAgLjU1LjQ1IDEgMSAxaDF2My4zOGwtMS40NS43MmExIDEgMCAwIDAtLjU1Ljg5djNjMCAuNTUuNDUgMSAxIDFoNXYzbDEgMiAxLTJ2LTNoNWMuNTUgMCAxLS40NSAxLTF2LTNjMC0uMzgtLjIxLS43My0uNTUtLjg5TDE3IDExLjM4VjhoMWMuNTUgMCAxLS40NSAxLTFWM2MwLS41NS0uNDUtMS0xLTFtLTEgMTNIN3YtMS4zOGwxLjQ1LS43MmExIDEgMCAwIDAgLjU1LS44OXYtNGg2djRjMCAuMzguMjEuNzMuNTUuODlsMS40NS43MnptMC05SDdWNGgxMHoiLz48L3N2Zz4=');
+  mask-size: 75%;
+  mask-repeat: no-repeat;
+  mask-position: center;
+}
+
 .menu_pin_button:hover {
-  background-color: var(--text-highlight);
+  background-color: transparent;
+  color: var(--text-highlight);
   opacity: 1;
+}
+
+.menu_pin_button:focus-visible,
+.menu_pin_button:focus {
+  background-color: transparent;
+  color: var(--text-highlight);
+  opacity: 1;
+  outline: dashed 0.05rem var(--text-highlight);
+  outline-offset: 0.05rem;
 }
 
 .menu_pin_button[aria-pressed='true'] {
   opacity: 1;
-  background-color: var(--text-highlight);
+  color: var(--text-highlight);
 }
 
 /* Pinned left-side Board menu when editing in Builder mode on desktop. */
@@ -3217,9 +3243,58 @@ body.builder-mode #reset.lottie-active {
 }
 
 /* Disable mines input while in Board Mode (computed from placed mines). */
-body.builder-mode #mines {
+body.builder-mode:not(.builder-view-mode) .labeled_input:has(#mines) {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+body.builder-mode:not(.builder-view-mode) .labeled_input:has(#mines):hover {
+  border-width: 0.05rem;
+  border-color: var(--text-color);
+}
+
+body.builder-mode:not(.builder-view-mode)
+  .labeled_input:has(#mines):hover
+  legend {
+  color: var(--text-color);
+}
+
+body.builder-mode:not(.builder-view-mode) #mines {
+  cursor: not-allowed;
+}
+
+.builder_header_toggle:disabled,
+.builder_exit_btn:disabled,
+#share_view_copy:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.builder_header_toggle:disabled:hover,
+.builder_exit_btn:disabled:hover,
+#share_view_copy:disabled:hover {
+  transform: none;
+  filter: none;
+}
+
+.builder_mode_toggle input:disabled + .radio_group_item {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.builder_mode_toggle input:disabled + .radio_group_item:hover {
+  background: transparent;
+  color: inherit;
+}
+
+/* Hide Builder Mode entry points in Play mode unless enabled in Settings. */
+body.hide-builder-entry:not(.builder-mode) #builder_toggle_btn,
+body.hide-builder-entry:not(.builder-mode) #open_in_builder_row {
+  display: none;
+}
+
+.builder_entry_setting {
+  margin-top: 0.4rem;
 }
 
 /* Disable board blur when pinned panel is open in Builder mode. */
@@ -3242,10 +3317,38 @@ body.builder-mode #minefield_board {
   padding: 0 0.25rem;
 }
 
+.builder_mode_toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+}
+
 .builder_palette {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.35rem;
+}
+
+.builder_palette.view_mode {
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.builder_palette.view_mode .builder_brush {
+  grid-column: span 3;
+}
+
+.builder_palette.view_mode .builder_brush_count {
+  grid-column: span 2;
+  padding: 0.3rem 0.32rem;
+  gap: 0.25rem;
+}
+
+.builder_palette_divider {
+  grid-column: 1 / -1;
+  height: 0;
+  border-top: 1px solid var(--input-border-color);
+  opacity: 0.6;
+  margin: 0.15rem 0;
 }
 
 .builder_brush {
@@ -3305,6 +3408,42 @@ body.builder-mode #minefield_board {
 .builder_brush_swatch.start {
   background: rgba(46, 160, 67, 0.45);
   color: #111;
+}
+
+.builder_brush_swatch.count {
+  background: var(--board-open-cell-color);
+  font-weight: 800;
+}
+
+.builder_brush_swatch.count.n1 {
+  color: var(--n1-color);
+}
+.builder_brush_swatch.count.n2 {
+  color: var(--n2-color);
+}
+.builder_brush_swatch.count.n3 {
+  color: var(--n3-color);
+}
+.builder_brush_swatch.count.n4 {
+  color: var(--n4-color);
+}
+.builder_brush_swatch.count.n5 {
+  color: var(--n5-color);
+}
+.builder_brush_swatch.count.n6 {
+  color: var(--n6-color);
+}
+.builder_brush_swatch.count.n7 {
+  color: var(--n7-color);
+}
+.builder_brush_swatch.count.n8 {
+  color: var(--n8-color);
+}
+
+/* Highlight contradictory opened cells in View Mode. */
+body.builder-mode.builder-view-mode .minefield .cell.invalid_cell {
+  background: rgba(217, 48, 37, 0.28);
+  box-shadow: inset 0 0 0 2px #d93025;
 }
 
 .builder_brush_badges {
@@ -3416,6 +3555,12 @@ body.builder-mode #minefield .cell.translucent_count {
 
 body.builder-mode #minefield .cell.translucent_count::before {
   content: attr(data-count);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   opacity: 0.38;
   font-size: 0.72em;
   pointer-events: none;
