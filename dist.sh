@@ -12,6 +12,7 @@ TS_TO_BUNDLE=(
 
 CSS_TO_MINIFY=(
   ui/minestyle.css
+  ui/board_builder.css
 )
 
 FILES_TO_COPY=(
@@ -27,6 +28,7 @@ IMAGES_TO_COPY=(
   ui/images/cowboy.json
   ui/images/dizzy_face.json
   ui/images/halo.json
+  ui/images/hammer_and_wrench.json
   ui/images/icon.svg
   ui/images/icon-192.png
   ui/images/icon-512.png
@@ -49,6 +51,7 @@ SVGS_TO_MINIFY=(
   ui/images/dizzy_face.svg
   ui/images/flag.svg
   ui/images/halo.svg
+  ui/images/hammer_and_wrench.svg
   ui/images/imp_smile.svg
   ui/images/light_bulb.svg
   ui/images/mine.svg
@@ -73,7 +76,7 @@ HTMLS_TO_MINIFY=(
 
 npx esbuild "${TS_TO_BUNDLE[@]}" --bundle --splitting --minify --format=esm --alias:xmlhttprequest=./src/util/xmlhttprequest_shim.ts --alias:lottie-web=lottie-web/build/player/lottie_canvas --outdir=docs
 npx esbuild ./src/ui/sw.ts --bundle --minify --format=esm --outfile=docs/sw.js
-npx esbuild "${CSS_TO_MINIFY[@]}" --minify --outfile=./docs/minestyle.css
+npx esbuild "${CSS_TO_MINIFY[@]}" --minify --outdir=docs
 
 cp "${FILES_TO_COPY[@]}" docs/
 mkdir -p docs/images

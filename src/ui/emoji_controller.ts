@@ -22,7 +22,7 @@ export const EMOJI_NAMES = [
   'x_eyes',
 ] as const;
 
-type EmojiName = (typeof EMOJI_NAMES)[number];
+type EmojiName = (typeof EMOJI_NAMES)[number] | 'hammer_and_wrench';
 
 /**
  * Menu icons that animate when emoji animations are enabled and their container
@@ -49,6 +49,11 @@ function getLottiePlayer(): LottiePlayer {
 /** Game/UI state inputs used to select the active reset-button Lottie animation. */
 export interface ResetEmojiState {
   animationsEnabled: boolean;
+  /**
+   * Optional explicit emoji override (e.g., Board Builder's
+   * `hammer_and_wrench`).
+   */
+  overrideEmoji?: EmojiName;
   isHuntingUi: boolean;
   isPaused: boolean;
   isExploded: boolean;
@@ -75,6 +80,7 @@ export function resolveResetLottiePath(
   state: ResetEmojiState,
 ): string | undefined {
   if (!state.animationsEnabled) return undefined;
+  if (state.overrideEmoji) return emojiLottiePath(state.overrideEmoji);
   if (state.isHuntingUi) return emojiLottiePath('nerd_face');
   if (state.isPaused) return emojiLottiePath('sleep');
   if (state.isExploded) return emojiLottiePath('x_eyes');

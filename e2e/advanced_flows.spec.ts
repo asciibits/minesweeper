@@ -214,13 +214,63 @@ test.describe('Advanced flows & regressions', () => {
     expect(errors).toEqual([]);
   });
 
-  test('board_builder.html is served and renders its markup', async ({
+  test('board_builder.html renders Board Mode, edits mines/walls/openings, syncs URL & undo/redo', async ({
     page,
   }) => {
+    const errors = trackPageErrors(page);
     const response = await page.goto('/board_builder.html');
     expect(response?.status()).toBe(200);
     await expect(page).toHaveTitle('Board Builder');
-    await expect(page.locator('#board_menu')).toBeAttached();
-    await expect(page.locator('#settings_menu')).toBeAttached();
+    await expect(page.locator('#builder_panel')).toBeVisible();
+    await expect(page.locator('#builder_grid .cell')).toHaveCount(81);
+
+    // Place a mine at (0,0) with default left brush.
+    const c00 = page.locator('#builder_grid .cell[data-index="0"]');
+    await c00.click();
+    await expect(c00).toHaveClass(/\bmine\b/);
+    await expect(page).toHaveURL(/board_id=/);
+    await expect(page.locator('#mines_remaining')).toHaveText(/0\s*0\s*1/);
+
+    // Place a wall at (1,0) via palette selection.
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="WALL"]')
+      .click();
+    const c10 = page.locator('#builder_grid .cell[data-index="1"]');
+    await c10.click();
+    await expect(c10).toHaveClass(/\bwall\b/);
+
+    // Set start cell at (5,5) and verify live evaluation runs.
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="START"]')
+      .click();
+    const c55 = page.locator('#builder_grid .cell[data-index="50"]');
+    await c55.click();
+    await expect(c55).toHaveClass(/\bstart_hint\b/);
+    await expect(page).toHaveURL(/start=5%2C5|start=5,5/);
+    await expect(page.locator('#board_stats')).toContainText(/No-Guess/i);
+    await expect(page.locator('#board_stats')).toContainText(/Peak:/i);
+
+    // Switch to Openings sub-mode: walls bleed through, translucent counts appear.
+    await page.locator('label[for="builder_submode_openings"]').click();
+    await expect(c10).toHaveClass(/\bwall\b/);
+    const c01 = page.locator('#builder_grid .cell[data-index="9"]');
+    await expect(c01).toHaveClass(/\btranslucent_count\b/);
+
+    // Verify shared Settings menu opens and switches theme.
+    await page.locator('#settings_menu_pulldown').click();
+    await expect(page.locator('#settings_menu')).toHaveClass(/\bactive\b/);
+    await page.locator('label[for="dark_color"]').click();
+    await expect(page.locator('body')).toHaveClass(/\bdark\b/);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#settings_menu')).not.toHaveClass(/\bactive\b/);
+
+    // Undo removes start cell via browser history.
+    await page.keyboard.press('Control+z');
+    await expect(c55).not.toHaveClass(/\bstart_hint\b/);
+    // Redo restores it.
+    await page.keyboard.press('Control+Shift+z');
+    await expect(c55).toHaveClass(/\bstart_hint\b/);
+
+    expect(errors).toEqual([]);
   });
 });

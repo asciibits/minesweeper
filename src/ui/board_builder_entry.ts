@@ -1,7 +1,14 @@
-/**
- * Dedicated entry point for `ui/board_builder.html`.
- *
- * Phase 1 reserves this bundle entry in `dist.sh`; Phase 2 will mount the full
- * Board Builder UI here.
- */
-export {};
+import initWasm from 'minesweeper_solver_wasm';
+import {BoardBuilderController} from './board_builder.js';
+
+/** Dedicated entry point for `ui/board_builder.html`. */
+async function start(): Promise<void> {
+  await initWasm();
+  new BoardBuilderController(window);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('load', () => {
+    void start();
+  });
+}

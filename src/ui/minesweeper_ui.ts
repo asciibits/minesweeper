@@ -27,6 +27,7 @@ import {
   EncodedBoardState,
   KnownBoardState,
   decodeBoardState,
+  encodeBoardState,
   decodeTiming,
   decodeView,
   ViewCell,
@@ -830,9 +831,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
       toggleMenu(elements.practiceConfigMenu, elements.practiceMenu, keyboard),
     );
     elements.practiceConfigMenu.setOnClose(onOverlayClose);
-    elements.settingsMenu.setOnToggle(keyboard =>
-      toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard),
-    );
+    elements.settingsMenu.setOnToggle(keyboard => {
+      if (!elements.settingsMenu.isOpen()) {
+        this.updateBuilderLink('settings_open_in_builder_link');
+      }
+      toggleMenu(elements.settingsMenu, elements.settingsMenuElement, keyboard);
+    });
     elements.settingsMenu.setOnClose(onOverlayClose);
     const wireMenuClose = (id: string, close: () => void) => {
       win.document.getElementById(id)?.addEventListener('click', e => {
@@ -1367,7 +1371,29 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.syncOverlayPause();
   }
 
+  private updateBuilderLink(id: string): HTMLAnchorElement | null {
+    const builderLink = this.win.document.getElementById(
+      id,
+    ) as HTMLAnchorElement | null;
+    if (builderLink) {
+      const target = new URL('./board_builder.html', this.win.location.href);
+      if (this.game.isStarted()) {
+        const encoded = encodeBoardState(this.game.getBoardState());
+        target.searchParams.set('board_id', encoded.boardId);
+        if (encoded.viewState) {
+          target.searchParams.set('view_state', encoded.viewState);
+        }
+      }
+      builderLink.href = target.toString();
+    }
+    return builderLink;
+  }
+
   private showShareMenu(): void {
+    const builderLink = this.updateBuilderLink('open_in_builder_link');
+    if (builderLink) {
+      builderLink.tabIndex = 0;
+    }
     show(this.shareMenu);
     this.shareBoardCopy.tabIndex = 0;
     this.shareStateCopy.tabIndex = 0;
@@ -1376,6 +1402,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private hideShareMenu(): void {
+    const builderLink = this.win.document.getElementById(
+      'open_in_builder_link',
+    ) as HTMLAnchorElement | null;
+    if (builderLink) {
+      builderLink.tabIndex = -1;
+    }
     hide(this.shareMenu);
     this.shareBoardCopy.tabIndex = -1;
     this.shareStateCopy.tabIndex = -1;
@@ -3325,6 +3357,9 @@ function getDocumentElements(win: Window) {
   const menuHelpButton = window.document.getElementById(
     'menu_help_button',
   ) as HTMLButtonElement;
+  const settingsOpenInBuilderLink = window.document.getElementById(
+    'settings_open_in_builder_link',
+  ) as HTMLAnchorElement;
   const pauseButton = window.document.getElementById(
     'pause_button',
   ) as HTMLButtonElement;
@@ -3552,7 +3587,7 @@ function getDocumentElements(win: Window) {
     [emojiToggle],
     [enableHintFaceElement],
     [enableEmojiAnimationsElement],
-    [menuHelpButton],
+    [menuHelpButton, settingsOpenInBuilderLink],
   ]);
 
   return {
