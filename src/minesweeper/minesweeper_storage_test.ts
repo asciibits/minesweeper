@@ -3,14 +3,19 @@ import * as path from 'node:path';
 import {initSync} from 'minesweeper_solver_wasm';
 import {testRandom} from '../util/random.js';
 import {
+  HighlightBoardState,
+  HighlightCell,
+  HighlightColorIndex,
   KnownBoardState,
   KnownCell,
   ViewBoardState,
   VersionedCoder,
   encodeBoardState,
+  encodeHighlights,
   encodeTiming,
   encodeView,
   decodeBoardState,
+  decodeHighlights,
   decodeTiming,
   decodeView,
   OpenState,
@@ -342,5 +347,144 @@ describe('Minesweeper Storage', () => {
       startTime: Date.UTC(2035, 5, 1, 8, 30, 0),
     };
     expect(decodeTiming(encodeTiming(resumedFuture))).toEqual(resumedFuture);
+  });
+
+  it('round-trips KnownBoardState with walls through BoardId and ViewState', () => {
+    const board: KnownBoardState = {
+      width: 4,
+      height: 3,
+      cellData: [
+        {isMine: false, isWall: true, openState: OpenState.CLOSED},
+        {isMine: true, openState: OpenState.FLAGGED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: false, openState: OpenState.CLOSED},
+        {isMine: false, isWall: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.OPENED},
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.FLAGGED}, // misplaced flag on safe cell
+        {isMine: false, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.CLOSED},
+        {isMine: false, isWall: true, openState: OpenState.CLOSED},
+        {isMine: true, openState: OpenState.CLOSED},
+      ],
+    };
+    const encoded = encodeBoardState(board);
+    expect(encoded.viewState).toBeDefined();
+    expect(decodeBoardState(encoded)).toEqual(board);
+
+    // All-wall board edge case
+    const allWalls: KnownBoardState = {
+      width: 2,
+      height: 2,
+      cellData: Array.from({length: 4}, () => ({
+        isMine: false,
+        isWall: true,
+        openState: OpenState.CLOSED,
+      })),
+    };
+    const encodedWalls = encodeBoardState(allWalls);
+    expect(encodedWalls.viewState).toBeUndefined();
+    const decodedWalls = decodeBoardState(encodedWalls);
+    expect(decodedWalls.cellData.every(c => c.isWall && !c.isMine)).toBeTrue();
+  });
+
+  it('round-trips ViewBoardState with walls, exposed mines, and misplaced flags', () => {
+    const view: ViewBoardState = {
+      width: 4,
+      height: 3,
+      mineCount: 4,
+      cells: [
+        {kind: 'wall'},
+        {kind: 'mine'},
+        {kind: 'opened', adjacentMines: 1},
+        {kind: 'flag'},
+        {kind: 'unknown'},
+        {kind: 'opened', adjacentMines: 0},
+        {kind: 'unknown'},
+        {kind: 'wall'},
+        {kind: 'opened', adjacentMines: 2},
+        {kind: 'mine'},
+        {kind: 'flag'},
+        {kind: 'unknown'},
+      ],
+    };
+    expect(decodeView(encodeView(view))).toEqual(view);
+
+    // All-wall view edge case
+    const allWallsView: ViewBoardState = {
+      width: 2,
+      height: 2,
+      mineCount: 0,
+      cells: Array.from({length: 4}, () => ({kind: 'wall'})),
+    };
+    expect(decodeView(encodeView(allWallsView))).toEqual(allWallsView);
+  });
+
+  it('round-trips HighlightBoardState via encodeHighlights and decodeHighlights', () => {
+    // Empty highlight layer returns undefined so `hl=` is omitted from URLs.
+    const empty: HighlightBoardState = {
+      width: 4,
+      height: 4,
+      cells: Array.from({length: 16}, () => ({kind: 'none'})),
+    };
+    expect(encodeHighlights(empty)).toBeUndefined();
+
+    // Mixed single and dual highlights (including counts > 16 to exercise BitExtendedCoder(4)).
+    const cells: HighlightCell[] = Array.from({length: 40}, (_, i) => {
+      if (i < 20) return {kind: 'single', color: 3};
+      if (i < 25) return {kind: 'dual', primary: 1, secondary: 6};
+      if (i === 30) return {kind: 'single', color: 7};
+      return {kind: 'none'};
+    });
+    const mixed: HighlightBoardState = {width: 8, height: 5, cells};
+    const encoded = encodeHighlights(mixed);
+    expect(encoded).toBeDefined();
+    expect(decodeHighlights(encoded!)).toEqual(mixed);
+
+    // All cells highlighted (zero 'none' cells).
+    const allHighlighted: HighlightBoardState = {
+      width: 3,
+      height: 2,
+      cells: [
+        {kind: 'single', color: 0},
+        {kind: 'single', color: 0},
+        {kind: 'dual', primary: 2, secondary: 5},
+        {kind: 'dual', primary: 2, secondary: 5},
+        {kind: 'single', color: 4},
+        {kind: 'single', color: 4},
+      ],
+    };
+    expect(decodeHighlights(encodeHighlights(allHighlighted)!)).toEqual(
+      allHighlighted,
+    );
+
+    // Random highlight boards round-trip cleanly.
+    for (let s = 0; s < 15; s++) {
+      const width = testRandom.getRandomInteger(30, 1);
+      const height = testRandom.getRandomInteger(20, 1);
+      const total = width * height;
+      const randCells: HighlightCell[] = Array.from({length: total}, () => {
+        const roll = testRandom.getRandomInteger(10);
+        if (roll < 7) return {kind: 'none'};
+        if (roll < 9) {
+          return {
+            kind: 'single',
+            color: testRandom.getRandomInteger(8) as HighlightColorIndex,
+          };
+        }
+        return {
+          kind: 'dual',
+          primary: testRandom.getRandomInteger(8) as HighlightColorIndex,
+          secondary: testRandom.getRandomInteger(8) as HighlightColorIndex,
+        };
+      });
+      const state: HighlightBoardState = {width, height, cells: randCells};
+      const enc = encodeHighlights(state);
+      if (enc === undefined) {
+        expect(randCells.every(c => c.kind === 'none')).toBeTrue();
+      } else {
+        expect(decodeHighlights(enc)).toEqual(state);
+      }
+    }
   });
 });

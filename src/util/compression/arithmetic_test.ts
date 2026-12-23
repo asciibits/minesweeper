@@ -2,6 +2,7 @@ import {BitSet, BitSetWriter} from '../io.js';
 import {testRandom} from '../random.js';
 import {bitset} from '../test_utils.js';
 import {
+  Arithmetic,
   ArithmeticModel,
   BitExtendedCoder,
   CountCoder,
@@ -560,6 +561,48 @@ describe('Arithmetic Coding', () => {
           throw e;
         }
       }
+    });
+    it('supports mutable weights via updateWeight and setWeight', () => {
+      const s0 = new BitSetWriter().write(0).bitset;
+      const s1 = new BitSetWriter().write(1).write(0).bitset;
+      const s2 = new BitSetWriter().write(1).write(1).bitset;
+      const seq = [s0, s2, s0, s1, s0, s1, s2];
+
+      const encModel = new ArithmeticModel([
+        {value: s0, weight: 3},
+        {value: s1, weight: 2},
+        {value: s2, weight: 2},
+      ]);
+      const writer = new BitSetWriter();
+      const encoder = Arithmetic.encoder(writer);
+      for (const sym of seq) {
+        encModel.encodeValue(sym, encoder);
+        encModel.updateWeight(sym, -1);
+      }
+      // Revive a zero-weight symbol via setWeight and encode one more.
+      encModel.setWeight(s0, 1);
+      encModel.setWeight(s2, 1);
+      encModel.encodeValue(s2, encoder);
+      encoder.close();
+
+      const decModel = new ArithmeticModel([
+        {value: s0, weight: 3},
+        {value: s1, weight: 2},
+        {value: s2, weight: 2},
+      ]);
+      const decoder = Arithmetic.decoder(writer.bitset.toReader());
+      const decoded: BitSet[] = [];
+      for (let i = 0; i < seq.length; i++) {
+        const sym = decModel.decodeValue(decoder);
+        decoded.push(sym);
+        decModel.updateWeight(sym, -1);
+      }
+      decModel.setWeight(s0, 1);
+      decModel.setWeight(s2, 1);
+      decoded.push(decModel.decodeValue(decoder));
+      decoder.close();
+
+      expect(decoded).toEqual([...seq, s2]);
     });
     // fit('single sample', () => {
     //   // setLoggingLevel(LoggingLevel.TRACE);

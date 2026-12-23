@@ -109,11 +109,11 @@ export interface ArithmeticSymbol {
   weight: number;
 }
 
-/** A Coder that uses distinct bit patterns and weights as the values */
+/** A Coder that uses distinct bit patterns and mutable weights as the values */
 export class ArithmeticModel
   implements ArithmeticValueCoder<BitSet>, ArithmeticCoder
 {
-  private readonly root: Node;
+  private readonly root: ModelNode;
 
   constructor(symbols: ArithmeticSymbol[]) {
     this.root = generateModelTree(symbols);
@@ -121,12 +121,20 @@ export class ArithmeticModel
 
   /** Encode a single symbol from input */
   encode(input: BitReader, encoder: ArithmeticEncoder): void {
-    let node: Node = this.root;
+    let node: ModelNode = this.root;
     for (;;) {
       const bit = input.read();
-      encoder.encodeBit(node.p, bit);
+      const w0 = node.weights[0];
+      const w1 = node.weights[1];
+      const total = w0 + w1;
+      assert(total > 0, 'Cannot encode with zero-weight model');
+      if (w0 > 0 && w1 > 0) {
+        encoder.encodeBit(w0 / total, bit);
+      } else {
+        assert(node.weights[bit] > 0, 'Cannot encode zero-weight symbol');
+      }
       const child = node.children[bit];
-      if (!child) {
+      if (!child || child.isLeaf) {
         return;
       }
       node = child;
@@ -140,18 +148,81 @@ export class ArithmeticModel
   }
 
   decode(decoder: ArithmeticDecoder, output: BitWriter): void {
-    let node: Node | undefined = this.root;
-    do {
-      const bit = decoder.decodeBit(node.p);
+    let node: ModelNode = this.root;
+    for (;;) {
+      const w0 = node.weights[0];
+      const w1 = node.weights[1];
+      const total = w0 + w1;
+      assert(total > 0, 'Cannot decode with zero-weight model');
+      const bit: Bit =
+        w0 === 0 ? 1 : w1 === 0 ? 0 : decoder.decodeBit(w0 / total);
       output.write(bit);
-      node = node.children[bit];
-    } while (node);
+      const child = node.children[bit];
+      if (!child || child.isLeaf) {
+        return;
+      }
+      node = child;
+    }
   }
 
   decodeValue(decoder: ArithmeticDecoder): BitSet {
     const output = new BitSetWriter();
     this.decode(decoder, output);
     return output.bitset;
+  }
+
+  /**
+   * Adjusts the weight of `value` by `delta` in O(bit-length) without
+   * rebuilding the tree.
+   */
+  updateWeight(value: BitSet, delta: number): void {
+    const {leaf, path} = this.findLeaf(value);
+    const next = leaf.leafWeight + delta;
+    assert(next >= 0, 'Symbol weight must not be negative');
+    this.applyLeafWeight(leaf, path, next);
+  }
+
+  /**
+   * Sets the weight of `value` to an exact non-negative value in O(bit-length)
+   * without rebuilding the tree.
+   */
+  setWeight(value: BitSet, weight: number): void {
+    assert(weight >= 0, 'Symbol weight must not be negative');
+    const {leaf, path} = this.findLeaf(value);
+    this.applyLeafWeight(leaf, path, weight);
+  }
+
+  private findLeaf(value: BitSet): {
+    leaf: ModelNode;
+    path: Array<{node: ModelNode; bit: Bit}>;
+  } {
+    assert(value.length > 0, 'Empty value');
+    const path: Array<{node: ModelNode; bit: Bit}> = [];
+    let node: ModelNode = this.root;
+    for (let i = 0; i < value.length; i++) {
+      const bit = value.getBit(i);
+      const child = node.children[bit];
+      assert(child !== undefined, 'Unknown symbol in ArithmeticModel');
+      path.push({node, bit});
+      node = child!;
+    }
+    assert(node.isLeaf, 'Value is a prefix, not a complete symbol');
+    return {leaf: node, path};
+  }
+
+  private applyLeafWeight(
+    leaf: ModelNode,
+    path: Array<{node: ModelNode; bit: Bit}>,
+    weight: number,
+  ): void {
+    leaf.leafWeight = weight;
+    // Recompute parent weights bottom-up to avoid floating-point drift.
+    let childWeight = weight;
+    for (let i = path.length - 1; i >= 0; i--) {
+      const {node, bit} = path[i];
+      node.weights[bit] = childWeight;
+      childWeight = node.weights[0] + node.weights[1];
+    }
   }
 }
 
@@ -636,36 +707,29 @@ function boundedDecoder(
 }
 
 /** A node in the Arithmetic Model */
-interface Node {
-  p: number;
-  children: [Node?, Node?];
-}
-
-/** A version of Node used while building the tree */
-interface NodeBuilder {
+interface ModelNode {
   isLeaf: boolean;
+  leafWeight: number;
   weights: [number, number];
-  children: [NodeBuilder?, NodeBuilder?];
+  children: [ModelNode?, ModelNode?];
 }
 
 /** Helper function for creating an ArithmeticModel */
-function generateModelTree(symbols: ArithmeticSymbol[]): Node {
+function generateModelTree(symbols: ArithmeticSymbol[]): ModelNode {
   assert(symbols.length, 'Need at least one item to construct the Model');
 
-  function indexItem(item: ArithmeticSymbol, root: NodeBuilder): void {
+  function indexItem(item: ArithmeticSymbol, root: ModelNode): void {
     assert(item.value.length, 'Empty value');
     assert(item.weight >= 0, 'Weights must not be negative');
-    if (item.weight === 0) {
-      return;
-    }
-    let node: NodeBuilder = root;
+    let node: ModelNode = root;
     for (let i = 0; i < item.value.length; i++) {
       const bit = item.value.getBit(i);
       node.weights[bit] += item.weight;
       const child = (node.children[bit] = node.children[bit] ?? {
+        isLeaf: false,
+        leafWeight: 0,
         weights: [0, 0],
         children: [undefined, undefined],
-        isLeaf: false,
       });
       assert(
         !child.isLeaf,
@@ -677,28 +741,17 @@ function generateModelTree(symbols: ArithmeticSymbol[]): Node {
       node = child;
     }
     assert(
-      !node.weights[0] && !node.weights[0],
+      !node.children[0] && !node.children[1],
       'Indexing item is a prefix of one or more other items: ' +
         item.value.toBigInt(),
     );
     node.isLeaf = true;
+    node.leafWeight = item.weight;
   }
 
-  // Normalize the weights and fill in empty nodes
-  function normalizeTree(node?: NodeBuilder): Node | undefined {
-    if (!node || node.isLeaf) {
-      return undefined;
-    }
-    const p = node.weights[0] / (node.weights[0] + node.weights[1]);
-    const children: [Node?, Node?] = [
-      normalizeTree(node.children[0]),
-      normalizeTree(node.children[1]),
-    ];
-    return {p, children};
-  }
-
-  const root: NodeBuilder = {
+  const root: ModelNode = {
     isLeaf: false,
+    leafWeight: 0,
     weights: [0, 0],
     children: [undefined, undefined],
   };
@@ -707,7 +760,7 @@ function generateModelTree(symbols: ArithmeticSymbol[]): Node {
     indexItem(item, root);
   }
 
-  return normalizeTree(root)!;
+  return root;
 }
 
 const TWO_8 = 2 ** 8; // 2^8

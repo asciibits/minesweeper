@@ -1,12 +1,13 @@
-import {Bit, toBitReader, toBitWriter} from '../util/io.js';
+import {Bit, BitSetWriter} from '../util/io.js';
 import {DeltaCoder} from '../util/storage.js';
 import {assert} from '../util/assert.js';
 import {
   ArithmeticDecoder,
   ArithmeticEncoder,
+  ArithmeticModel,
+  ArithmeticSymbol,
   ArithmeticValueCoder,
   BitExtendedCoder,
-  CountCoder,
   NumberCoder,
   decodeValue,
   encodeValueToBitSet,
@@ -33,6 +34,8 @@ export interface KnownBoardState {
 /** The contents of a cell in a "known" game. */
 export interface KnownCell {
   isMine: boolean;
+  /** Interior wall cell (non-playable on both mine and view layers). */
+  isWall?: boolean;
   openState?: OpenState;
 }
 
@@ -82,22 +85,35 @@ export function encodeViewState(
   let hasData = false;
   const openState: OpenState[] = [];
   for (const cell of boardInfo.cellData) {
-    const state = cell.openState ?? OpenState.CLOSED;
+    const state = cell.isWall
+      ? OpenState.CLOSED
+      : (cell.openState ?? OpenState.CLOSED);
     hasData ||= state !== OpenState.CLOSED;
     openState.push(state);
   }
   if (!hasData) {
     return undefined;
   }
-  const mines = boardInfo.cellData.map(c => c.isMine);
+  const mines = boardInfo.cellData.map(c => c.isMine && !c.isWall);
+  const walls = boardInfo.cellData.map(c => !!c.isWall);
   const coder = new VersionedCoder([
-    new OpenStateCoder(boardInfo.width, boardInfo.height, mines),
+    new OpenStateCoder(boardInfo.width, boardInfo.height, mines, walls),
   ]);
   return encodeBase64(encodeValueToBitSet(openState, coder).toReader());
 }
 
+/**
+ * Visible state of a single cell in a view-only board.
+ *
+ * NOTE: A `'flag'` is a player's mark (which may be placed on a safe cell), NOT
+ * a mine. `'mine'` represents an explicitly exposed ground-truth mine.
+ */
 export type ViewCell =
-  {kind: 'unknown'} | {kind: 'flag'} | {kind: 'opened'; adjacentMines: number};
+  | {kind: 'unknown'}
+  | {kind: 'flag'}
+  | {kind: 'wall'}
+  | {kind: 'mine'}
+  | {kind: 'opened'; adjacentMines: number};
 
 export interface ViewBoardState {
   width: number;
@@ -217,16 +233,19 @@ export function decodeViewState(
   if (!viewState) {
     return;
   }
-  const mines = boardInfo.cellData.map(c => c.isMine);
+  const mines = boardInfo.cellData.map(c => c.isMine && !c.isWall);
+  const walls = boardInfo.cellData.map(c => !!c.isWall);
   const coder = new VersionedCoder([
-    new OpenStateCoder(boardInfo.width, boardInfo.height, mines),
+    new OpenStateCoder(boardInfo.width, boardInfo.height, mines, walls),
   ]);
   const openState: OpenState[] = decodeValue(
     decodeBase64(viewState).bitset.toReader(),
     coder,
   );
   for (let i = 0; i < openState.length; i++) {
-    boardInfo.cellData[i].openState = openState[i];
+    boardInfo.cellData[i].openState = boardInfo.cellData[i].isWall
+      ? OpenState.CLOSED
+      : openState[i];
   }
 }
 
@@ -408,33 +427,20 @@ class MineCountCoder implements ArithmeticValueCoder<number> {
   }
 }
 
-class MineMapCoder implements ArithmeticValueCoder<Bit[]> {
-  private readonly cellCount: number;
-  private readonly mineCountCoder: MineCountCoder;
+const BOARD_CELL_SAFE = new BitSetWriter().write(0).bitset;
+const BOARD_CELL_MINE = new BitSetWriter().write(1).write(0).bitset;
+const BOARD_CELL_WALL = new BitSetWriter().write(1).write(1).bitset;
 
-  constructor(width: number, height: number) {
-    this.cellCount = width * height;
-    this.mineCountCoder = new MineCountCoder(width, height);
-  }
-  encodeValue(minemap: Bit[], encoder: ArithmeticEncoder): void {
-    const mineCount = minemap.reduce<number>((t, v) => t + v, 0);
-    this.mineCountCoder.encodeValue(mineCount, encoder);
-    new CountCoder(this.cellCount, this.cellCount - mineCount).encode(
-      toBitReader(minemap),
-      encoder,
-    );
-  }
-
-  decodeValue(decoder: ArithmeticDecoder): Bit[] {
-    const mineCount = this.mineCountCoder.decodeValue(decoder);
-    const mineMapCoder = new CountCoder(
-      this.cellCount,
-      this.cellCount - mineCount,
-    );
-    const minemap: Bit[] = [];
-    mineMapCoder.decode(decoder, toBitWriter(minemap));
-    return minemap;
-  }
+function boardCellModel(
+  safe: number,
+  mines: number,
+  walls: number,
+): ArithmeticModel {
+  return new ArithmeticModel([
+    {value: BOARD_CELL_SAFE, weight: safe},
+    {value: BOARD_CELL_MINE, weight: mines},
+    {value: BOARD_CELL_WALL, weight: walls},
+  ]);
 }
 
 class MineTallyCoder implements ArithmeticValueCoder<MineTally> {
@@ -447,16 +453,15 @@ class MineTallyCoder implements ArithmeticValueCoder<MineTally> {
   private readonly closedInOpenGroupCoder: BitExtendedCoder;
 
   constructor(
-    width: number,
-    height: number,
+    playableCellCount: number,
     private readonly mineCount: number,
   ) {
-    this.cellCount = width * height;
+    this.cellCount = playableCellCount;
 
     // Use a fixed-size number coder for the open count
     this.openCountCoder = new NumberCoder(this.cellCount + 1);
     this.flagCountCoder = new BitExtendedCoder(
-      Math.max(32 - Math.clz32(this.mineCount) - 1, 1),
+      Math.max(32 - Math.clz32(Math.max(this.mineCount, 1)) - 1, 1),
     );
     this.openMineCountCoder =
       this.wrongFlagCountCoder =
@@ -503,17 +508,21 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
     private readonly width: number,
     private readonly height: number,
     private readonly mines: boolean[],
+    private readonly walls: boolean[] = [],
   ) {
-    const mineCount = mines.reduce(
-      (count, isMine) => count + (isMine ? 1 : 0),
-      0,
-    );
-    this.tallyCoder = new MineTallyCoder(width, height, mineCount);
+    let mineCount = 0;
+    let playableCellCount = 0;
+    for (let i = 0; i < width * height; i++) {
+      if (walls[i]) continue;
+      playableCellCount++;
+      if (mines[i]) mineCount++;
+    }
+    this.tallyCoder = new MineTallyCoder(playableCellCount, mineCount);
   }
 
   encodeValue(cells: OpenState[], encoder: ArithmeticEncoder) {
     trace('[OpenStateCoder.encodeValue] encoding: %o', cells);
-    const tally = generateTally(this.mines, cells);
+    const tally = generateTally(this.mines, cells, this.walls);
     this.tallyCoder.encodeValue(tally, encoder);
 
     // flagRatio indicates the flagging style of game-play... a value near or
@@ -524,13 +533,16 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
         ? 1.0
         : tally.cells === tally.mines
           ? 0.0
-          : tally.flags /
-            tally.mines /
-            (tally.opened / (tally.cells - tally.mines));
+          : tally.opened === 0
+            ? 0.0
+            : tally.flags /
+              tally.mines /
+              (tally.opened / (tally.cells - tally.mines));
 
     let i = 0;
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++, i++) {
+        if (this.walls[i]) continue;
         const left = this.left(cells, this.mines, x, y);
         const up = this.up(cells, this.mines, x, y);
         const isMine = this.mines[i];
@@ -573,13 +585,19 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
         ? 1.0
         : tally.cells === tally.mines
           ? 0.0
-          : tally.flags /
-            tally.mines /
-            (tally.opened / (tally.cells - tally.mines));
+          : tally.opened === 0
+            ? 0.0
+            : tally.flags /
+              tally.mines /
+              (tally.opened / (tally.cells - tally.mines));
 
     let i = 0;
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++, i++) {
+        if (this.walls[i]) {
+          cells.push(OpenState.CLOSED);
+          continue;
+        }
         const left = this.left(cells, this.mines, x, y);
         const up = this.up(cells, this.mines, x, y);
 
@@ -616,6 +634,9 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
       return undefined;
     }
     const ni = ny * this.width + nx;
+    if (this.walls[ni]) {
+      return undefined;
+    }
     return {
       isMine: mines[ni],
       openState: cells[ni],
@@ -631,24 +652,87 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
 
 class MineBoardCoder implements ArithmeticValueCoder<KnownBoardState> {
   private static readonly dimensionCoder = new DimensionCoder();
+  private static readonly wallCountCoder = new BitExtendedCoder(0);
 
   encodeValue(board: KnownBoardState, encoder: ArithmeticEncoder): void {
     const {width, height} = board;
-    const mineMap: Bit[] = board.cellData.map(c => (c.isMine ? 1 : 0));
+    const cellCount = width * height;
+    let walls = 0;
+    let mines = 0;
+    for (let i = 0; i < cellCount; i++) {
+      const c = board.cellData[i];
+      if (c.isWall) walls++;
+      else if (c.isMine) mines++;
+    }
+    let safe = cellCount - mines - walls;
+
     MineBoardCoder.dimensionCoder.encodeValue(board, encoder);
-    new MineMapCoder(width, height).encodeValue(mineMap, encoder);
+    // Offset by +1 because BitExtendedCoder(0) encodes positive integers (>= 1).
+    MineBoardCoder.wallCountCoder.encodeValue(walls + 1, encoder);
+    new MineCountCoder(width, height).encodeValue(mines, encoder);
+
+    // Encode each cell with exact remaining probabilities using a single model:
+    //   `0`  -> safe
+    //   `10` -> mine
+    //   `11` -> wall
+    const model = boardCellModel(safe, mines, walls);
+    for (let i = 0; i < cellCount; i++) {
+      const nonZero =
+        (safe > 0 ? 1 : 0) + (mines > 0 ? 1 : 0) + (walls > 0 ? 1 : 0);
+      if (nonZero <= 1) break;
+      const cell = board.cellData[i];
+      if (cell.isWall) {
+        model.encodeValue(BOARD_CELL_WALL, encoder);
+        model.updateWeight(BOARD_CELL_WALL, -1);
+        walls--;
+      } else if (cell.isMine) {
+        model.encodeValue(BOARD_CELL_MINE, encoder);
+        model.updateWeight(BOARD_CELL_MINE, -1);
+        mines--;
+      } else {
+        model.encodeValue(BOARD_CELL_SAFE, encoder);
+        model.updateWeight(BOARD_CELL_SAFE, -1);
+        safe--;
+      }
+    }
   }
 
   decodeValue(decoder: ArithmeticDecoder): KnownBoardState {
     const {width, height} = MineBoardCoder.dimensionCoder.decodeValue(decoder);
-    const minemap = new MineMapCoder(width, height).decodeValue(decoder);
-    const cellData: KnownCell[] = minemap.map(m => ({isMine: !!m}));
+    const cellCount = width * height;
+    let walls = MineBoardCoder.wallCountCoder.decodeValue(decoder) - 1;
+    let mines = new MineCountCoder(width, height).decodeValue(decoder);
+    let safe = cellCount - mines - walls;
 
-    return {
-      width,
-      height,
-      cellData,
-    };
+    const cellData: KnownCell[] = new Array<KnownCell>(cellCount);
+    const model = boardCellModel(safe, mines, walls);
+    for (let i = 0; i < cellCount; i++) {
+      const nonZero =
+        (safe > 0 ? 1 : 0) + (mines > 0 ? 1 : 0) + (walls > 0 ? 1 : 0);
+      if (nonZero <= 1) {
+        const fill: KnownCell =
+          walls > 0 ? {isMine: false, isWall: true} : {isMine: mines > 0};
+        for (let j = i; j < cellCount; j++) {
+          cellData[j] = {...fill};
+        }
+        break;
+      }
+      const symbol = model.decodeValue(decoder);
+      if (symbol.getBit(0) === 0) {
+        cellData[i] = {isMine: false};
+        model.updateWeight(BOARD_CELL_SAFE, -1);
+        safe--;
+      } else if (symbol.getBit(1) === 0) {
+        cellData[i] = {isMine: true};
+        model.updateWeight(BOARD_CELL_MINE, -1);
+        mines--;
+      } else {
+        cellData[i] = {isMine: false, isWall: true};
+        model.updateWeight(BOARD_CELL_WALL, -1);
+        walls--;
+      }
+    }
+    return {width, height, cellData};
   }
 }
 
@@ -713,12 +797,17 @@ function hasPrevOpenedZero(
   return false;
 }
 
+function isFixedViewCell(cell?: ViewCell): boolean {
+  return cell?.kind === 'wall' || cell?.kind === 'mine';
+}
+
 function countPrevNeighborInfo(
   cells: ViewCell[],
   width: number,
   height: number,
   x: number,
   y: number,
+  fixedKinds: Array<'wall' | 'mine' | undefined> = [],
 ): {totalNeighbors: number; prevOpened: number; prevTotal: number} {
   let totalNeighbors = 0;
   let prevOpened = 0;
@@ -730,10 +819,13 @@ function countPrevNeighborInfo(
       if (dx === 0 && dy === 0) continue;
       const nx = x + dx;
       if (nx < 0 || nx >= width) continue;
+      const nIdx = ny * width + nx;
+      if (fixedKinds[nIdx] === 'wall') continue;
+      const neighbor = cells[nIdx];
       totalNeighbors++;
       if (isBeforeCell(nx, ny, x, y)) {
         prevTotal++;
-        if (cells[ny * width + nx]?.kind === 'opened') {
+        if (neighbor?.kind === 'opened') {
           prevOpened++;
         }
       }
@@ -747,10 +839,22 @@ function generateViewTally(
   height: number,
   mineCount: number,
   cells: ViewCell[],
+  fixedKinds: Array<'wall' | 'mine' | undefined> = [],
 ): ViewTally {
+  let visibleMines = 0;
+  let playableCells = 0;
+  for (let i = 0; i < width * height; i++) {
+    const kind = cells[i]?.kind;
+    if (kind === 'wall') continue;
+    if (kind === 'mine') {
+      visibleMines++;
+      continue;
+    }
+    playableCells++;
+  }
   const tally: ViewTally = {
-    cells: width * height,
-    mines: mineCount,
+    cells: playableCells,
+    mines: Math.max(mineCount - visibleMines, 0),
     opened: 0,
     flags: 0,
     closedInZeroGroup: 0,
@@ -759,6 +863,7 @@ function generateViewTally(
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const cell = cells[y * width + x] ?? {kind: 'unknown'};
+      if (isFixedViewCell(cell)) continue;
       if (cell.kind === 'opened') {
         tally.opened++;
         const {totalNeighbors, prevOpened} = countPrevNeighborInfo(
@@ -767,6 +872,7 @@ function generateViewTally(
           height,
           x,
           y,
+          fixedKinds,
         );
         if (cell.adjacentMines > totalNeighbors - prevOpened) {
           tally.impossibleClues++;
@@ -792,11 +898,10 @@ class ViewTallyCoder implements ArithmeticValueCoder<ViewTally> {
   private readonly impossibleCluesCoder: BitExtendedCoder;
 
   constructor(
-    width: number,
-    height: number,
+    playableCellCount: number,
     private readonly mineCount: number,
   ) {
-    this.cellCount = width * height;
+    this.cellCount = playableCellCount;
     this.openCountCoder = new NumberCoder(this.cellCount + 1);
     this.flagCountCoder = new BitExtendedCoder(
       Math.max(32 - Math.clz32(Math.max(this.mineCount, 1)) - 1, 1),
@@ -839,8 +944,23 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
     private readonly width: number,
     private readonly height: number,
     private readonly mineCount: number,
+    private readonly fixedKinds: Array<'wall' | 'mine' | undefined> = [],
   ) {
-    this.tallyCoder = new ViewTallyCoder(width, height, mineCount);
+    let playableCellCount = 0;
+    let visibleMines = 0;
+    for (let i = 0; i < width * height; i++) {
+      const fixed = fixedKinds[i];
+      if (fixed === 'wall') continue;
+      if (fixed === 'mine') {
+        visibleMines++;
+        continue;
+      }
+      playableCellCount++;
+    }
+    this.tallyCoder = new ViewTallyCoder(
+      playableCellCount,
+      Math.max(mineCount - visibleMines, 0),
+    );
   }
 
   /**
@@ -855,6 +975,9 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
     curY: number,
     basePMine: number,
   ): number {
+    const targetKind = this.fixedKinds[ty * this.width + tx];
+    if (targetKind === 'wall') return 0;
+    if (targetKind === 'mine') return 1;
     if (isBeforeCell(tx, ty, curX, curY)) {
       const cell = cells[ty * this.width + tx];
       if (cell?.kind === 'opened') return 0;
@@ -883,7 +1006,7 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
         }
 
         // Inspect all neighbors of `neighbor` that are known before (curX, curY).
-        let flagged = 0;
+        let knownMinesOrFlags = 0;
         let unresolved = 0;
         for (let ndy = -1; ndy <= 1; ndy++) {
           const nny = ny + ndy;
@@ -892,13 +1015,19 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
             if (ndx === 0 && ndy === 0) continue;
             const nnx = nx + ndx;
             if (nnx < 0 || nnx >= this.width) continue;
+            const nIdx = nny * this.width + nnx;
+            if (this.fixedKinds[nIdx] === 'wall') continue;
+            if (this.fixedKinds[nIdx] === 'mine') {
+              knownMinesOrFlags++;
+              continue;
+            }
             if (!isBeforeCell(nnx, nny, curX, curY)) {
               unresolved++;
               continue;
             }
-            const nnCell = cells[nny * this.width + nnx];
+            const nnCell = cells[nIdx];
             if (nnCell?.kind === 'flag') {
-              flagged++;
+              knownMinesOrFlags++;
             } else if (nnCell?.kind !== 'opened') {
               unresolved++;
             }
@@ -906,7 +1035,7 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
         }
 
         if (unresolved > 0) {
-          const remMines = neighbor.adjacentMines - flagged;
+          const remMines = neighbor.adjacentMines - knownMinesOrFlags;
           if (remMines <= 0) {
             hasForcedSafe = true;
             estimates.push(0.01);
@@ -972,6 +1101,7 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
       this.height,
       x,
       y,
+      this.fixedKinds,
     );
     const neighborOpenWeight = prevTotal === 0 ? 0.5 : prevOpened / prevTotal;
 
@@ -1040,8 +1170,13 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
         if (nx < 0 || nx >= this.width) continue;
 
         let pm: number;
-        if (isBeforeCell(nx, ny, x, y)) {
-          const neighbor = cells[ny * this.width + nx];
+        const nIdx = ny * this.width + nx;
+        const fixedKind = this.fixedKinds[nIdx];
+        if (fixedKind === 'wall') continue;
+        if (fixedKind === 'mine') {
+          pm = 1;
+        } else if (isBeforeCell(nx, ny, x, y)) {
+          const neighbor = cells[nIdx];
           if (neighbor?.kind === 'opened') {
             pm = 0;
           } else if (neighbor?.kind === 'flag') {
@@ -1065,6 +1200,7 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
       this.height,
       x,
       y,
+      this.fixedKinds,
     );
     const maxPossible = allowImpossible ? 8 : totalNeighbors - prevOpened;
     for (let k = 0; k <= 8; k++) {
@@ -1128,7 +1264,7 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
     const flagMineRate =
       tally.flags === 0 ? 1 : Math.min(tally.mines / tally.flags, 1);
     const remUnflaggedMines = Math.max(
-      this.mineCount - tally.flags * flagMineRate,
+      tally.mines - tally.flags * flagMineRate,
       0,
     );
     return {flagMineRate, remUnflaggedMines};
@@ -1151,6 +1287,7 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
         this.height,
         x,
         y,
+        this.fixedKinds,
       );
       if (cell.adjacentMines > totalNeighbors - prevOpened) {
         tally.impossibleClues--;
@@ -1175,6 +1312,7 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
       this.height,
       this.mineCount,
       cells,
+      this.fixedKinds,
     );
     this.tallyCoder.encodeValue(tally, encoder);
     const mineEstimate = this.initMineEstimate(tally);
@@ -1184,6 +1322,7 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
     let i = 0;
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++, i++) {
+        if (this.fixedKinds[i]) continue;
         const cell = cells[i] ?? {kind: 'unknown'};
         const {pOpen, pFlag, basePMine, forcedOpen} =
           this.computeOpenAndFlagProbs(
@@ -1233,8 +1372,14 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
     let {flagMineRate, remUnflaggedMines} = this.initMineEstimate(tally);
 
     const cells: ViewCell[] = [];
+    let i = 0;
     for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++) {
+      for (let x = 0; x < this.width; x++, i++) {
+        const fixedKind = this.fixedKinds[i];
+        if (fixedKind) {
+          cells.push({kind: fixedKind});
+          continue;
+        }
         const {pOpen, pFlag, basePMine, forcedOpen} =
           this.computeOpenAndFlagProbs(
             cells,
@@ -1283,27 +1428,118 @@ class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
 
 class ViewCoder implements ArithmeticValueCoder<ViewBoardState> {
   private readonly dimensionCoder = new DimensionCoder();
+  private static readonly countCoder = new BitExtendedCoder(0);
 
   encodeValue(value: ViewBoardState, encoder: ArithmeticEncoder): void {
-    this.dimensionCoder.encodeValue(
-      {width: value.width, height: value.height},
-      encoder,
-    );
-    const mineCountCoder = new MineCountCoder(value.width, value.height);
-    mineCountCoder.encodeValue(value.mineCount, encoder);
+    const {width, height} = value;
+    const cellCount = width * height;
+    let walls = 0;
+    let visibleMines = 0;
+    const fixedKinds: Array<'wall' | 'mine' | undefined> = new Array(cellCount);
+    for (let i = 0; i < cellCount; i++) {
+      const kind = value.cells[i]?.kind;
+      if (kind === 'wall') {
+        walls++;
+        fixedKinds[i] = 'wall';
+      } else if (kind === 'mine') {
+        visibleMines++;
+        fixedKinds[i] = 'mine';
+      }
+    }
+    const playable = cellCount - walls - visibleMines;
+
+    // 1. Encode counts up front using BitExtendedCoder / MineCountCoder.
+    this.dimensionCoder.encodeValue({width, height}, encoder);
+    ViewCoder.countCoder.encodeValue(walls + 1, encoder);
+    ViewCoder.countCoder.encodeValue(visibleMines + 1, encoder);
+    new MineCountCoder(width, height).encodeValue(value.mineCount, encoder);
+
+    // 2. Encode each cell's fixed-layer kind with exact remaining probabilities
+    //    using a single model:
+    //    `0`  -> playable (unknown / flag / opened)
+    //    `10` -> exposed mine
+    //    `11` -> wall
+    let remPlayable = playable;
+    let remMines = visibleMines;
+    let remWalls = walls;
+    const model = boardCellModel(remPlayable, remMines, remWalls);
+    for (let i = 0; i < cellCount; i++) {
+      const nonZero =
+        (remPlayable > 0 ? 1 : 0) +
+        (remMines > 0 ? 1 : 0) +
+        (remWalls > 0 ? 1 : 0);
+      if (nonZero <= 1) break;
+      const kind = fixedKinds[i];
+      if (kind === 'wall') {
+        model.encodeValue(BOARD_CELL_WALL, encoder);
+        model.updateWeight(BOARD_CELL_WALL, -1);
+        remWalls--;
+      } else if (kind === 'mine') {
+        model.encodeValue(BOARD_CELL_MINE, encoder);
+        model.updateWeight(BOARD_CELL_MINE, -1);
+        remMines--;
+      } else {
+        model.encodeValue(BOARD_CELL_SAFE, encoder);
+        model.updateWeight(BOARD_CELL_SAFE, -1);
+        remPlayable--;
+      }
+    }
+
     const cellsCoder = new VisibleCellsCoder(
-      value.width,
-      value.height,
+      width,
+      height,
       value.mineCount,
+      fixedKinds,
     );
     cellsCoder.encodeValue(value.cells, encoder);
   }
 
   decodeValue(decoder: ArithmeticDecoder): ViewBoardState {
     const {width, height} = this.dimensionCoder.decodeValue(decoder);
-    const mineCountCoder = new MineCountCoder(width, height);
-    const mineCount = mineCountCoder.decodeValue(decoder);
-    const cellsCoder = new VisibleCellsCoder(width, height, mineCount);
+    const cellCount = width * height;
+
+    let remWalls = ViewCoder.countCoder.decodeValue(decoder) - 1;
+    let remMines = ViewCoder.countCoder.decodeValue(decoder) - 1;
+    const mineCount = new MineCountCoder(width, height).decodeValue(decoder);
+    let remPlayable = cellCount - remWalls - remMines;
+
+    const fixedKinds: Array<'wall' | 'mine' | undefined> = new Array(cellCount);
+    const model = boardCellModel(remPlayable, remMines, remWalls);
+    for (let i = 0; i < cellCount; i++) {
+      const nonZero =
+        (remPlayable > 0 ? 1 : 0) +
+        (remMines > 0 ? 1 : 0) +
+        (remWalls > 0 ? 1 : 0);
+      if (nonZero <= 1) {
+        const fill: 'wall' | 'mine' | undefined =
+          remWalls > 0 ? 'wall' : remMines > 0 ? 'mine' : undefined;
+        for (let j = i; j < cellCount; j++) {
+          fixedKinds[j] = fill;
+        }
+        break;
+      }
+      const symbol = model.decodeValue(decoder);
+      if (symbol.getBit(0) === 0) {
+        fixedKinds[i] = undefined;
+        model.updateWeight(BOARD_CELL_SAFE, -1);
+        remPlayable--;
+      } else if (symbol.getBit(1) === 0) {
+        fixedKinds[i] = 'mine';
+        model.updateWeight(BOARD_CELL_MINE, -1);
+        remMines--;
+      } else {
+        fixedKinds[i] = 'wall';
+        model.updateWeight(BOARD_CELL_WALL, -1);
+        remWalls--;
+      }
+    }
+
+    const cellsCoder = new VisibleCellsCoder(
+      width,
+      height,
+      mineCount,
+      fixedKinds,
+    );
     const cells = cellsCoder.decodeValue(decoder);
     return {width, height, mineCount, cells};
   }
@@ -1387,7 +1623,11 @@ interface MineTally {
 }
 
 /** Go through the board and generate a tally of the various values */
-function generateTally(mines: boolean[], openState: OpenState[]): MineTally {
+function generateTally(
+  mines: boolean[],
+  openState: OpenState[],
+  walls: boolean[] = [],
+): MineTally {
   const tally: MineTally = {
     flags: 0,
     opened: 0,
@@ -1399,6 +1639,7 @@ function generateTally(mines: boolean[], openState: OpenState[]): MineTally {
   };
 
   for (let i = 0; i < mines.length; i++) {
+    if (walls[i]) continue;
     updateTally(tally, mines[i], openState[i], false, 1);
   }
 
@@ -1531,4 +1772,221 @@ export function bezier(cx: number, x: number) {
   const s = 2 * cx - 1;
   const n = cx - Math.sqrt(cx * cx - x * s);
   return (1 / s - 1) * n + (n * n) / s;
+}
+
+/** Index into the 8-color highlight palette (`0..7`). */
+export type HighlightColorIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+/** Highlight annotation for a single cell (single color or dual diagonal split). */
+export type HighlightCell =
+  | {kind: 'none'}
+  | {kind: 'single'; color: HighlightColorIndex}
+  | {
+      kind: 'dual';
+      primary: HighlightColorIndex;
+      secondary: HighlightColorIndex;
+    };
+
+/** Highlight overlay state for a board of dimensions `width × height`. */
+export interface HighlightBoardState {
+  width: number;
+  height: number;
+  cells: HighlightCell[];
+}
+
+function highlightCellKey(cell: HighlightCell): string {
+  if (cell.kind === 'none') return 'n';
+  if (cell.kind === 'single') return `s${cell.color}`;
+  return `d${cell.primary},${cell.secondary}`;
+}
+
+function writeColorIndex(
+  color: HighlightColorIndex,
+  encoder: ArithmeticEncoder,
+): void {
+  encoder.encodeBit(0.5, (color & 1) as Bit);
+  encoder.encodeBit(0.5, ((color >> 1) & 1) as Bit);
+  encoder.encodeBit(0.5, ((color >> 2) & 1) as Bit);
+}
+
+function readColorIndex(decoder: ArithmeticDecoder): HighlightColorIndex {
+  const b0 = decoder.decodeBit(0.5);
+  const b1 = decoder.decodeBit(0.5);
+  const b2 = decoder.decodeBit(0.5);
+  return (b0 | (b1 << 1) | (b2 << 2)) as HighlightColorIndex;
+}
+
+function buildHighlightModel(counts: number[]): {
+  model: ArithmeticModel;
+  codes: ReturnType<BitSetWriter['bitset']['clone']>[];
+  bitWidth: number;
+} {
+  const bitWidth = Math.max(1, 32 - Math.clz32(counts.length - 1));
+  const codes = counts.map(
+    (_, s) => new BitSetWriter().writeBatch(s, bitWidth).bitset,
+  );
+  const symbols: ArithmeticSymbol[] = counts.map((weight, s) => ({
+    value: codes[s],
+    weight,
+  }));
+  return {model: new ArithmeticModel(symbols), codes, bitWidth};
+}
+
+/**
+ * Encodes a highlight overlay layer:
+ *
+ * 1. Dimensions via `DimensionCoder`.
+ * 2. Palette entries with exact counts:
+ *
+ *    - Prefix `0` + 3-bit color + `BitExtendedCoder(4)` (`count - 1`) for single
+ *    - Prefix `10` + two 3-bit colors + `BitExtendedCoder(4)` (`count - 1`) for dual
+ *    - Prefix `11` ends the palette header and begins cell encoding.
+ * 3. Each cell is encoded via an `ArithmeticModel` weighted by remaining counts
+ *    across active states (including `none`), stopping early once only one
+ *    state remains.
+ */
+class HighlightCoder implements ArithmeticValueCoder<HighlightBoardState> {
+  private static readonly dimensionCoder = new DimensionCoder();
+  private static readonly countCoder = new BitExtendedCoder(4);
+
+  encodeValue(value: HighlightBoardState, encoder: ArithmeticEncoder): void {
+    const {width, height, cells} = value;
+    const totalCells = width * height;
+    assert(
+      cells.length === totalCells,
+      `Highlight cell count (${cells.length}) does not match ${width}x${height}`,
+    );
+    HighlightCoder.dimensionCoder.encodeValue({width, height}, encoder);
+
+    // Collect distinct non-'none' highlight states and their counts.
+    const palette: HighlightCell[] = [{kind: 'none'}];
+    const counts: number[] = [0];
+    const keyToIndex = new Map<string, number>([['n', 0]]);
+    const cellIndices = new Array<number>(totalCells);
+
+    for (let i = 0; i < totalCells; i++) {
+      const cell = cells[i] ?? {kind: 'none'};
+      const key = highlightCellKey(cell);
+      let idx = keyToIndex.get(key);
+      if (idx === undefined) {
+        idx = palette.length;
+        palette.push(cell);
+        counts.push(0);
+        keyToIndex.set(key, idx);
+      }
+      counts[idx]++;
+      cellIndices[i] = idx;
+    }
+
+    // Write palette header entries.
+    for (let s = 1; s < palette.length; s++) {
+      const state = palette[s];
+      if (state.kind === 'single') {
+        encoder.encodeBit(0.5, 0);
+        writeColorIndex(state.color, encoder);
+        HighlightCoder.countCoder.encodeValue(counts[s] - 1, encoder);
+      } else if (state.kind === 'dual') {
+        encoder.encodeBit(0.5, 1);
+        encoder.encodeBit(0.5, 0);
+        writeColorIndex(state.primary, encoder);
+        writeColorIndex(state.secondary, encoder);
+        HighlightCoder.countCoder.encodeValue(counts[s] - 1, encoder);
+      }
+    }
+    // End of palette header: prefix `11`.
+    encoder.encodeBit(0.5, 1);
+    encoder.encodeBit(0.5, 1);
+
+    // Encode cells using a single ArithmeticModel, decrementing weights in place.
+    const remaining = counts.slice();
+    let nonZero = remaining.reduce((n, c) => n + (c > 0 ? 1 : 0), 0);
+    if (nonZero <= 1) return;
+    const {model, codes} = buildHighlightModel(remaining);
+    for (let i = 0; i < totalCells && nonZero > 1; i++) {
+      const symIdx = cellIndices[i];
+      model.encodeValue(codes[symIdx], encoder);
+      remaining[symIdx]--;
+      model.updateWeight(codes[symIdx], -1);
+      if (remaining[symIdx] === 0) nonZero--;
+    }
+  }
+
+  decodeValue(decoder: ArithmeticDecoder): HighlightBoardState {
+    const {width, height} = HighlightCoder.dimensionCoder.decodeValue(decoder);
+    const totalCells = width * height;
+
+    const palette: HighlightCell[] = [{kind: 'none'}];
+    const remaining: number[] = [0];
+    let nonNoneTotal = 0;
+
+    for (;;) {
+      const b0 = decoder.decodeBit(0.5);
+      if (b0 === 0) {
+        const color = readColorIndex(decoder);
+        const count = HighlightCoder.countCoder.decodeValue(decoder) + 1;
+        palette.push({kind: 'single', color});
+        remaining.push(count);
+        nonNoneTotal += count;
+      } else {
+        const b1 = decoder.decodeBit(0.5);
+        if (b1 === 0) {
+          const primary = readColorIndex(decoder);
+          const secondary = readColorIndex(decoder);
+          const count = HighlightCoder.countCoder.decodeValue(decoder) + 1;
+          palette.push({kind: 'dual', primary, secondary});
+          remaining.push(count);
+          nonNoneTotal += count;
+        } else {
+          break;
+        }
+      }
+    }
+
+    assert(
+      nonNoneTotal <= totalCells,
+      `Highlight counts (${nonNoneTotal}) exceed cell count (${totalCells})`,
+    );
+    remaining[0] = totalCells - nonNoneTotal;
+
+    const cells: HighlightCell[] = new Array<HighlightCell>(totalCells);
+    let nonZero = remaining.reduce((n, c) => n + (c > 0 ? 1 : 0), 0);
+    const {model, codes, bitWidth} =
+      nonZero > 1
+        ? buildHighlightModel(remaining)
+        : {model: undefined, codes: [], bitWidth: 0};
+    for (let i = 0; i < totalCells; i++) {
+      if (nonZero <= 1) {
+        const onlyIdx = remaining.findIndex(c => c > 0);
+        const only = palette[onlyIdx];
+        for (let j = i; j < totalCells; j++) {
+          cells[j] = only;
+        }
+        break;
+      }
+      const symIdx = model!.decodeValue(decoder).getBits(0, bitWidth);
+      cells[i] = palette[symIdx];
+      remaining[symIdx]--;
+      model!.updateWeight(codes[symIdx], -1);
+      if (remaining[symIdx] === 0) nonZero--;
+    }
+
+    return {width, height, cells};
+  }
+}
+
+const HIGHLIGHT_CODER = new VersionedCoder([new HighlightCoder()]);
+
+/** Encodes a highlight overlay into a URL-safe string, or `undefined` if empty. */
+export function encodeHighlights(
+  state: HighlightBoardState,
+): string | undefined {
+  if (!state.cells.some(c => c.kind !== 'none')) {
+    return undefined;
+  }
+  return encodeBase64(encodeValueToBitSet(state, HIGHLIGHT_CODER).toReader());
+}
+
+/** Decodes a highlight overlay produced by `encodeHighlights`. */
+export function decodeHighlights(encoded: string): HighlightBoardState {
+  return decodeValue(decodeBase64(encoded).bitset.toReader(), HIGHLIGHT_CODER);
 }
