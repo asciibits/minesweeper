@@ -454,4 +454,73 @@ describe('WasmGameEngine', () => {
     expect(engine.getTimeElapsed()).toBe(0);
     expect(engine.getBoardStats()).toBeUndefined();
   });
+
+  it('supports interior walls in applyBoardState, gameplay, stats, and completion', () => {
+    const engine = new WasmGameEngine();
+    engine.applyBoardState({
+      width: 4,
+      height: 1,
+      cellData: [
+        {isMine: false, isWall: true, openState: OpenState.CLOSED},
+        {isMine: true, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.CLOSED},
+        {isMine: false, openState: OpenState.CLOSED},
+      ],
+    });
+    expect(engine.getCellState({x: 0, y: 0}).isWall).toBeTrue();
+    expect(engine.getCellState({x: 1, y: 0}).isWall).toBeFalse();
+    expect(engine.getMineCount()).toBe(1);
+
+    // Walls cannot be opened or flagged.
+    engine.openCell({x: 0, y: 0});
+    expect(engine.getCellState({x: 0, y: 0}).isOpened).toBeFalse();
+    expect(engine.isStarted()).toBeFalse();
+    engine.setCellFlagged({x: 0, y: 0}, true);
+    expect(engine.getCellState({x: 0, y: 0}).isFlagged).toBeFalse();
+    expect(engine.getMinesRemaining()).toBe(1);
+
+    // Opening (3,0) floods to (2,0) and completes without flagging the wall.
+    engine.openCell({x: 3, y: 0});
+    expect(engine.isComplete()).toBeTrue();
+    expect(engine.getCellState({x: 2, y: 0}).isOpened).toBeTrue();
+    expect(engine.getCellState({x: 2, y: 0}).value).toBe(1);
+    expect(engine.getCellState({x: 0, y: 0}).isOpened).toBeFalse();
+    engine.exposeCompletedBoard();
+    expect(engine.getCellState({x: 0, y: 0}).isFlagged).toBeFalse();
+    expect(engine.getCellState({x: 1, y: 0}).isFlagged).toBeTrue();
+
+    // Board stats evaluate cleanly with walls and getBoardState preserves walls.
+    expect(engine.getBoardStats()?.bbbv).toBe(1);
+    expect(engine.getBoardStats()?.difficultyScore).toBe(0);
+    expect(engine.getBoardState().cellData[0].isWall).toBeTrue();
+
+    // clearCellStates keeps walls intact.
+    engine.clearCellStates();
+    expect(engine.getCellState({x: 0, y: 0}).isWall).toBeTrue();
+    expect(engine.getCellState({x: 3, y: 0}).isOpened).toBeFalse();
+  });
+
+  it('supports interior walls in applyViewBoardState while keeping flags distinct from mines', () => {
+    const engine = new WasmGameEngine();
+    engine.applyViewBoardState({
+      width: 4,
+      height: 1,
+      mineCount: 1,
+      cells: [
+        {kind: 'wall'},
+        {kind: 'opened', adjacentMines: 1},
+        {kind: 'unknown'},
+        {kind: 'flag'},
+      ],
+    });
+    expect(engine.getCellState({x: 0, y: 0}).isWall).toBeTrue();
+    expect(engine.getCellState({x: 1, y: 0}).isOpened).toBeTrue();
+    expect(engine.getCellState({x: 1, y: 0}).value).toBe(1);
+    expect(engine.getCellState({x: 3, y: 0}).isFlagged).toBeTrue();
+    expect(engine.getMinesRemaining()).toBe(0);
+    expect(engine.getBoardState().cellData[0].isWall).toBeTrue();
+    // Misplaced flag on safe (3,0) must NOT force a mine there.
+    expect(engine.getBoardState().cellData[3].isMine).toBeFalse();
+    expect(engine.getBoardState().cellData[2].isMine).toBeTrue();
+  });
 });

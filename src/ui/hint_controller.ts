@@ -155,6 +155,9 @@ export class HintController {
     ) {
       return;
     }
+    if (this.game.getCellState(this.startHintPos).isWall) {
+      return;
+    }
     this.callbacks
       .getCellElement(this.startHintPos)
       ?.classList.add('start_hint');

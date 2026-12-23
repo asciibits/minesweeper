@@ -139,6 +139,7 @@ export interface GameCellState {
   position: Position;
   isOpened: boolean;
   isFlagged: boolean;
+  isWall: boolean;
   isWrong: boolean;
   isPressed: boolean;
   /** Visible cell value (0-8 or MINE) when opened or exposed. */

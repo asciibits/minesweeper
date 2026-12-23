@@ -706,4 +706,84 @@ test.describe('Board Builder UI', () => {
     expect(builderLight).toEqual(gameLight);
     expect(builderDark).toEqual(gameDark);
   });
+
+  test('walls from Board Builder render and behave properly in playable index.html', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    // Put a wall at (0,0) and (1,0), mine at (2,0), start at (8,8).
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="WALL"]')
+      .click();
+    await builderCell(page, 0).click();
+    await builderCell(page, 1).click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="MINE"]')
+      .click();
+    await builderCell(page, 2).click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="START"]')
+      .click();
+    await builderCell(page, 80).click();
+
+    await expect(page.locator('#board_stats')).toContainText(/No-Guess/i);
+    const builderWallBg = await builderCell(page, 0).evaluate(
+      el => getComputedStyle(el).backgroundColor,
+    );
+
+    // Open in playable index.html via Settings -> Play Board.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#builder_game_link').click();
+    await expect(page).toHaveURL(/index\.html\?.*board_id=/);
+
+    const w00 = page.locator('#minefield .cell[x="0"][y="0"]');
+    const w10 = page.locator('#minefield .cell[x="1"][y="0"]');
+    const c20 = page.locator('#minefield .cell[x="2"][y="0"]');
+    const c88 = page.locator('#minefield .cell[x="8"][y="8"]');
+
+    await expect(w00).toHaveClass(/\bwall\b/);
+    await expect(w10).toHaveClass(/\bwall\b/);
+    expect(await w00.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(
+      builderWallBg,
+    );
+
+    // Initial roving tabIndex skips wall cells at (0,0) and (1,0).
+    await expect(w00).toHaveAttribute('tabindex', '-1');
+    await expect(w10).toHaveAttribute('tabindex', '-1');
+    await expect(c20).toHaveAttribute('tabindex', '0');
+
+    // ArrowLeft from (2,0) wraps past walls (1,0) and (0,0) to (8,0).
+    await c20.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('#minefield .cell[x="8"][y="0"]')).toBeFocused();
+
+    // Clicking or right-clicking a wall does nothing.
+    await w00.click({force: true});
+    await expect(w00).not.toHaveClass(/\bopen\b/);
+    await w00.click({button: 'right', force: true});
+    await expect(w00).not.toHaveClass(/\bflagged\b/);
+
+    // Clicking start cell completes cleanly without modifying walls.
+    await c88.click();
+    await expect(page.locator('body')).toHaveClass(/\bcomplete\b/);
+    await expect(w00).toHaveClass(/\bwall\b/);
+    await expect(w00).not.toHaveClass(/\bflagged\b/);
+    await expect(c20).toHaveClass(/\bflagged\b/);
+    await expect(page.locator('#board_stats')).toContainText(/3BV:\s*1/);
+    await expect(page.locator('#board_stats')).toContainText(
+      /Difficulty:\s*0\.00/,
+    );
+
+    // Round-trip back to Board Builder preserves walls.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#settings_open_in_builder_link').click();
+    await expect(page).toHaveTitle('Board Builder');
+    await expect(builderCell(page, 0)).toHaveClass(/\bwall\b/);
+    await expect(builderCell(page, 1)).toHaveClass(/\bwall\b/);
+
+    expect(errors).toEqual([]);
+  });
 });

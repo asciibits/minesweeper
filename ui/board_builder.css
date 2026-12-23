@@ -524,11 +524,6 @@ body.builder_page #settings_menu fieldset.builder_settings_group legend {
   color: var(--n8-color);
 }
 
-.builder_grid .cell.wall {
-  background: #22262b;
-  border-color: #3a4048 #0c0e11 #0c0e11 #3a4048;
-}
-
 /* Clear .minefield .mine's background-image so the icon is rendered only via ::before
  * (otherwise Openings mode shows a full-color, full-opacity mine behind the faded one). */
 .builder_grid .cell.mine {

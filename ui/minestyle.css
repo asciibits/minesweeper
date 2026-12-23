@@ -1262,7 +1262,14 @@ body.mobile_controls .minefield {
   background-origin: border-box;
 }
 
-body.in_progress.paused .minefield .cell {
+.minefield .cell.wall {
+  border-width: calc(0.25rem * var(--board-zoom, 1));
+  background-color: #22262b;
+  border-color: #3a4048 #0c0e11 #0c0e11 #3a4048;
+  cursor: default;
+}
+
+body.in_progress.paused .minefield .cell:not(.wall) {
   padding-top: 0rem;
   border-width: calc(0.25rem * var(--board-zoom, 1));
   border-color: var(--board-border-light) var(--board-border-dark)

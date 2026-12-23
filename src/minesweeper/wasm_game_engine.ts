@@ -224,6 +224,7 @@ export class WasmGameEngine implements GameEngine {
 
   private opened: boolean[] = [false];
   private flagged: boolean[] = [false];
+  private walled: boolean[] = [false];
   private wrong: boolean[] = [false];
   private pressed: boolean[] = [false];
   private values: CellVisibleState[] = [CellVisibleState.UNKNOWN];
@@ -329,7 +330,8 @@ export class WasmGameEngine implements GameEngine {
     }
     const dims = this.wasmGame.dimensions();
     const mines = this.wasmGame.mines();
-    const board = Board.from_points(dims, mines);
+    const walls = this.wasmGame.walls();
+    const board = Board.from_points_with_walls(dims, mines, walls);
     const pt = new Point(start.x, start.y);
     try {
       const result = board.evaluate_difficulty_with_timeout(pt, 150);
@@ -498,7 +500,7 @@ export class WasmGameEngine implements GameEngine {
     this.wasmGame.calculate_probabilities_with_timeout(150);
     for (let y = 0, idx = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++, idx++) {
-        if (this.opened[idx]) {
+        if (this.opened[idx] || this.walled[idx]) {
           continue;
         }
         const prob = this.wasmGame.cell_probability(new Point(x, y));
@@ -539,7 +541,7 @@ export class WasmGameEngine implements GameEngine {
     attributes?: Record<string, unknown>,
   ): void | Promise<void> {
     const idx = this.indexOf(pos);
-    if (this.opened[idx] || this.flagged[idx]) {
+    if (this.opened[idx] || this.flagged[idx] || this.walled[idx]) {
       return;
     }
     if (!this.wasmGame) {
@@ -560,7 +562,13 @@ export class WasmGameEngine implements GameEngine {
 
   openAutoPlayCell(pos: Position, attributes?: Record<string, unknown>): void {
     const idx = this.indexOf(pos);
-    if (!this.wasmGame || this.exploded || this.complete || this.opened[idx]) {
+    if (
+      !this.wasmGame ||
+      this.exploded ||
+      this.complete ||
+      this.opened[idx] ||
+      this.walled[idx]
+    ) {
       return;
     }
     if (this.flagged[idx]) {
@@ -576,6 +584,7 @@ export class WasmGameEngine implements GameEngine {
       this.exploded ||
       this.complete ||
       !this.opened[idx] ||
+      this.walled[idx] ||
       this.values[idx] < 0
     ) {
       return;
@@ -583,6 +592,7 @@ export class WasmGameEngine implements GameEngine {
     this.forEachNeighbor(pos, (np, ni) => {
       if (
         !this.opened[ni] &&
+        !this.walled[ni] &&
         this.flagged[ni] &&
         !this.wasmGame!.is_mine_at(np.x, np.y)
       ) {
@@ -639,6 +649,7 @@ export class WasmGameEngine implements GameEngine {
         this.forEachNeighbor({x, y}, (np, ni) => {
           if (
             !mineKeys.has(ni) &&
+            !this.walled[ni] &&
             !this.wasmGame!.is_mine_at(np.x, np.y) &&
             !this.opened[ni]
           ) {
@@ -793,7 +804,7 @@ export class WasmGameEngine implements GameEngine {
 
   chordCell(pos: Position, attributes?: Record<string, unknown>): void {
     const idx = this.indexOf(pos);
-    if (!this.opened[idx] || this.values[idx] < 0) {
+    if (!this.opened[idx] || this.walled[idx] || this.values[idx] < 0) {
       return;
     }
     let flaggedNeighbors = 0;
@@ -801,7 +812,7 @@ export class WasmGameEngine implements GameEngine {
     this.forEachNeighbor(pos, (np, ni) => {
       if (this.flagged[ni]) {
         flaggedNeighbors++;
-      } else if (!this.opened[ni]) {
+      } else if (!this.opened[ni] && !this.walled[ni]) {
         toOpen.push(np);
       }
     });
@@ -816,7 +827,7 @@ export class WasmGameEngine implements GameEngine {
     attributes?: Record<string, unknown>,
   ): void {
     const idx = this.indexOf(pos);
-    if (this.opened[idx] || this.flagged[idx] === flagged) {
+    if (this.opened[idx] || this.walled[idx] || this.flagged[idx] === flagged) {
       return;
     }
     this.flagged[idx] = flagged;
@@ -835,6 +846,9 @@ export class WasmGameEngine implements GameEngine {
     openAllowed = true,
   ): void {
     const idx = this.indexOf(pos);
+    if (this.walled[idx]) {
+      return;
+    }
     if (!this.opened[idx]) {
       if (openAllowed) {
         this.setPressed(pos, idx, pressed);
@@ -901,7 +915,7 @@ export class WasmGameEngine implements GameEngine {
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {
         const idx = y * this.width + x;
-        if (!this.opened[idx] && !this.flagged[idx]) {
+        if (!this.opened[idx] && !this.flagged[idx] && !this.walled[idx]) {
           this.setCellFlagged({x, y}, true, {EXPOSING: true});
         }
       }
@@ -916,6 +930,9 @@ export class WasmGameEngine implements GameEngine {
     for (let y = 0, idx = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++, idx++) {
         const pos = {x, y};
+        if (this.walled[idx]) {
+          continue;
+        }
         const isMine = mines[idx] === 1;
         if (isMine && !this.flagged[idx]) {
           if (this.opened[idx]) {
@@ -950,13 +967,18 @@ export class WasmGameEngine implements GameEngine {
     const mines = this.wasmGame?.mine_map();
     const cellData = [];
     for (let idx = 0; idx < this.width * this.height; idx++) {
-      const isMine = mines ? mines[idx] === 1 : false;
-      const openState = this.opened[idx]
-        ? OpenState.OPENED
-        : this.flagged[idx]
-          ? OpenState.FLAGGED
-          : OpenState.CLOSED;
-      cellData.push({isMine, openState});
+      const isWall = this.walled[idx];
+      const isMine = !isWall && mines ? mines[idx] === 1 : false;
+      const openState = isWall
+        ? OpenState.CLOSED
+        : this.opened[idx]
+          ? OpenState.OPENED
+          : this.flagged[idx]
+            ? OpenState.FLAGGED
+            : OpenState.CLOSED;
+      cellData.push(
+        isWall ? {isMine: false, isWall: true, openState} : {isMine, openState},
+      );
     }
     return {
       width: this.width,
@@ -974,24 +996,34 @@ export class WasmGameEngine implements GameEngine {
     if (needsReset) {
       this.freeWasmGame();
       const minePoints: Point[] = [];
+      const wallPoints: Point[] = [];
+      const walls = new Array<boolean>(state.width * state.height).fill(false);
       let mineCount = 0;
       for (let y = 0; y < state.height; y++) {
         for (let x = 0; x < state.width; x++) {
-          if (state.cellData[y * state.width + x].isMine) {
+          const idx = y * state.width + x;
+          const cell = state.cellData[idx];
+          if (cell.isWall) {
+            walls[idx] = true;
+            wallPoints.push(new Point(x, y));
+          } else if (cell.isMine) {
             mineCount++;
             minePoints.push(new Point(x, y));
           }
         }
       }
-      this.wasmGame = WasmGame.from_points(
+      this.wasmGame = WasmGame.from_points_with_walls(
         new Dimensions(state.width, state.height),
         minePoints,
+        wallPoints,
       );
       this.initEmptyState(
         state.width,
         state.height,
         mineCount,
         this.initialClick,
+        undefined,
+        walls,
       );
       this.emitBoardEvent(BoardEventType.RESET, attributes);
     } else {
@@ -1005,6 +1037,9 @@ export class WasmGameEngine implements GameEngine {
       for (let x = 0; x < state.width; x++) {
         const idx = y * state.width + x;
         const cell = state.cellData[idx];
+        if (cell.isWall) {
+          continue;
+        }
         const target = cell.openState;
         if (target === OpenState.OPENED) {
           if (!cell.isMine) {
@@ -1068,6 +1103,10 @@ export class WasmGameEngine implements GameEngine {
         const cell = viewState.cells[y * viewState.width + x];
         if (cell?.kind === 'opened') {
           cells.push(Cell.opened(new Point(x, y), cell.adjacentMines));
+        } else if (cell?.kind === 'wall') {
+          cells.push(Cell.wall(new Point(x, y)));
+        } else if (cell?.kind === 'mine') {
+          cells.push(Cell.mine(new Point(x, y)));
         }
       }
     }
@@ -1084,11 +1123,23 @@ export class WasmGameEngine implements GameEngine {
       field.free();
     }
 
+    const walls = new Array<boolean>(viewState.width * viewState.height).fill(
+      false,
+    );
+    const visible = this.wasmGame.visible_cells();
+    for (let i = 0; i < walls.length; i++) {
+      if (visible[i] === -3) {
+        walls[i] = true;
+      }
+    }
+
     this.initEmptyState(
       viewState.width,
       viewState.height,
       viewState.mineCount,
       this.initialClick,
+      undefined,
+      walls,
     );
     this.emitBoardEvent(BoardEventType.RESET, attributes);
 
@@ -1129,6 +1180,7 @@ export class WasmGameEngine implements GameEngine {
     mineCount: number,
     initialClick: OpeningRestrictions,
     boardCriteria?: BoardCriteriaConfig,
+    walls?: boolean[],
   ): void {
     this.width = width;
     this.height = height;
@@ -1139,6 +1191,10 @@ export class WasmGameEngine implements GameEngine {
     const size = width * height;
     this.opened = new Array<boolean>(size).fill(false);
     this.flagged = new Array<boolean>(size).fill(false);
+    this.walled =
+      walls && walls.length === size
+        ? walls.slice()
+        : new Array<boolean>(size).fill(false);
     this.wrong = new Array<boolean>(size).fill(false);
     this.pressed = new Array<boolean>(size).fill(false);
     this.values = new Array<CellVisibleState>(size).fill(
@@ -1280,7 +1336,7 @@ export class WasmGameEngine implements GameEngine {
           anyMineOpenNow = true;
         }
         // -1 = Unknown, -2 = Mine, -3 = Wall, 0..=8 = Opened(n)
-        if (!this.opened[idx] && v !== -1 && v !== -3) {
+        if (!this.opened[idx] && !this.walled[idx] && v !== -1 && v !== -3) {
           if (this.flagged[idx]) {
             this.setCellFlagged({x, y}, false, attributes);
           }
@@ -1342,7 +1398,10 @@ export class WasmGameEngine implements GameEngine {
     }
     const mines = this.wasmGame.mine_map();
     for (let i = 0; i < state.cellData.length; i++) {
-      if ((mines[i] === 1) !== state.cellData[i].isMine) {
+      if (this.walled[i] !== !!state.cellData[i].isWall) {
+        return false;
+      }
+      if (!this.walled[i] && (mines[i] === 1) !== state.cellData[i].isMine) {
         return false;
       }
     }
@@ -1350,7 +1409,8 @@ export class WasmGameEngine implements GameEngine {
   }
 
   private setPressed(pos: Position, idx: number, pressed: boolean): void {
-    const nextPressed = pressed && !this.opened[idx] && !this.flagged[idx];
+    const nextPressed =
+      pressed && !this.opened[idx] && !this.flagged[idx] && !this.walled[idx];
     if (this.pressed[idx] !== nextPressed) {
       this.pressed[idx] = nextPressed;
       this.emitCellEvent(idx, pos, CellEventType.PRESS);
@@ -1383,6 +1443,7 @@ export class WasmGameEngine implements GameEngine {
       position: pos,
       isOpened: this.opened[idx],
       isFlagged: this.flagged[idx],
+      isWall: this.walled[idx],
       isWrong: this.wrong[idx],
       isPressed: this.pressed[idx],
       value: this.values[idx],
