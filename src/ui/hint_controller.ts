@@ -1,4 +1,9 @@
-import {GameEngine, Position} from '../minesweeper/game_engine.js';
+import {
+  CellProbabilityInfo,
+  GameEngine,
+  PlayerHintInfo,
+  Position,
+} from '../minesweeper/game_engine.js';
 
 export type HintModifierKey = 'Shift' | 'Control' | 'Alt' | 'Meta';
 
@@ -27,6 +32,12 @@ export interface HintCallbacks {
   hasOpenOverlay: () => boolean;
   isPaused: () => boolean;
   onStopAutoPlay: () => void;
+  requestSingleHint?: (
+    onResult: (hint: PlayerHintInfo | undefined) => void,
+  ) => void;
+  requestProbabilities?: (
+    onResult: (probs: (CellProbabilityInfo | undefined)[]) => void,
+  ) => void;
 }
 
 /**
@@ -37,6 +48,9 @@ export interface HintCallbacks {
 export class HintController {
   mobileHintsActive = false;
   startHintPos?: Position;
+  private overlayToken = 0;
+  private singleHintElems: Array<{elem: HTMLButtonElement; cls: string}> = [];
+  private probElems: Array<{elem: HTMLButtonElement; cls?: string}> = [];
 
   constructor(
     private readonly game: GameEngine,
@@ -181,33 +195,65 @@ export class HintController {
   }
 
   clearOverlays(): void {
+    this.overlayToken++;
+    this.singleHintElems = [];
+    this.probElems = [];
     for (const elem of this.callbacks.getCellElements()) {
       elem.classList.remove('hint_safe', 'hint_mine', 'hint_wrong');
       elem.removeAttribute('data-prob');
     }
   }
 
-  private applySingleHintOverlay(): void {
-    const hint = this.game.getPlayerHint();
+  private renderSingleHint(hint: PlayerHintInfo | undefined): void {
+    for (const {elem, cls} of this.singleHintElems) {
+      elem.classList.remove(cls);
+    }
+    this.singleHintElems = [];
     if (!hint) {
       return;
     }
     if (hint.isChord) {
       for (const pos of hint.mines) {
         if (!this.game.getCellState(pos).isFlagged) {
-          this.callbacks.getCellElement(pos)?.classList.add('hint_mine');
+          const elem = this.callbacks.getCellElement(pos);
+          if (elem) {
+            elem.classList.add('hint_mine');
+            this.singleHintElems.push({elem, cls: 'hint_mine'});
+          }
         }
       }
-      this.callbacks.getCellElement(hint.position)?.classList.add('hint_safe');
+      const elem = this.callbacks.getCellElement(hint.position);
+      if (elem) {
+        elem.classList.add('hint_safe');
+        this.singleHintElems.push({elem, cls: 'hint_safe'});
+      }
     } else {
       const elem = this.callbacks.getCellElement(hint.position);
       if (!elem) return;
-      if (this.game.getCellState(hint.position).isFlagged) {
-        elem.classList.add('hint_wrong');
-      } else {
-        elem.classList.add('hint_safe');
-      }
+      const cls = this.game.getCellState(hint.position).isFlagged
+        ? 'hint_wrong'
+        : 'hint_safe';
+      elem.classList.add(cls);
+      this.singleHintElems.push({elem, cls});
     }
+  }
+
+  private applySingleHintOverlay(): void {
+    if (this.callbacks.requestSingleHint) {
+      const token = this.overlayToken;
+      this.callbacks.requestSingleHint(hint => {
+        if (
+          token !== this.overlayToken ||
+          this.callbacks.hasOpenOverlay() ||
+          this.elements.bodyElement.classList.contains('paused')
+        ) {
+          return;
+        }
+        this.renderSingleHint(hint);
+      });
+      return;
+    }
+    this.renderSingleHint(this.game.getPlayerHint());
   }
 
   private applyInferencesOverlay(): void {
@@ -228,8 +274,14 @@ export class HintController {
     }
   }
 
-  private applyProbabilitiesOverlay(): void {
-    const probs = this.game.getProbabilities();
+  private renderProbabilities(
+    probs: (CellProbabilityInfo | undefined)[],
+  ): void {
+    for (const {elem, cls} of this.probElems) {
+      if (cls) elem.classList.remove(cls);
+      elem.removeAttribute('data-prob');
+    }
+    this.probElems = [];
     const width = this.game.getWidth();
     const cellElements = this.callbacks.getCellElements();
     for (let i = 0; i < probs.length; i++) {
@@ -241,12 +293,15 @@ export class HintController {
       const elem = cellElements[i];
       if (!elem) continue;
       if (p === 0) {
-        elem.classList.add(isFlagged ? 'hint_wrong' : 'hint_safe');
+        const cls = isFlagged ? 'hint_wrong' : 'hint_safe';
+        elem.classList.add(cls);
+        this.probElems.push({elem, cls});
         continue;
       }
       if (p === 1) {
         if (!isFlagged) {
           elem.classList.add('hint_mine');
+          this.probElems.push({elem, cls: 'hint_mine'});
         }
         continue;
       }
@@ -254,6 +309,25 @@ export class HintController {
         'data-prob',
         formatProbabilityLabel(p, probInfo.isEstimated),
       );
+      this.probElems.push({elem});
     }
+  }
+
+  private applyProbabilitiesOverlay(): void {
+    if (this.callbacks.requestProbabilities) {
+      const token = this.overlayToken;
+      this.callbacks.requestProbabilities(probs => {
+        if (
+          token !== this.overlayToken ||
+          this.callbacks.hasOpenOverlay() ||
+          this.elements.bodyElement.classList.contains('paused')
+        ) {
+          return;
+        }
+        this.renderProbabilities(probs);
+      });
+      return;
+    }
+    this.renderProbabilities(this.game.getProbabilities());
   }
 }

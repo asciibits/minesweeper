@@ -971,10 +971,10 @@
       <div class="help_dialog_body">
         <p class="ascii_note">
           Paste a <code>Board</code>, <code>MineField</code>, or two-part
-          (<code>===</code>) <code>Game</code> spec. <code>*</code> is a
-          ground-truth mine, <code>#</code> is a wall, and
-          <code>0</code>&ndash;<code>8</code> are opened mine counts. Flags,
-          start cells, and highlights are not part of the spec format.
+          (<code>===</code>) <code>Game</code> spec. Also accepts the alternate
+          visible-state format: <code>#</code> / <code>?</code> = unopened,
+          <code>.</code> = zero, <code>F</code> = flag,
+          <code>1</code>&ndash;<code>8</code> = opened mine counts.
         </p>
         <textarea
           id="ascii_input"
@@ -1821,6 +1821,31 @@
           title="Fill selection with primary (L) element"
         >
           Fill
+        </button>
+        <button
+          type="button"
+          id="builder_sel_cut"
+          class="persistent_button builder_compact_btn"
+          title="Cut selection (Ctrl/Cmd+X)"
+        >
+          Cut
+        </button>
+        <button
+          type="button"
+          id="builder_sel_copy"
+          class="persistent_button builder_compact_btn"
+          title="Copy selection (Ctrl/Cmd+C)"
+        >
+          Copy
+        </button>
+        <button
+          type="button"
+          id="builder_sel_paste"
+          class="persistent_button builder_compact_btn"
+          title="Paste at selection top-left or focused cell (Ctrl/Cmd+V)"
+          disabled
+        >
+          Paste
         </button>
         <button
           type="button"

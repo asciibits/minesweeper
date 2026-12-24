@@ -7,6 +7,7 @@ TS_TO_BUNDLE=(
   src/ui/index.ts
   src/ui/board_id_worker_entry.ts
   src/ui/hunt_worker_entry.ts
+  src/ui/builder_worker_entry.ts
 )
 
 CSS_TO_MINIFY=(

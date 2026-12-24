@@ -1028,6 +1028,70 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     expect(errors).toEqual([]);
   });
 
+  test('overscroll mode keeps header width matched to board frame width', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    // Enable touch controls + overscroll.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    await page.locator('label[for="mobile_controls"].switch').click();
+    await page.locator('label[for="over_scroll"].switch').click();
+    await page.keyboard.press('Escape');
+
+    // On 9x9, header matches board frame width and does NOT stretch to viewport.
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const h = document
+            .querySelector('.header_row')!
+            .getBoundingClientRect().width;
+          const f = document
+            .querySelector('.minefield_frame')!
+            .getBoundingClientRect().width;
+          return Math.abs(h - f);
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+    const w9 = await page.evaluate(() => ({
+      h: document.querySelector('.header_row')!.getBoundingClientRect().width,
+      f: document.querySelector('.minefield_frame')!.getBoundingClientRect()
+        .width,
+      vw: window.innerWidth,
+    }));
+    expect(w9.h).toBeLessThan(w9.vw - 100);
+
+    // Resize to 16x9: header must grow to match the wider board frame.
+    await page.locator('#width').fill('16');
+    await page.locator('#width').dispatchEvent('change');
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const h = document
+            .querySelector('.header_row')!
+            .getBoundingClientRect().width;
+          const f = document
+            .querySelector('.minefield_frame')!
+            .getBoundingClientRect().width;
+          return Math.abs(h - f);
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+    const w16 = await page.evaluate(() => ({
+      h: document.querySelector('.header_row')!.getBoundingClientRect().width,
+      f: document.querySelector('.minefield_frame')!.getBoundingClientRect()
+        .width,
+      vw: window.innerWidth,
+    }));
+    expect(w16.h).toBeGreaterThan(w9.h + 100);
+    expect(w16.h).toBeLessThan(w16.vw - 100);
+
+    expect(errors).toEqual([]);
+  });
+
   test('Share menu exports desktop-framed PNG in Builder and mobile overscroll modes', async ({
     page,
   }) => {

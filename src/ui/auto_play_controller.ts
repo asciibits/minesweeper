@@ -4,6 +4,7 @@ import {
   AutoPlayFlagLevel,
   DifficultyLevelRule,
   GameEngine,
+  PlayerHintInfo,
   Position,
 } from '../minesweeper/game_engine.js';
 
@@ -60,6 +61,9 @@ export interface AutoPlayCallbacks {
   onRequestBoardEncode: () => void;
   onEnsureSettingsMenuState: () => void;
   onSyncOverScroll: () => void;
+  requestPlayerHint?: (
+    config: AutoPlayConfig,
+  ) => Promise<PlayerHintInfo | undefined>;
 }
 
 interface PendingAutoPlayStep {
@@ -86,6 +90,8 @@ export class AutoPlayController {
   private scrollRaf?: number;
   private levelOverridden = false;
   private activeGameDefaultLevel = DEFAULT_AUTO_PLAY_LEVEL;
+  private pendingHintRequestId = 0;
+  private playNextInFlight = false;
 
   constructor(
     private readonly win: Window,
@@ -278,18 +284,10 @@ export class AutoPlayController {
     );
   }
 
-  playNextStep(): void {
-    if (
-      !this.game.isStarted() ||
-      this.game.isComplete() ||
-      this.game.isExploded() ||
-      this.callbacks.isPaused() ||
-      this.mode !== undefined
-    ) {
-      return;
-    }
-    const config = this.getConfig();
-    const hint = this.game.getPlayerHint(config);
+  private applySingleHintStep(
+    hint: PlayerHintInfo | undefined,
+    config: AutoPlayConfig,
+  ): void {
     if (!hint) {
       return;
     }
@@ -314,6 +312,76 @@ export class AutoPlayController {
     if (elem) {
       this.scrollCellIntoViewIfNeeded(elem, DEFAULT_AUTO_PLAY_DELAY_MS);
     }
+  }
+
+  playNextStep(): void {
+    if (
+      !this.game.isStarted() ||
+      this.game.isComplete() ||
+      this.game.isExploded() ||
+      this.callbacks.isPaused() ||
+      this.mode !== undefined ||
+      this.playNextInFlight
+    ) {
+      return;
+    }
+    const config = this.getConfig();
+    if (this.callbacks.requestPlayerHint) {
+      const reqId = ++this.pendingHintRequestId;
+      this.playNextInFlight = true;
+      void this.callbacks
+        .requestPlayerHint(config)
+        .then(hint => {
+          if (
+            reqId !== this.pendingHintRequestId ||
+            this.mode !== undefined ||
+            !this.game.isStarted() ||
+            this.game.isComplete() ||
+            this.game.isExploded() ||
+            this.callbacks.isPaused()
+          ) {
+            return;
+          }
+          this.applySingleHintStep(hint, config);
+        })
+        .finally(() => {
+          if (reqId === this.pendingHintRequestId) {
+            this.playNextInFlight = false;
+          }
+        });
+      return;
+    }
+    this.applySingleHintStep(this.game.getPlayerHint(config), config);
+  }
+
+  private beginUntilWithHint(
+    firstHint: PlayerHintInfo | undefined,
+    config: AutoPlayConfig,
+    targetLevel: number,
+  ): void {
+    if (
+      !firstHint ||
+      !firstHint.isLogical ||
+      firstHint.level === undefined ||
+      firstHint.level >= targetLevel
+    ) {
+      return;
+    }
+    this.mode = 'UNTIL';
+    this.moves = 0;
+    this.elements.bodyElement.classList.add('auto-playing');
+    this.callbacks.onSyncResetEmoji();
+    this.syncControls();
+    const firstMines =
+      config.flagLevel !== 'NO_FLAGS'
+        ? firstHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
+        : [];
+    this.scheduleUntilStep(
+      firstHint.position,
+      firstMines,
+      firstHint.isChord,
+      targetLevel,
+    );
   }
 
   toggleUntil(): void {
@@ -342,33 +410,33 @@ export class AutoPlayController {
       }
       return;
     }
-    const firstHint = this.game.getPlayerHint(config);
-    if (
-      !firstHint ||
-      !firstHint.isLogical ||
-      firstHint.level === undefined ||
-      firstHint.level >= targetLevel
-    ) {
+    if (this.callbacks.requestPlayerHint) {
+      const reqId = ++this.pendingHintRequestId;
+      void this.callbacks.requestPlayerHint(config).then(firstHint => {
+        if (
+          reqId !== this.pendingHintRequestId ||
+          this.mode !== undefined ||
+          !this.game.isStarted() ||
+          this.game.isComplete() ||
+          this.game.isExploded() ||
+          this.callbacks.isPaused()
+        ) {
+          return;
+        }
+        this.beginUntilWithHint(firstHint, config, targetLevel);
+      });
       return;
     }
-    this.mode = 'UNTIL';
-    this.moves = 0;
-    this.elements.bodyElement.classList.add('auto-playing');
-    this.callbacks.onSyncResetEmoji();
-    this.syncControls();
-    const firstMines =
-      config.flagLevel !== 'NO_FLAGS'
-        ? firstHint.mines.filter(m => !this.game.getCellState(m).isFlagged)
-        : [];
-    this.scheduleUntilStep(
-      firstHint.position,
-      firstMines,
-      firstHint.isChord,
+    this.beginUntilWithHint(
+      this.game.getPlayerHint(config),
+      config,
       targetLevel,
     );
   }
 
   stop(skipEncode = false): void {
+    this.pendingHintRequestId++;
+    this.playNextInFlight = false;
     const hadMode = this.mode !== undefined;
     const wasUntil = this.mode === 'UNTIL';
     const moves = this.moves;
@@ -624,9 +692,11 @@ export class AutoPlayController {
     }
   }
 
-  private advanceToNextStep(targetLevel: number): void {
-    const config = this.getConfig();
-    const nextHint = this.game.getPlayerHint(config);
+  private scheduleNextFromHint(
+    nextHint: PlayerHintInfo | undefined,
+    config: AutoPlayConfig,
+    targetLevel: number,
+  ): void {
     if (
       !nextHint ||
       !nextHint.isLogical ||
@@ -644,6 +714,32 @@ export class AutoPlayController {
       nextHint.position,
       nextMines,
       nextHint.isChord,
+      targetLevel,
+    );
+  }
+
+  private advanceToNextStep(targetLevel: number): void {
+    const config = this.getConfig();
+    if (this.callbacks.requestPlayerHint) {
+      const reqId = ++this.pendingHintRequestId;
+      void this.callbacks.requestPlayerHint(config).then(nextHint => {
+        if (
+          reqId !== this.pendingHintRequestId ||
+          this.mode !== 'UNTIL' ||
+          !this.game.isStarted() ||
+          this.game.isComplete() ||
+          this.game.isExploded() ||
+          this.callbacks.isPaused()
+        ) {
+          return;
+        }
+        this.scheduleNextFromHint(nextHint, config, targetLevel);
+      });
+      return;
+    }
+    this.scheduleNextFromHint(
+      this.game.getPlayerHint(config),
+      config,
       targetLevel,
     );
   }

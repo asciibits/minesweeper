@@ -1,17 +1,21 @@
 import initWasm from 'minesweeper_solver_wasm';
 import {
   AutoPlayChordStrategy,
+  AutoPlayConfig,
   AutoPlayFlagLevel,
   BoardCriteriaConfig,
   BoardEvent,
   BoardEventType,
   CellEventType,
+  CellProbabilityInfo,
   DifficultyLevelRule,
   FateMode,
   GameCellEvent,
   GameEngine,
+  HintStatus,
   MAX_DIFFICULTY_SCORE,
   OpeningRestrictions,
+  PlayerHintInfo,
   Position,
 } from '../minesweeper/game_engine.js';
 import {
@@ -22,6 +26,10 @@ import {
   BoardIdWorker,
   EncodeBoardIdListener,
 } from '../minesweeper/board_id_worker.js';
+import {
+  BuilderWorker,
+  PlayWorkerResponse,
+} from '../minesweeper/builder_worker.js';
 import {HuntWorker} from '../minesweeper/hunt_worker.js';
 import {
   EncodedBoardState,
@@ -135,6 +143,34 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private cellElements: HTMLButtonElement[] = [];
   private readonly boardIdWorker: BoardIdWorker;
   private readonly huntWorker: HuntWorker;
+  private playSolverWorker?: BuilderWorker;
+  private playBoardVersion = 0;
+  private cachedPlayHintStatus?: {
+    version: number;
+    status: HintStatus | undefined;
+    complete: boolean;
+  };
+  private cachedPlayPlayerHint?: {
+    version: number;
+    hint: PlayerHintInfo | undefined;
+    complete: boolean;
+  };
+  private cachedPlayProbs?: {
+    version: number;
+    probs: (CellProbabilityInfo | undefined)[];
+    complete: boolean;
+  };
+  private inFlightPlayHintStatusVersion?: number;
+  private inFlightPlayPlayerHintVersion?: number;
+  private inFlightPlayProbsVersion?: number;
+  private playJobCallbacks = new Map<
+    number,
+    (msg: PlayWorkerResponse) => void
+  >();
+  private playPendingCancels = new Set<() => void>();
+  private playHintStatusCb?: (status: HintStatus | undefined) => void;
+  private playPlayerHintCb?: (hint: PlayerHintInfo | undefined) => void;
+  private playProbsCb?: (probs: (CellProbabilityInfo | undefined)[]) => void;
 
   // the UI elements
   private readonly bodyElement: HTMLBodyElement;
@@ -551,6 +587,24 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.mineFieldBoard = elements.mineFieldBoard;
     this.minefieldScrollElement = elements.minefieldScrollElement;
     this.minefieldBoardWrapper = elements.minefieldBoardWrapper;
+    const frameEl = this.minefieldScrollElement.querySelector(
+      '.minefield_frame',
+    ) as HTMLElement | null;
+    if (frameEl && typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(entries => {
+        const w = Math.ceil(
+          entries[0]?.borderBoxSize?.[0]?.inlineSize ??
+            frameEl.getBoundingClientRect().width,
+        );
+        if (w > 0) {
+          this.minefieldBoardWrapper.style.setProperty(
+            '--board-frame-w',
+            `${w}px`,
+          );
+        }
+      });
+      ro.observe(frameEl);
+    }
     this.resetButton = elements.resetButton;
     this.minesRemainingDisplay = new DigitalDisplay(
       elements.minesRemainingElements,
@@ -611,6 +665,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         onRequestBoardEncode: () => this.requestBoardEncode(),
         onEnsureSettingsMenuState: () => this.settingsMenu?.ensureState(),
         onSyncOverScroll: () => this.syncOverScroll(),
+        requestPlayerHint: config => this.requestPlayAutoPlayHint(config),
       },
     );
     this.inputPan = new InputPanController(
@@ -653,6 +708,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
         hasOpenOverlay: () => this.hasOpenOverlay(),
         isPaused: () => this.isPaused(),
         onStopAutoPlay: () => this.stopAutoPlay(),
+        requestSingleHint: onResult => this.requestPlaySingleHint(onResult),
+        requestProbabilities: onResult =>
+          this.requestPlayProbabilities(onResult),
       },
     );
     this.hintController.startHintPos = this.initialStartPos;
@@ -1248,7 +1306,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const asciiError = win.document.getElementById('ascii_error');
       const closeAsciiDialog = () => {
         if (asciiDialog?.open) asciiDialog.close();
+        this.syncOverlayPause();
       };
+      asciiDialog?.addEventListener('close', () => {
+        this.syncOverlayPause();
+      });
       elements.shareAsciiImport.addEventListener('click', () => {
         this.hideShareMenu();
         if (asciiError) {
@@ -1271,7 +1333,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
           const result = this.builder.importAsciiSpec(asciiInput?.value ?? '');
           if (result.ok) {
             closeAsciiDialog();
-            this.builder.showToast('ASCII board loaded!');
           } else if (asciiError) {
             asciiError.textContent = result.error;
             asciiError.hidden = false;
@@ -1578,25 +1639,23 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.requestBoardEncode(e.attributes);
         break;
       case BoardEventType.COMPLETE:
+        this.invalidatePlaySolverCache();
         this.stopAutoPlay();
         this.updateResetFace();
         // use settimeout to allow the event queu to flush before rendering
         // the "complete" state. This allows the board_id to be properly set
         // *without* all the exposed flags.
         setTimeout(() => {
-          if (
-            !this.enableAutoPlayElement.checked ||
-            this.autoPlay.getConfig().flagLevel === 'FULL_FLAGS'
-          ) {
-            this.game.exposeCompletedBoard();
-          }
+          this.game.exposeCompletedBoard();
           this.bodyElement.classList.add('complete');
         }, 0);
         break;
       case BoardEventType.UNCOMPLETE:
+        this.invalidatePlaySolverCache();
         this.bodyElement.classList.remove('complete');
         break;
       case BoardEventType.EXPLODE:
+        this.invalidatePlaySolverCache();
         this.stopAutoPlay();
         this.updateResetFace();
         // use settimeout to allow the event queu to flush before rendering
@@ -1608,6 +1667,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }, 0);
         break;
       case BoardEventType.UNEXPLODE:
+        this.invalidatePlaySolverCache();
         this.bodyElement.classList.remove('explode');
         this.game.clearWrongStates();
         this.syncMobileHintOverlays();
@@ -1616,6 +1676,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.updateTimer();
         break;
       case BoardEventType.RESET:
+        this.invalidatePlaySolverCache();
         this.updateMinesRemaining();
         this.updateTimer();
         this.updateBoardStats();
@@ -1653,6 +1714,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.updateMobileFlagModeButton();
         break;
       case BoardEventType.CELLS_OPENED:
+        this.invalidatePlaySolverCache();
         this.requestBoardEncode(e.attributes);
         if (!this.autoPlay.isRunningUntil()) {
           this.updateResetFace();
@@ -1692,6 +1754,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }
         break;
       case CellEventType.CLOSE:
+        this.invalidatePlaySolverCache();
         elem.classList.remove('open');
         elem.classList.add('closed');
         elem.classList.remove('pressed');
@@ -1923,6 +1986,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     highlightsOverride?: HighlightBoardState,
   ): void {
     this.stopAutoPlay(true);
+    this.terminatePlaySolverWorker();
     this.clearHintOverlays();
     this.closeDropdownOverlays();
     if (this.helpDialog.open) {
@@ -1969,6 +2033,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
     }
     this.stopAutoPlay(true);
+    this.terminatePlaySolverWorker();
     this.clearHintOverlays();
     this.closeDropdownOverlays();
     if (this.helpDialog.open) {
@@ -3271,7 +3336,276 @@ class MinesweeperUi implements EncodeBoardIdListener {
     return getPosition(fallbackTarget ?? event.target) ?? {x: 0, y: 0};
   }
 
-  private updateResetFace() {
+  private ensurePlaySolverWorker(): BuilderWorker {
+    if (!this.playSolverWorker) {
+      this.playSolverWorker = new BuilderWorker();
+      this.playSolverWorker.setPlayListener(msg => {
+        const cb = this.playJobCallbacks.get(msg.jobId);
+        this.playJobCallbacks.delete(msg.jobId);
+        cb?.(msg);
+      });
+    }
+    return this.playSolverWorker;
+  }
+
+  private invalidatePlaySolverCache(): void {
+    this.playBoardVersion++;
+    this.cachedPlayHintStatus = undefined;
+    this.cachedPlayPlayerHint = undefined;
+    this.cachedPlayProbs = undefined;
+    this.inFlightPlayHintStatusVersion = undefined;
+    this.inFlightPlayPlayerHintVersion = undefined;
+    this.inFlightPlayProbsVersion = undefined;
+    this.playHintStatusCb = undefined;
+    this.playPlayerHintCb = undefined;
+    this.playProbsCb = undefined;
+    this.playJobCallbacks.clear();
+    const cancels = Array.from(this.playPendingCancels);
+    this.playPendingCancels.clear();
+    for (const cancel of cancels) {
+      cancel();
+    }
+    this.playSolverWorker?.cancelPlay();
+  }
+
+  private terminatePlaySolverWorker(): void {
+    this.invalidatePlaySolverCache();
+    this.playSolverWorker?.terminate();
+    this.playSolverWorker = undefined;
+  }
+
+  private buildPlayViewSnapshot(): {
+    width: number;
+    height: number;
+    mineCount: number;
+    cells: ViewCell[];
+  } {
+    const width = this.game.getWidth();
+    const height = this.game.getHeight();
+    const mineCount = this.game.getMineCount();
+    const cells: ViewCell[] = [];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const cell = this.game.getCellState({x, y});
+        if (cell.isWall) {
+          cells.push({kind: 'wall'});
+        } else if (cell.isOpened && cell.value >= 0) {
+          cells.push({kind: 'opened', adjacentMines: cell.value});
+        } else {
+          // NOTE: Flags are strictly player marks and are NOT passed to the
+          // solver; hidden mines are never leaked.
+          cells.push({kind: 'unknown'});
+        }
+      }
+    }
+    return {width, height, mineCount, cells};
+  }
+
+  private dispatchPlayHintStatus(phase: 1 | 2, version: number): void {
+    if (this.builder?.isActive()) return;
+    const worker = this.ensurePlaySolverWorker();
+    const snapshot = this.buildPlayViewSnapshot();
+    const jobId = worker.nextJobId();
+    this.inFlightPlayHintStatusVersion = version;
+    this.playJobCallbacks.set(jobId, msg => {
+      if (
+        msg.type !== 'PLAY_HINT_STATUS' ||
+        version !== this.playBoardVersion
+      ) {
+        return;
+      }
+      const complete = phase === 2 || !msg.needsPhase2;
+      if (complete) {
+        this.inFlightPlayHintStatusVersion = undefined;
+      }
+      this.cachedPlayHintStatus = {version, status: msg.status, complete};
+      this.playHintStatusCb?.(msg.status);
+      if (phase === 1 && msg.needsPhase2) {
+        this.dispatchPlayHintStatus(2, version);
+      }
+    });
+    worker.submitPlay({
+      type: 'PLAY_HINT_STATUS',
+      jobId,
+      phase,
+      width: snapshot.width,
+      height: snapshot.height,
+      mineCount: snapshot.mineCount,
+      cells: snapshot.cells,
+    });
+  }
+
+  private dispatchPlaySingleHint(phase: 1 | 2, version: number): void {
+    if (this.builder?.isActive()) return;
+    const worker = this.ensurePlaySolverWorker();
+    const snapshot = this.buildPlayViewSnapshot();
+    const jobId = worker.nextJobId();
+    this.inFlightPlayPlayerHintVersion = version;
+    this.playJobCallbacks.set(jobId, msg => {
+      if (
+        msg.type !== 'PLAY_PLAYER_HINT' ||
+        version !== this.playBoardVersion
+      ) {
+        return;
+      }
+      const complete = phase === 2 || !msg.needsPhase2;
+      if (complete) {
+        this.inFlightPlayPlayerHintVersion = undefined;
+      }
+      this.cachedPlayPlayerHint = {version, hint: msg.hint, complete};
+      this.playPlayerHintCb?.(msg.hint);
+      if (phase === 1 && msg.needsPhase2) {
+        this.dispatchPlaySingleHint(2, version);
+      }
+    });
+    worker.submitPlay(
+      {
+        type: 'PLAY_PLAYER_HINT',
+        jobId,
+        phase,
+        width: snapshot.width,
+        height: snapshot.height,
+        mineCount: snapshot.mineCount,
+        cells: snapshot.cells,
+      },
+      {prioritize: true},
+    );
+  }
+
+  private dispatchPlayProbabilities(phase: 1 | 2, version: number): void {
+    if (this.builder?.isActive()) return;
+    const worker = this.ensurePlaySolverWorker();
+    const snapshot = this.buildPlayViewSnapshot();
+    const jobId = worker.nextJobId();
+    this.inFlightPlayProbsVersion = version;
+    this.playJobCallbacks.set(jobId, msg => {
+      if (
+        msg.type !== 'PLAY_PROBABILITIES' ||
+        version !== this.playBoardVersion
+      ) {
+        return;
+      }
+      const complete = phase === 2 || !msg.needsPhase2;
+      if (complete) {
+        this.inFlightPlayProbsVersion = undefined;
+      }
+      this.cachedPlayProbs = {version, probs: msg.probs, complete};
+      this.playProbsCb?.(msg.probs);
+      if (phase === 1 && msg.needsPhase2) {
+        this.dispatchPlayProbabilities(2, version);
+      }
+    });
+    worker.submitPlay(
+      {
+        type: 'PLAY_PROBABILITIES',
+        jobId,
+        phase,
+        width: snapshot.width,
+        height: snapshot.height,
+        mineCount: snapshot.mineCount,
+        cells: snapshot.cells,
+      },
+      {prioritize: true},
+    );
+  }
+
+  private requestPlaySingleHint(
+    onResult: (hint: PlayerHintInfo | undefined) => void,
+  ): void {
+    if (this.builder?.isActive()) return;
+    const version = this.playBoardVersion;
+    if (this.cachedPlayPlayerHint?.version === version) {
+      onResult(this.cachedPlayPlayerHint.hint);
+      if (this.cachedPlayPlayerHint.complete) {
+        return;
+      }
+      this.playPlayerHintCb = onResult;
+      if (this.inFlightPlayPlayerHintVersion !== version) {
+        this.dispatchPlaySingleHint(2, version);
+      }
+      return;
+    }
+    this.playPlayerHintCb = onResult;
+    if (this.inFlightPlayPlayerHintVersion !== version) {
+      this.dispatchPlaySingleHint(1, version);
+    }
+  }
+
+  private requestPlayProbabilities(
+    onResult: (probs: (CellProbabilityInfo | undefined)[]) => void,
+  ): void {
+    if (this.builder?.isActive()) return;
+    const version = this.playBoardVersion;
+    if (this.cachedPlayProbs?.version === version) {
+      onResult(this.cachedPlayProbs.probs);
+      if (this.cachedPlayProbs.complete) {
+        return;
+      }
+      this.playProbsCb = onResult;
+      if (this.inFlightPlayProbsVersion !== version) {
+        this.dispatchPlayProbabilities(2, version);
+      }
+      return;
+    }
+    this.playProbsCb = onResult;
+    if (this.inFlightPlayProbsVersion !== version) {
+      this.dispatchPlayProbabilities(1, version);
+    }
+  }
+
+  private requestPlayAutoPlayHint(
+    config: AutoPlayConfig,
+  ): Promise<PlayerHintInfo | undefined> {
+    if (this.builder?.isActive()) {
+      return Promise.resolve(undefined);
+    }
+    const version = this.playBoardVersion;
+    const worker = this.ensurePlaySolverWorker();
+    const snapshot = this.buildPlayViewSnapshot();
+    const jobId = worker.nextJobId();
+    // Auto-play shares PLAY_PLAYER_HINT on the worker and supersedes any
+    // in-flight single-hint overlay job for this board version.
+    this.inFlightPlayPlayerHintVersion = undefined;
+    // Auto-play uses Phase 1 (150ms) only for snappy stepping.
+    return new Promise<PlayerHintInfo | undefined>(resolve => {
+      let settled = false;
+      const finish = (hint: PlayerHintInfo | undefined) => {
+        if (settled) return;
+        settled = true;
+        this.playPendingCancels.delete(cancel);
+        this.playJobCallbacks.delete(jobId);
+        resolve(hint);
+      };
+      const cancel = () => finish(undefined);
+      this.playPendingCancels.add(cancel);
+      this.playJobCallbacks.set(jobId, msg => {
+        if (
+          msg.type !== 'PLAY_PLAYER_HINT' ||
+          version !== this.playBoardVersion
+        ) {
+          finish(undefined);
+          return;
+        }
+        finish(msg.hint);
+      });
+      worker.submitPlay(
+        {
+          type: 'PLAY_PLAYER_HINT',
+          jobId,
+          phase: 1,
+          width: snapshot.width,
+          height: snapshot.height,
+          mineCount: snapshot.mineCount,
+          cells: snapshot.cells,
+          autoPlayConfig: config,
+          allowPhase2: false,
+        },
+        {prioritize: true},
+      );
+    });
+  }
+
+  private applyHintStatusToResetFace(status: HintStatus | undefined): void {
     this.bodyElement.classList.remove(
       'easy',
       'hard',
@@ -3280,17 +3614,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
       'guess-estimated',
     );
     if (
+      !status ||
       this.fateMode !== 'NORMAL' ||
       !this.enableHintFaceElement.checked ||
       !this.game.isStarted() ||
       this.game.isComplete() ||
       this.game.isExploded()
     ) {
-      this.syncResetEmojiAnimation();
-      return;
-    }
-    const status = this.game.getHintStatus();
-    if (!status) {
       this.syncResetEmojiAnimation();
       return;
     }
@@ -3308,6 +3638,41 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.bodyElement.classList.add('guess-unlikely');
     }
     this.syncResetEmojiAnimation();
+  }
+
+  private updateResetFace() {
+    if (
+      this.fateMode !== 'NORMAL' ||
+      !this.enableHintFaceElement.checked ||
+      !this.game.isStarted() ||
+      this.game.isComplete() ||
+      this.game.isExploded()
+    ) {
+      this.applyHintStatusToResetFace(undefined);
+      return;
+    }
+    const version = this.playBoardVersion;
+    const apply = (status: HintStatus | undefined) => {
+      if (version !== this.playBoardVersion) return;
+      this.applyHintStatusToResetFace(status);
+    };
+    if (this.cachedPlayHintStatus?.version === version) {
+      apply(this.cachedPlayHintStatus.status);
+      if (this.cachedPlayHintStatus.complete) {
+        return;
+      }
+      this.playHintStatusCb = apply;
+      if (this.inFlightPlayHintStatusVersion !== version) {
+        this.dispatchPlayHintStatus(2, version);
+      }
+      return;
+    }
+    // Keep the previous expressive emoji while solving (zero flicker; never
+    // flash thinking_face as a loading indicator).
+    this.playHintStatusCb = apply;
+    if (this.inFlightPlayHintStatusVersion !== version) {
+      this.dispatchPlayHintStatus(1, version);
+    }
   }
 
   private getResetEmojiState(): ResetEmojiState {

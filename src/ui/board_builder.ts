@@ -26,6 +26,11 @@ import {
   syncPracticeUrlParam,
 } from './url_share_controller.js';
 import {formatProbabilityLabel} from './hint_controller.js';
+import {
+  AnalyzeBoardResponse,
+  AnalyzeViewResponse,
+  BuilderWorker,
+} from '../minesweeper/builder_worker.js';
 
 export type BuilderMode = 'BOARD' | 'VIEW';
 export type ViewValidity = 'valid' | 'invalid' | 'unknown';
@@ -259,9 +264,6 @@ const HIGHLIGHT_MODE_TOOLTIP =
   'Annotate cells with 8 highlight colors or None to clear a slot. Left/Middle toggle Primary, Right toggles Secondary. Scroll over a cell to rotate Primary (Shift+scroll when scrollbars appear). Use Clear all highlights below to remove all highlights.';
 const MAX_DIM = 100;
 const ANALYSIS_DEBOUNCE_MS = 120;
-const ANALYSIS_TIMEOUT_MS = 250;
-const BOUNDS_SEARCH_BUDGET_MS = 80;
-const BOUNDS_PROBE_TIMEOUT_MS = 25;
 
 type ProbEntry = {probability: number; isEstimated: boolean} | undefined;
 
@@ -389,7 +391,25 @@ export class BoardBuilderController {
 
   private selection?: {x0: number; y0: number; x1: number; y1: number};
   private selectionDrag?: {anchorX: number; anchorY: number};
+  private selectionMoveDrag?: {
+    startX: number;
+    startY: number;
+    origSel: {x0: number; y0: number; x1: number; y1: number};
+    curDx: number;
+    curDy: number;
+    moved: boolean;
+  };
   private selectionAnchor?: Position;
+  private clipboard?: {
+    width: number;
+    height: number;
+    mode: BuilderMode;
+    highlightOnly: boolean;
+    boardCells?: KnownCell[];
+    viewCells?: ViewCell[];
+    highlights: EditorHighlightCell[];
+    startOffset?: Position;
+  };
 
   private dragState?: {
     slot: MouseSlot;
@@ -411,6 +431,10 @@ export class BoardBuilderController {
   };
 
   private analysisTimer?: ReturnType<typeof setTimeout>;
+  private analyzingTimer?: ReturnType<typeof setTimeout>;
+  private builderWorker?: BuilderWorker;
+  private cachedProbs?: ProbEntry[];
+  private activeJobId = 0;
   private wheelCommitTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   private abortController?: AbortController;
@@ -434,6 +458,7 @@ export class BoardBuilderController {
   private readonly mobilePickerEl: HTMLElement;
   private readonly selectionBar: HTMLElement;
   private readonly selectionLabel: HTMLElement;
+  private readonly selectionPasteBtn: HTMLButtonElement | null;
   private readonly toastEl: HTMLElement;
 
   constructor(
@@ -486,6 +511,9 @@ export class BoardBuilderController {
     this.selectionLabel = doc.getElementById(
       'builder_selection_label',
     ) as HTMLElement;
+    this.selectionPasteBtn = doc.getElementById(
+      'builder_sel_paste',
+    ) as HTMLButtonElement | null;
     this.toastEl = doc.getElementById('builder_toast') as HTMLElement;
   }
 
@@ -612,6 +640,52 @@ export class BoardBuilderController {
       } finally {
         game?.free();
       }
+    }
+
+    // Alternate field format: `#` = unopened, `.` = zero, `F` = flag, `1-8` = digits.
+    const lines = trimmed
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l.length > 0 && !/^\d+\s+mines?$/i.test(l));
+    const mineCountMatch = /(\d+)\s+mines?/i.exec(trimmed);
+    const hasAltMarkers =
+      lines.length > 0 &&
+      lines.every(l => /^[#.Ff?0-8*!]+$/.test(l)) &&
+      (/[Ff?]/.test(trimmed) ||
+        (lines.some(l => l.includes('#')) &&
+          lines.some(l => /[.1-8]/.test(l)) &&
+          !/\*/.test(trimmed)));
+    if (hasAltMarkers) {
+      const h = lines.length;
+      const w = lines[0].length;
+      if (w === 0 || lines.some(l => l.length !== w)) {
+        return {ok: false, error: 'All rows must have the same width.'};
+      }
+      const cells: ViewCell[] = [];
+      for (const line of lines) {
+        for (const ch of line) {
+          if (ch === '#') {
+            cells.push({kind: 'unknown'});
+          } else if (ch === '.') {
+            cells.push({kind: 'opened', adjacentMines: 0});
+          } else if (ch === 'F' || ch === 'f') {
+            cells.push({kind: 'flag'});
+          } else if (ch === '*' || ch === '!') {
+            cells.push({kind: 'mine'});
+          } else if (ch >= '0' && ch <= '8') {
+            cells.push({kind: 'opened', adjacentMines: Number(ch)});
+          } else {
+            cells.push({kind: 'unknown'});
+          }
+        }
+      }
+      const mineCount = mineCountMatch
+        ? Number(mineCountMatch[1])
+        : this.viewMineCount;
+      this.markStructuralEdit();
+      this.loadFromViewState({width: w, height: h, mineCount, cells});
+      this.pushUrlState();
+      return {ok: true};
     }
 
     const looksLikeField = this.mode === 'VIEW' || /[0-8?]/.test(trimmed);
@@ -857,6 +931,13 @@ export class BoardBuilderController {
       clearTimeout(this.analysisTimer);
       this.analysisTimer = undefined;
     }
+    if (this.analyzingTimer !== undefined) {
+      clearTimeout(this.analyzingTimer);
+      this.analyzingTimer = undefined;
+    }
+    this.builderWorker?.terminate();
+    this.builderWorker = undefined;
+    this.cachedProbs = undefined;
     if (this.wheelCommitTimer !== undefined) {
       clearTimeout(this.wheelCommitTimer);
       this.wheelCommitTimer = undefined;
@@ -869,6 +950,8 @@ export class BoardBuilderController {
     this.closeMobilePicker();
     this.selection = undefined;
     this.selectionDrag = undefined;
+    this.selectionMoveDrag = undefined;
+    this.body.classList.remove('builder-selection-dragging');
     this.selectionAnchor = undefined;
     this.dragState = undefined;
     this.altProbabilitiesActive = false;
@@ -1058,6 +1141,76 @@ export class BoardBuilderController {
     this.markStructuralEdit();
     this.setSelection(undefined);
     this.updateAllCells();
+    this.pushUrlState();
+    this.scheduleAnalysis();
+  }
+
+  insertEdge(edge: 'top' | 'bottom' | 'left' | 'right'): void {
+    const addRow = edge === 'top' || edge === 'bottom';
+    const newW = addRow ? this.width : this.width + 1;
+    const newH = addRow ? this.height + 1 : this.height;
+    if (newW > MAX_DIM || newH > MAX_DIM) {
+      this.showToast(`Maximum board size is ${MAX_DIM}×${MAX_DIM}.`);
+      return;
+    }
+    const dx = edge === 'left' ? 1 : 0;
+    const dy = edge === 'top' ? 1 : 0;
+
+    // Shift highlights by (dx, dy).
+    const nextHl: EditorHighlightCell[] = Array.from(
+      {length: newW * newH},
+      () => ({}),
+    );
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        const src = this.highlightCells[y * this.width + x];
+        if (src) {
+          nextHl[(y + dy) * newW + (x + dx)] = {...src};
+        }
+      }
+    }
+    this.highlightCells = nextHl;
+
+    if (this.mode === 'VIEW') {
+      const nextView = Array.from({length: newW * newH}, makeUnknownViewCell);
+      for (let y = 0; y < this.height; y++) {
+        for (let x = 0; x < this.width; x++) {
+          nextView[(y + dy) * newW + (x + dx)] = cloneViewCell(
+            this.viewCells[y * this.width + x],
+          );
+        }
+      }
+      this.width = newW;
+      this.height = newH;
+      this.viewCells = nextView;
+      this.focusedIndex = 0;
+      this.clearSelectionState();
+      this.callbacks.onDimensionsChanged(this.width, this.height);
+      this.markStructuralEdit();
+      this.rebuildGrid();
+      this.runViewAnalysis();
+      this.pushUrlState();
+      return;
+    }
+
+    const nextCells = Array.from({length: newW * newH}, makeEmptyCell);
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        nextCells[(y + dy) * newW + (x + dx)] =
+          this.cellData[y * this.width + x];
+      }
+    }
+    this.width = newW;
+    this.height = newH;
+    this.cellData = nextCells;
+    if (this.startPos) {
+      this.startPos = {x: this.startPos.x + dx, y: this.startPos.y + dy};
+    }
+    this.focusedIndex = 0;
+    this.clearSelectionState();
+    this.callbacks.onDimensionsChanged(this.width, this.height);
+    this.markStructuralEdit();
+    this.rebuildGrid();
     this.pushUrlState();
     this.scheduleAnalysis();
   }
@@ -1438,6 +1591,13 @@ export class BoardBuilderController {
       () => {
         this.showProbabilities = this.showProbsInput.checked;
         this.updateAllCells();
+        if (this.showProbabilities) {
+          if (this.mode === 'VIEW') {
+            this.runViewAnalysis();
+          } else {
+            this.runAnalysis();
+          }
+        }
       },
       opts,
     );
@@ -1518,6 +1678,15 @@ export class BoardBuilderController {
     doc
       .getElementById('builder_sel_fill')
       ?.addEventListener('click', () => this.fillSelection(), opts);
+    doc
+      .getElementById('builder_sel_cut')
+      ?.addEventListener('click', () => this.cutSelection(), opts);
+    doc
+      .getElementById('builder_sel_copy')
+      ?.addEventListener('click', () => this.copySelection(), opts);
+    doc
+      .getElementById('builder_sel_paste')
+      ?.addEventListener('click', () => this.pasteClipboard(), opts);
     doc
       .getElementById('builder_sel_clear')
       ?.addEventListener('click', () => this.clearSelectionCells(), opts);
@@ -2287,6 +2456,30 @@ export class BoardBuilderController {
       return;
     }
     if (this.selection) {
+      const x = idx % this.width;
+      const y = Math.floor(idx / this.width);
+      const insideSelection =
+        x >= this.selection.x0 &&
+        x <= this.selection.x1 &&
+        y >= this.selection.y0 &&
+        y <= this.selection.y1;
+      const allowMove =
+        e.button === 0 &&
+        !e.shiftKey &&
+        insideSelection &&
+        (!touchMode || this.touchTool === 'select');
+      if (allowMove) {
+        this.selectionMoveDrag = {
+          startX: x,
+          startY: y,
+          origSel: {...this.selection},
+          curDx: 0,
+          curDy: 0,
+          moved: false,
+        };
+        this.setFocusedIndex(idx);
+        return;
+      }
       this.setSelection(undefined);
     }
     if (touchMode && e.button === 0) {
@@ -2368,6 +2561,30 @@ export class BoardBuilderController {
   }
 
   private handleGridPointerMove(e: PointerEvent): void {
+    if (this.selectionMoveDrag) {
+      const el = this.win.document.elementFromPoint(e.clientX, e.clientY);
+      const idx = this.getCellIndexFromTarget(el);
+      if (idx < 0) return;
+      const x = idx % this.width;
+      const y = Math.floor(idx / this.width);
+      const md = this.selectionMoveDrag;
+      const dx = Math.max(-md.origSel.x0, x - md.startX);
+      const dy = Math.max(-md.origSel.y0, y - md.startY);
+      if (dx === md.curDx && dy === md.curDy) return;
+      md.curDx = dx;
+      md.curDy = dy;
+      if (!md.moved) {
+        md.moved = true;
+        this.body.classList.add('builder-selection-dragging');
+      }
+      this.setSelection({
+        x0: md.origSel.x0 + dx,
+        y0: md.origSel.y0 + dy,
+        x1: md.origSel.x1 + dx,
+        y1: md.origSel.y1 + dy,
+      });
+      return;
+    }
     if (this.selectionDrag) {
       const el = this.win.document.elementFromPoint(e.clientX, e.clientY);
       const idx = this.getCellIndexFromTarget(el);
@@ -2478,6 +2695,68 @@ export class BoardBuilderController {
 
   private finishDrag(): void {
     this.selectionDrag = undefined;
+    if (this.selectionMoveDrag) {
+      const md = this.selectionMoveDrag;
+      this.selectionMoveDrag = undefined;
+      this.body.classList.remove('builder-selection-dragging');
+      if (!md.moved || (md.curDx === 0 && md.curDy === 0)) {
+        if (!md.moved) {
+          this.setSelection(undefined);
+        }
+        return;
+      }
+      const prevClip = this.clipboard;
+      const prevSel = this.selection;
+      this.selection = md.origSel;
+      this.copySelection();
+      const movedClip = this.clipboard;
+      this.clipboard = prevClip;
+      if (this.highlightModeActive) {
+        this.forEachSelectedIndex(i => {
+          this.highlightCells[i] = {};
+        });
+      } else {
+        this.forEachSelectedIndex(i => {
+          this.highlightCells[i] = {};
+          if (this.mode === 'VIEW') {
+            this.viewCells[i] = {kind: 'unknown'};
+          } else {
+            this.cellData[i] = makeEmptyCell();
+          }
+        });
+        if (this.mode === 'BOARD' && this.startPos) {
+          if (
+            this.startPos.x >= md.origSel.x0 &&
+            this.startPos.x <= md.origSel.x1 &&
+            this.startPos.y >= md.origSel.y0 &&
+            this.startPos.y <= md.origSel.y1
+          ) {
+            this.startPos = undefined;
+          }
+        }
+      }
+      const destX0 = md.origSel.x0 + md.curDx;
+      const destY0 = md.origSel.y0 + md.curDy;
+      this.selection = {
+        x0: destX0,
+        y0: destY0,
+        x1: Math.min(md.origSel.x1 + md.curDx, MAX_DIM - 1),
+        y1: Math.min(md.origSel.y1 + md.curDy, MAX_DIM - 1),
+      };
+      this.clipboard = movedClip;
+      this.pasteClipboard();
+      this.clipboard = prevClip;
+      if (prevSel && this.selectionPasteBtn) {
+        this.selectionPasteBtn.disabled = !prevClip;
+      }
+      this.setSelection({
+        x0: destX0,
+        y0: destY0,
+        x1: Math.min(md.origSel.x1 + md.curDx, this.width - 1),
+        y1: Math.min(md.origSel.y1 + md.curDy, this.height - 1),
+      });
+      return;
+    }
     if (this.touchPressState) {
       const {idx, longPressFired} = this.touchPressState;
       this.clearTouchPressState();
@@ -2551,7 +2830,12 @@ export class BoardBuilderController {
     }
   }
 
-  private applyBrushToCell(idx: number, brush: AnyBrush, erase: boolean): void {
+  private applyBrushToCell(
+    idx: number,
+    brush: AnyBrush,
+    erase: boolean,
+    deferRender = false,
+  ): void {
     if (this.mode === 'VIEW') {
       const next: ViewCell = erase
         ? {kind: 'unknown'}
@@ -2564,7 +2848,9 @@ export class BoardBuilderController {
         if (this.dragState) {
           this.dragState.changed = true;
         }
-        this.updateAllCells();
+        if (!deferRender) {
+          this.updateAllCells();
+        }
       }
       return;
     }
@@ -2687,7 +2973,9 @@ export class BoardBuilderController {
       if (this.dragState) {
         this.dragState.changed = true;
       }
-      this.updateAllCells();
+      if (!deferRender) {
+        this.updateAllCells();
+      }
     }
   }
 
@@ -2890,6 +3178,21 @@ export class BoardBuilderController {
         });
         return;
       }
+      if (key === 'c' && !e.shiftKey && this.selection) {
+        e.preventDefault();
+        this.copySelection();
+        return;
+      }
+      if (key === 'x' && !e.shiftKey && this.selection) {
+        e.preventDefault();
+        this.cutSelection();
+        return;
+      }
+      if (key === 'v' && !e.shiftKey && this.clipboard) {
+        e.preventDefault();
+        this.pasteClipboard();
+        return;
+      }
       if (key === 'z' && !e.shiftKey) {
         e.preventDefault();
         this.win.history.back();
@@ -2942,6 +3245,191 @@ export class BoardBuilderController {
     }
   }
 
+  private copySelection(): void {
+    if (!this.selection) return;
+    const {x0, y0, x1, y1} = this.selection;
+    const w = x1 - x0 + 1;
+    const h = y1 - y0 + 1;
+    const highlights: EditorHighlightCell[] = [];
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const hl = this.highlightCells[y * this.width + x];
+        highlights.push(hl ? {...hl} : {});
+      }
+    }
+    if (this.highlightModeActive) {
+      this.clipboard = {
+        width: w,
+        height: h,
+        mode: this.mode,
+        highlightOnly: true,
+        highlights,
+      };
+    } else if (this.mode === 'VIEW') {
+      const viewCells: ViewCell[] = [];
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          viewCells.push(cloneViewCell(this.viewCells[y * this.width + x]));
+        }
+      }
+      this.clipboard = {
+        width: w,
+        height: h,
+        mode: 'VIEW',
+        highlightOnly: false,
+        viewCells,
+        highlights,
+      };
+    } else {
+      const boardCells: KnownCell[] = [];
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          boardCells.push({...this.cellData[y * this.width + x]});
+        }
+      }
+      const startOffset =
+        this.startPos &&
+        this.startPos.x >= x0 &&
+        this.startPos.x <= x1 &&
+        this.startPos.y >= y0 &&
+        this.startPos.y <= y1
+          ? {x: this.startPos.x - x0, y: this.startPos.y - y0}
+          : undefined;
+      this.clipboard = {
+        width: w,
+        height: h,
+        mode: 'BOARD',
+        highlightOnly: false,
+        boardCells,
+        highlights,
+        startOffset,
+      };
+    }
+    if (this.selectionPasteBtn) {
+      this.selectionPasteBtn.disabled = false;
+    }
+  }
+
+  private cutSelection(): void {
+    if (!this.selection) return;
+    this.copySelection();
+    if (this.highlightModeActive) {
+      this.clearSelectionCells();
+      return;
+    }
+    this.forEachSelectedIndex(idx => {
+      this.highlightCells[idx] = {};
+    });
+    if (this.mode === 'BOARD' && this.startPos && this.selection) {
+      const {x0, y0, x1, y1} = this.selection;
+      if (
+        this.startPos.x >= x0 &&
+        this.startPos.x <= x1 &&
+        this.startPos.y >= y0 &&
+        this.startPos.y <= y1
+      ) {
+        this.startPos = undefined;
+      }
+    }
+    this.clearSelectionCells();
+  }
+
+  private pasteClipboard(): void {
+    const clip = this.clipboard;
+    if (!clip) return;
+    const anchorX = this.selection
+      ? this.selection.x0
+      : this.focusedIndex % this.width;
+    const anchorY = this.selection
+      ? this.selection.y0
+      : Math.floor(this.focusedIndex / this.width);
+
+    const neededW = Math.min(
+      Math.max(this.width, anchorX + clip.width),
+      MAX_DIM,
+    );
+    const neededH = Math.min(
+      Math.max(this.height, anchorY + clip.height),
+      MAX_DIM,
+    );
+    const expanded = neededW > this.width || neededH > this.height;
+    if (expanded) {
+      const oldW = this.width;
+      const oldH = this.height;
+      this.resizeHighlightCells(oldW, oldH, neededW, neededH);
+      if (this.mode === 'VIEW') {
+        const nextView = Array.from(
+          {length: neededW * neededH},
+          makeUnknownViewCell,
+        );
+        for (let y = 0; y < oldH; y++) {
+          for (let x = 0; x < oldW; x++) {
+            nextView[y * neededW + x] = cloneViewCell(
+              this.viewCells[y * oldW + x],
+            );
+          }
+        }
+        this.viewCells = nextView;
+      } else {
+        const nextCells = Array.from(
+          {length: neededW * neededH},
+          makeEmptyCell,
+        );
+        for (let y = 0; y < oldH; y++) {
+          for (let x = 0; x < oldW; x++) {
+            nextCells[y * neededW + x] = this.cellData[y * oldW + x];
+          }
+        }
+        this.cellData = nextCells;
+      }
+      this.width = neededW;
+      this.height = neededH;
+      this.callbacks.onDimensionsChanged(this.width, this.height);
+    }
+
+    for (let dy = 0; dy < clip.height; dy++) {
+      const ty = anchorY + dy;
+      if (ty < 0 || ty >= this.height) continue;
+      for (let dx = 0; dx < clip.width; dx++) {
+        const tx = anchorX + dx;
+        if (tx < 0 || tx >= this.width) continue;
+        const srcIdx = dy * clip.width + dx;
+        const dstIdx = ty * this.width + tx;
+        this.highlightCells[dstIdx] = {...clip.highlights[srcIdx]};
+        if (!clip.highlightOnly) {
+          if (this.mode === 'VIEW' && clip.viewCells) {
+            this.viewCells[dstIdx] = cloneViewCell(clip.viewCells[srcIdx]);
+          } else if (this.mode === 'BOARD' && clip.boardCells) {
+            this.cellData[dstIdx] = {...clip.boardCells[srcIdx]};
+          }
+        }
+      }
+    }
+    if (!clip.highlightOnly && this.mode === 'BOARD' && clip.startOffset) {
+      const sx = anchorX + clip.startOffset.x;
+      const sy = anchorY + clip.startOffset.y;
+      if (sx >= 0 && sx < this.width && sy >= 0 && sy < this.height) {
+        this.startPos = {x: sx, y: sy};
+      }
+    }
+    if (!clip.highlightOnly || expanded) {
+      this.markStructuralEdit();
+    }
+    if (expanded) {
+      this.rebuildGrid();
+    } else {
+      this.updateAllCells();
+    }
+    this.pushUrlState();
+    if (!clip.highlightOnly || expanded) {
+      if (this.mode === 'VIEW') {
+        this.runViewAnalysis();
+      } else {
+        this.scheduleAnalysis();
+      }
+    }
+  }
+
   private fillSelection(): void {
     if (!this.selection) return;
     if (this.highlightModeActive) {
@@ -2966,11 +3454,12 @@ export class BoardBuilderController {
     this.autoFloodZeros = false;
     try {
       this.forEachSelectedIndex(idx => {
-        this.applyBrushToCell(idx, brush, false);
+        this.applyBrushToCell(idx, brush, false, true);
       });
     } finally {
       this.autoFloodZeros = prevFlood;
     }
+    this.updateAllCells();
     this.pushUrlState();
     this.scheduleAnalysis();
   }
@@ -3122,6 +3611,13 @@ export class BoardBuilderController {
     this.altProbabilitiesActive = active;
     this.body.classList.toggle('builder-alt-probs', active);
     this.updateAllCells();
+    if (active) {
+      if (this.mode === 'VIEW') {
+        this.runViewAnalysis();
+      } else {
+        this.runAnalysis();
+      }
+    }
   }
 
   private collectViewSolverCells(excludeInvalid: boolean): {
@@ -3156,100 +3652,6 @@ export class BoardBuilderController {
     return {cells, exposedMines, wallCount, openedCount};
   }
 
-  private computeProbabilities(): ProbEntry[] | undefined {
-    const size = this.width * this.height;
-    const probs = new Array<ProbEntry>(size).fill(undefined);
-    let mineCount = 0;
-    const cells: Cell[] = [];
-    for (let y = 0, idx = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++, idx++) {
-        const c = this.cellData[idx];
-        if (c.isWall) {
-          cells.push(Cell.wall(new Point(x, y)));
-        } else if (c.isMine) {
-          mineCount++;
-        } else if (c.openState === OpenState.OPENED) {
-          // NOTE: Flags are strictly player marks and are NOT passed as mines.
-          cells.push(
-            Cell.opened(new Point(x, y), this.countAdjacentMines(x, y)),
-          );
-        }
-      }
-    }
-    let field: MineField | undefined;
-    try {
-      field = MineField.from_cells(
-        new Dimensions(this.width, this.height),
-        mineCount,
-        cells,
-      );
-      field.calculate_probabilities_with_timeout(150);
-      for (let y = 0, idx = 0; y < this.height; y++) {
-        for (let x = 0; x < this.width; x++, idx++) {
-          const c = this.cellData[idx];
-          if (c.isWall || (c.openState === OpenState.OPENED && !c.isMine)) {
-            continue;
-          }
-          const prob = field.cell_probability(new Point(x, y));
-          try {
-            const value = prob.value();
-            if (value !== undefined) {
-              probs[idx] = {probability: value, isEstimated: !prob.is_exact()};
-            }
-          } finally {
-            prob.free();
-          }
-        }
-      }
-      return probs;
-    } catch {
-      return undefined;
-    } finally {
-      field?.free();
-    }
-  }
-
-  private readFieldProbabilities(field: MineField): ProbEntry[] {
-    const size = this.width * this.height;
-    const probs = new Array<ProbEntry>(size).fill(undefined);
-    for (let y = 0, idx = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++, idx++) {
-        const c = this.viewCells[idx];
-        if (c.kind !== 'unknown' && c.kind !== 'flag') {
-          continue;
-        }
-        const prob = field.cell_probability(new Point(x, y));
-        try {
-          const value = prob.value();
-          if (value !== undefined) {
-            probs[idx] = {probability: value, isEstimated: !prob.is_exact()};
-          }
-        } finally {
-          prob.free();
-        }
-      }
-    }
-    return probs;
-  }
-
-  private computeViewProbabilities(): ProbEntry[] | undefined {
-    const {cells} = this.collectViewSolverCells(false);
-    let field: MineField | undefined;
-    try {
-      field = MineField.from_cells(
-        new Dimensions(this.width, this.height),
-        this.viewMineCount,
-        cells,
-      );
-      field.calculate_probabilities_with_timeout(150);
-      return this.readFieldProbabilities(field);
-    } catch {
-      return undefined;
-    } finally {
-      field?.free();
-    }
-  }
-
   private shouldShowProbabilities(): boolean {
     return this.showProbabilities || this.altProbabilitiesActive;
   }
@@ -3265,7 +3667,7 @@ export class BoardBuilderController {
     );
     if (this.mode === 'VIEW') {
       const probs = showProbs
-        ? (precomputedProbs ?? this.computeViewProbabilities())
+        ? (precomputedProbs ?? this.cachedProbs)
         : undefined;
       let flagCount = 0;
       for (let i = 0; i < this.cellElements.length; i++) {
@@ -3354,7 +3756,7 @@ export class BoardBuilderController {
     }
 
     const probs = showProbs
-      ? (precomputedProbs ?? this.computeProbabilities())
+      ? (precomputedProbs ?? this.cachedProbs)
       : undefined;
     let mineCount = 0;
     for (let i = 0; i < this.cellElements.length; i++) {
@@ -3469,6 +3871,155 @@ export class BoardBuilderController {
     }
   }
 
+  private ensureBuilderWorker(): BuilderWorker {
+    if (!this.builderWorker) {
+      this.builderWorker = new BuilderWorker();
+      this.builderWorker.setListener(msg => this.handleWorkerResponse(msg));
+    }
+    return this.builderWorker;
+  }
+
+  private clearAnalyzingTimer(): void {
+    if (this.analyzingTimer !== undefined) {
+      clearTimeout(this.analyzingTimer);
+      this.analyzingTimer = undefined;
+    }
+  }
+
+  private scheduleAnalyzingLabel(): void {
+    this.clearAnalyzingTimer();
+    this.analyzingTimer = setTimeout(() => {
+      this.analyzingTimer = undefined;
+      this.boardStatsEl.textContent = 'Analyzing…';
+    }, 150);
+  }
+
+  private handleWorkerResponse(
+    msg: AnalyzeBoardResponse | AnalyzeViewResponse,
+  ): void {
+    if (!this.active || msg.jobId !== this.activeJobId) {
+      return;
+    }
+    this.clearAnalyzingTimer();
+    if (msg.type === 'ANALYZE_BOARD') {
+      this.applyBoardWorkerResponse(msg);
+    } else {
+      this.applyViewWorkerResponse(msg);
+    }
+  }
+
+  private applyBoardWorkerResponse(msg: AnalyzeBoardResponse): void {
+    if (msg.probs !== undefined) {
+      this.cachedProbs = msg.probs;
+    }
+    if (this.shouldShowProbabilities()) {
+      this.updateAllCells(this.cachedProbs);
+    }
+    if (!msg.ok || msg.bbbv === undefined) {
+      this.boardStatsEl.textContent = 'Analysis unavailable';
+      return;
+    }
+    const suffix = msg.needsPhase2 ? ' · Analyzing…' : '';
+    if (!msg.hasStart) {
+      this.boardStatsEl.textContent = `3BV: ${msg.bbbv} · Set a start cell for difficulty & peak level${suffix}`;
+    } else if (!msg.startValid) {
+      this.boardStatsEl.textContent = `3BV: ${msg.bbbv} · Invalid start cell`;
+    } else {
+      const peakLabel =
+        msg.peak !== undefined
+          ? (PRACTICE_LEVEL_LABELS[msg.peak] ?? String(msg.peak))
+          : 'Trivial';
+      const guesses = msg.guesses ?? 0;
+      const guessLabel =
+        guesses === 0
+          ? 'No-Guess'
+          : guesses === 1
+            ? '1 guess required'
+            : `${guesses} guesses required`;
+      this.boardStatsEl.textContent =
+        [
+          `Difficulty: ${(msg.score ?? 0).toFixed(2)}`,
+          `3BV: ${msg.bbbv}`,
+          `Peak: ${peakLabel}`,
+          guessLabel,
+        ].join(' · ') + suffix;
+    }
+    if (msg.needsPhase2) {
+      this.ensureBuilderWorker().submit({
+        type: 'ANALYZE_BOARD',
+        jobId: msg.jobId,
+        phase: 2,
+        width: this.width,
+        height: this.height,
+        cellData: this.cellData.map(c => ({...c})),
+        startPos: this.startPos ? {...this.startPos} : undefined,
+        computeProbs: this.shouldShowProbabilities(),
+      });
+    }
+  }
+
+  private applyViewWorkerResponse(msg: AnalyzeViewResponse): void {
+    this.invalidCellIndices = new Set(msg.invalidIndices);
+    this.viewMinMines = msg.minFound;
+    this.viewMaxMines = msg.maxFound;
+    this.minesInput.min = String(msg.minFound);
+    this.minesInput.max = String(msg.maxFound);
+
+    const prevMines = this.viewMineCount;
+    this.viewMineCount = msg.clampedMineCount;
+    const clampedChanged = this.viewMineCount !== prevMines;
+
+    if (msg.probs !== undefined) {
+      this.cachedProbs = msg.probs;
+    }
+    this.setViewValidity(msg.status);
+    this.updateAllCells(
+      this.shouldShowProbabilities() ? this.cachedProbs : undefined,
+    );
+
+    const rangeLabel = msg.boundsExact
+      ? `${msg.minFound}–${msg.maxFound}`
+      : `${msg.minFound}–${msg.maxFound} (approx)`;
+    const suffix = msg.needsPhase2 ? ' · Analyzing…' : '';
+    if (msg.invalidIndices.length > 0) {
+      const n = msg.invalidIndices.length;
+      this.boardStatsEl.textContent =
+        `Invalid board · ${n} contradictory cell${n === 1 ? '' : 's'} · Mines: ${rangeLabel}` +
+        suffix;
+    } else if (msg.status === 'invalid') {
+      this.boardStatsEl.textContent =
+        `Invalid board · No solution for ${this.viewMineCount} mines · Valid: ${rangeLabel}` +
+        suffix;
+    } else if (msg.status === 'unknown') {
+      this.boardStatsEl.textContent =
+        `Unverified (solver timed out) · Mines: ${this.viewMineCount} (range ${rangeLabel})` +
+        suffix;
+    } else {
+      const parts = [
+        `Valid · Mines: ${this.viewMineCount} (range ${rangeLabel})`,
+      ];
+      if (msg.safeCount > 0 || msg.mineCount > 0) {
+        parts.push(`${msg.safeCount} safe, ${msg.mineCount} mines`);
+      }
+      this.boardStatsEl.textContent = parts.join(' · ') + suffix;
+    }
+    if (clampedChanged) {
+      this.replaceUrlState();
+    }
+    if (msg.needsPhase2) {
+      this.ensureBuilderWorker().submit({
+        type: 'ANALYZE_VIEW',
+        jobId: msg.jobId,
+        phase: 2,
+        width: this.width,
+        height: this.height,
+        viewCells: this.viewCells.map(cloneViewCell),
+        mineCount: this.viewMineCount,
+        computeProbs: this.shouldShowProbabilities(),
+      });
+    }
+  }
+
   private scheduleAnalysis(): void {
     if (this.analysisTimer !== undefined) {
       clearTimeout(this.analysisTimer);
@@ -3483,341 +4034,35 @@ export class BoardBuilderController {
     }, ANALYSIS_DEBOUNCE_MS);
   }
 
-  private checkMineCountFeasible(
-    cells: Cell[],
-    mineCount: number,
-    timeoutMs = BOUNDS_PROBE_TIMEOUT_MS,
-  ): 'feasible' | 'infeasible' | 'unknown' {
-    let field: MineField | undefined;
-    let board: Board | undefined;
-    try {
-      field = MineField.from_cells(
-        new Dimensions(this.width, this.height),
-        mineCount,
-        cells,
-      );
-      board = field.sample_board_with_timeout(
-        timeoutMs,
-        (buf: Uint8Array<ArrayBuffer>) => this.win.crypto.getRandomValues(buf),
-      );
-      return 'feasible';
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (msg.includes('No valid board')) {
-        return 'infeasible';
-      }
-      return 'unknown';
-    } finally {
-      board?.free();
-      field?.free();
-    }
-  }
-
   private runViewAnalysis(): void {
-    const size = this.width * this.height;
-    const {cells} = this.collectViewSolverCells(false);
-
-    let field: MineField | undefined;
-    let validField: MineField | undefined;
-    let evalField: MineField | undefined;
-    try {
-      field = MineField.from_cells(
-        new Dimensions(this.width, this.height),
-        undefined,
-        cells,
-      );
-      field.solve_with_timeout(120);
-      const invalidPts = field.invalid_cells();
-      const nextInvalid = new Set<number>();
-      for (const p of invalidPts) {
-        nextInvalid.add(p.y * this.width + p.x);
-        p.free();
-      }
-      this.invalidCellIndices = nextInvalid;
-
-      const validInfo = this.collectViewSolverCells(nextInvalid.size > 0);
-      const hardMin = validInfo.exposedMines;
-      const hardMax = Math.max(
-        hardMin,
-        size - validInfo.wallCount - validInfo.openedCount,
-      );
-
-      if (nextInvalid.size > 0) {
-        validField = MineField.from_cells(
-          new Dimensions(this.width, this.height),
-          undefined,
-          validInfo.cells,
-        );
-        validField.solve_with_timeout(120);
-      } else {
-        validField = field;
-      }
-
-      const inferredMines = validField.inferred_mine_cells();
-      const inferredSafe = validField.inferred_safe_cells();
-      const inferredMineCount = inferredMines.length;
-      const inferredSafeCount = inferredSafe.length;
-      for (const p of inferredMines) p.free();
-      for (const p of inferredSafe) p.free();
-
-      let lower = Math.min(hardMax, hardMin + inferredMineCount);
-      let upper = Math.max(lower, hardMax - inferredSafeCount);
-
-      // Tighten bounds using single-cell neighborhood constraints on valid opened cells.
-      for (let y = 0, idx = 0; y < this.height; y++) {
-        for (let x = 0; x < this.width; x++, idx++) {
-          const c = this.viewCells[idx];
-          if (c.kind !== 'opened' || nextInvalid.has(idx)) continue;
-          let unknownNeighbors = 0;
-          let mineNeighbors = 0;
-          for (let dy = -1; dy <= 1; dy++) {
-            const ny = y + dy;
-            if (ny < 0 || ny >= this.height) continue;
-            for (let dx = -1; dx <= 1; dx++) {
-              if (dx === 0 && dy === 0) continue;
-              const nx = x + dx;
-              if (nx < 0 || nx >= this.width) continue;
-              const n = this.viewCells[ny * this.width + nx];
-              if (n.kind === 'mine') mineNeighbors++;
-              else if (n.kind === 'unknown' || n.kind === 'flag') {
-                unknownNeighbors++;
-              }
-            }
-          }
-          const remaining = c.adjacentMines - mineNeighbors;
-          if (remaining > 0) {
-            lower = Math.max(lower, hardMin + remaining);
-          }
-          if (unknownNeighbors - remaining > 0) {
-            upper = Math.min(upper, hardMax - (unknownNeighbors - remaining));
-          }
-        }
-      }
-      lower = Math.min(Math.max(lower, hardMin), hardMax);
-      upper = Math.max(Math.min(upper, hardMax), lower);
-
-      // Refine [lower, upper] against the solver within a short time budget.
-      // Only tighten bounds when the solver proves a count infeasible; on
-      // timeout ('unknown'), leave the unproven side wide rather than guessing.
-      const deadline = Date.now() + BOUNDS_SEARCH_BUDGET_MS;
-      const cloneValidCells = () => this.collectViewSolverCells(true).cells;
-      let minFound = lower;
-      let maxFound = upper;
-      let boundsExact = true;
-      if (lower < upper && Date.now() < deadline) {
-        const lowStatus = this.checkMineCountFeasible(cloneValidCells(), lower);
-        if (lowStatus === 'infeasible') {
-          let lo = lower + 1;
-          let hi = upper;
-          minFound = lo;
-          while (lo < hi && Date.now() < deadline) {
-            const mid = (lo + hi) >> 1;
-            const st = this.checkMineCountFeasible(cloneValidCells(), mid);
-            if (st === 'feasible') {
-              hi = mid;
-            } else if (st === 'infeasible') {
-              lo = mid + 1;
-              minFound = lo;
-            } else {
-              boundsExact = false;
-              break;
-            }
-          }
-          if (lo < hi) boundsExact = false;
-        } else if (lowStatus === 'unknown') {
-          boundsExact = false;
-        }
-        if (Date.now() < deadline && minFound < upper) {
-          const highStatus = this.checkMineCountFeasible(
-            cloneValidCells(),
-            upper,
-          );
-          if (highStatus === 'infeasible') {
-            let lo = minFound;
-            let hi = upper - 1;
-            maxFound = hi;
-            while (lo < hi && Date.now() < deadline) {
-              const mid = (lo + hi + 1) >> 1;
-              const st = this.checkMineCountFeasible(cloneValidCells(), mid);
-              if (st === 'feasible') {
-                lo = mid;
-              } else if (st === 'infeasible') {
-                hi = mid - 1;
-                maxFound = hi;
-              } else {
-                boundsExact = false;
-                break;
-              }
-            }
-            if (lo < hi) boundsExact = false;
-          } else if (highStatus === 'unknown') {
-            boundsExact = false;
-          }
-        } else if (minFound < upper) {
-          boundsExact = false;
-        }
-      }
-
-      if (minFound > maxFound) {
-        minFound = hardMin;
-        maxFound = hardMax;
-      }
-
-      this.viewMinMines = minFound;
-      this.viewMaxMines = maxFound;
-      this.minesInput.min = String(minFound);
-      this.minesInput.max = String(maxFound);
-
-      const prevMines = this.viewMineCount;
-      this.viewMineCount = Math.min(
-        Math.max(this.viewMineCount, minFound),
-        maxFound,
-      );
-      const clampedChanged = this.viewMineCount !== prevMines;
-
-      let probs: ProbEntry[] | undefined;
-      let sampleStatus: 'feasible' | 'infeasible' | 'unknown' = 'feasible';
-      let status: ViewValidity =
-        nextInvalid.size > 0 || this.viewMineCount < validInfo.exposedMines
-          ? 'invalid'
-          : 'valid';
-      if (status === 'valid') {
-        sampleStatus = this.checkMineCountFeasible(
-          cloneValidCells(),
-          this.viewMineCount,
-          150,
-        );
-        if (sampleStatus === 'infeasible') {
-          status = 'invalid';
-        } else if (sampleStatus === 'unknown') {
-          status = 'unknown';
-        }
-      }
-
-      let displaySafeCount = inferredSafeCount;
-      let displayMineCount = inferredMineCount;
-      if (this.shouldShowProbabilities()) {
-        evalField = MineField.from_cells(
-          new Dimensions(this.width, this.height),
-          this.viewMineCount,
-          this.collectViewSolverCells(false).cells,
-        );
-        evalField.calculate_probabilities_with_timeout(150);
-        probs = this.readFieldProbabilities(evalField);
-        if (status === 'valid') {
-          let safeFromProbs = 0;
-          let mineFromProbs = 0;
-          for (const entry of probs) {
-            if (entry?.probability === 0) safeFromProbs++;
-            else if (entry?.probability === 1) mineFromProbs++;
-          }
-          displaySafeCount = safeFromProbs;
-          displayMineCount = mineFromProbs;
-        }
-      }
-
-      this.setViewValidity(status);
-      this.updateAllCells(probs);
-
-      const rangeLabel = boundsExact
-        ? `${minFound}–${maxFound}`
-        : `${minFound}–${maxFound} (approx)`;
-      if (nextInvalid.size > 0) {
-        const n = nextInvalid.size;
-        this.boardStatsEl.textContent = `Invalid board · ${n} contradictory cell${n === 1 ? '' : 's'} · Mines: ${rangeLabel}`;
-      } else if (status === 'invalid') {
-        this.boardStatsEl.textContent = `Invalid board · No solution for ${this.viewMineCount} mines · Valid: ${rangeLabel}`;
-      } else if (status === 'unknown') {
-        this.boardStatsEl.textContent = `Unverified (solver timed out) · Mines: ${this.viewMineCount} (range ${rangeLabel})`;
-      } else {
-        const parts = [
-          `Valid · Mines: ${this.viewMineCount} (range ${rangeLabel})`,
-        ];
-        if (displaySafeCount > 0 || displayMineCount > 0) {
-          parts.push(`${displaySafeCount} safe, ${displayMineCount} mines`);
-        }
-        this.boardStatsEl.textContent = parts.join(' · ');
-      }
-
-      if (clampedChanged) {
-        this.replaceUrlState();
-      }
-    } catch {
-      this.setViewValidity('unknown');
-      this.updateAllCells();
-      this.boardStatsEl.textContent = 'Unverified (solver timed out)';
-    } finally {
-      evalField?.free();
-      if (validField && validField !== field) {
-        validField.free();
-      }
-      field?.free();
-    }
+    const jobId = this.ensureBuilderWorker().nextJobId();
+    this.activeJobId = jobId;
+    this.scheduleAnalyzingLabel();
+    this.ensureBuilderWorker().submit({
+      type: 'ANALYZE_VIEW',
+      jobId,
+      phase: 1,
+      width: this.width,
+      height: this.height,
+      viewCells: this.viewCells.map(cloneViewCell),
+      mineCount: this.viewMineCount,
+      computeProbs: this.shouldShowProbabilities(),
+    });
   }
 
   private runAnalysis(): void {
-    const mines: Point[] = [];
-    const walls: Point[] = [];
-    for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++) {
-        const c = this.cellData[y * this.width + x];
-        if (c.isWall) walls.push(new Point(x, y));
-        else if (c.isMine) mines.push(new Point(x, y));
-      }
-    }
-
-    let board: Board | undefined;
-    try {
-      // `Board.from_points_with_walls` takes ownership of `Dimensions` and the
-      // `Point` arrays in wasm-bindgen, so only `board`, `startPoint`, and
-      // `diff` should be freed explicitly.
-      const dims = new Dimensions(this.width, this.height);
-      board = Board.from_points_with_walls(dims, mines, walls);
-      const bbbv = board.bbbv();
-
-      if (!this.startPos) {
-        this.boardStatsEl.textContent = `3BV: ${bbbv} · Set a start cell for difficulty & peak level`;
-        return;
-      }
-
-      const startPoint = new Point(this.startPos.x, this.startPos.y);
-      let diff;
-      try {
-        diff = board.evaluate_difficulty_with_timeout(
-          startPoint,
-          ANALYSIS_TIMEOUT_MS,
-        );
-        if (!diff) {
-          this.boardStatsEl.textContent = `3BV: ${bbbv} · Invalid start cell`;
-          return;
-        }
-        const guesses = diff.guesses();
-        const score = diff.difficulty_score();
-        const peak = diff.peak_level();
-        const peakLabel =
-          peak !== undefined
-            ? (PRACTICE_LEVEL_LABELS[Number(peak)] ?? String(peak))
-            : 'Trivial';
-        const guessLabel =
-          guesses === 0
-            ? 'No-Guess'
-            : guesses === 1
-              ? '1 guess required'
-              : `${guesses} guesses required`;
-        this.boardStatsEl.textContent = [
-          `Difficulty: ${score.toFixed(2)}`,
-          `3BV: ${bbbv}`,
-          `Peak: ${peakLabel}`,
-          guessLabel,
-        ].join(' · ');
-      } finally {
-        diff?.free();
-        startPoint.free();
-      }
-    } catch {
-      this.boardStatsEl.textContent = 'Analysis unavailable';
-    } finally {
-      board?.free();
-    }
+    const jobId = this.ensureBuilderWorker().nextJobId();
+    this.activeJobId = jobId;
+    this.scheduleAnalyzingLabel();
+    this.ensureBuilderWorker().submit({
+      type: 'ANALYZE_BOARD',
+      jobId,
+      phase: 1,
+      width: this.width,
+      height: this.height,
+      cellData: this.cellData.map(c => ({...c})),
+      startPos: this.startPos ? {...this.startPos} : undefined,
+      computeProbs: this.shouldShowProbabilities(),
+    });
   }
 }

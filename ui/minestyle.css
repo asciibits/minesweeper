@@ -1229,8 +1229,23 @@ body.mobile_controls.auto_play_enabled .minefield_scroll {
   padding-inline: 0;
 }
 
+.board:has(.minefield_scroll.over_scroll_x) .header_row {
+  box-sizing: border-box;
+  width: min(var(--board-frame-w, 22.75rem), 100%);
+  min-width: min(22.75rem, 100%);
+  align-self: center;
+}
+
 .minefield_scroll.over_scroll_x .minefield_stage {
+  min-width: 0;
+  width: max-content;
   margin-inline: var(--overscroll-x, 50vw);
+}
+
+.minefield_scroll.over_scroll_x .minefield_frame {
+  box-sizing: border-box;
+  min-width: min(22.75rem, 100vw);
+  width: max-content;
 }
 
 .minefield_scroll.over_scroll_y {
@@ -3712,6 +3727,15 @@ body.builder-mode #minefield .cell.translucent_count::before {
 
 body.builder-mode #minefield .cell.flagged.translucent_count::before {
   opacity: 0.25;
+}
+
+body.builder-mode #minefield .cell.selected {
+  cursor: grab;
+}
+
+body.builder-selection-dragging #minefield,
+body.builder-selection-dragging #minefield .cell {
+  cursor: grabbing !important;
 }
 
 body.builder-mode #minefield .cell.selected::after,
