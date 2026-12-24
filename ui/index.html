@@ -990,9 +990,10 @@
               <strong>Elements &amp; touch:</strong> Bind <strong>L</strong> /
               <strong>R</strong> / <strong>M</strong> in the element picker,
               click or drag to set cells, and use the mobile bar (defaults to
-              <em>Pan</em>: tap sets the <strong>Tap</strong> element, hold sets
-              the <strong>Hold</strong> element, drag pans in <em>Pan</em> or
-              fills by dragging in <em>Edit</em>).
+              <em>Pan</em>: tap sets the <strong>Tap</strong> element,
+              long-press a cell to open the element picker—which also updates
+              <strong>Tap</strong> except for <em>Start</em>—and drag pans in
+              <em>Pan</em> or fills by dragging in <em>Edit</em>).
             </li>
             <li>
               <strong>Play &amp; share:</strong> Click the top-center smile
@@ -1813,20 +1814,11 @@
       ></button>
       <button
         type="button"
-        id="mobile_builder_secondary"
-        class="persistent_button mobile_control_btn mobile_builder_only mobile_builder_brush_btn"
-        aria-expanded="false"
-        aria-controls="mobile_builder_picker"
-        tabindex="-1"
-        title="Choose the Hold element (applies on long-press in both Pan and Edit modes)"
-      ></button>
-      <button
-        type="button"
         id="mobile_builder_tool"
         class="persistent_button mobile_control_btn mobile_builder_only"
         aria-pressed="false"
         tabindex="-1"
-        title="Toggle drag behavior: Pan scrolls the board (tap and long-press still edit cells), Edit fills cells by dragging with the Tap element"
+        title="Toggle drag behavior: Pan scrolls the board (tap edits, long-press opens the element picker), Edit fills cells by dragging with the Tap element"
       >
         Pan
       </button>

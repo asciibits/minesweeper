@@ -593,8 +593,9 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('#touch_controls_section')).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // Touch toolbar defaults to Pan mode and shows Tap/Hold element pickers.
+    // Touch toolbar defaults to Pan mode, shows Tap element picker, and omits Hold.
     await expect(page.locator('#mobile_controls_bar')).toBeVisible();
+    await expect(page.locator('#mobile_builder_secondary')).toHaveCount(0);
     await expect(page.locator('#mobile_builder_tool')).toHaveText('Pan');
     await expect(page.locator('#minefield')).not.toHaveClass(/\bpaint_touch\b/);
     await page.locator('#mobile_builder_tool').click();
@@ -615,6 +616,83 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
       'aria-label',
       'Tap element: Wall',
     );
+
+    // Long-press on a cell opens the bottom-sheet picker and highlights the cell.
+    // Selecting Mine updates the cell AND updates Tap.
+    const cell0 = builderCell(page, 0);
+    await cell0.dispatchEvent('pointerdown', {
+      pointerType: 'touch',
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    await expect(page.locator('#mobile_builder_picker')).toBeVisible();
+    await expect(cell0).toHaveClass(/\bpicker_target\b/);
+    await cell0.dispatchEvent('pointerup', {pointerType: 'touch', button: 0});
+    // Picker remains open after lifting finger.
+    await expect(page.locator('#mobile_builder_picker')).toBeVisible();
+    await page
+      .locator('#mobile_builder_picker .builder_brush', {hasText: 'Mine'})
+      .click();
+    await expect(page.locator('#mobile_builder_picker')).toBeHidden();
+    await expect(cell0).not.toHaveClass(/\bpicker_target\b/);
+    await expect(cell0).toHaveClass(/\bmine\b/);
+    await expect(page.locator('#mobile_builder_primary')).toHaveAttribute(
+      'aria-label',
+      'Tap element: Mine',
+    );
+
+    // Long-press on another cell and pick Start: updates the cell, keeps Tap as Mine.
+    const cell1 = builderCell(page, 1);
+    await cell1.dispatchEvent('pointerdown', {
+      pointerType: 'touch',
+      button: 0,
+      clientX: 40,
+      clientY: 10,
+    });
+    await expect(page.locator('#mobile_builder_picker')).toBeVisible();
+    await expect(cell1).toHaveClass(/\bpicker_target\b/);
+    await cell1.dispatchEvent('pointerup', {pointerType: 'touch', button: 0});
+    await page
+      .locator('#mobile_builder_picker .builder_brush', {hasText: 'Start'})
+      .click();
+    await expect(page.locator('#mobile_builder_picker')).toBeHidden();
+    await expect(cell1).toHaveClass(/\bstart_hint\b/);
+    await expect(page.locator('#mobile_builder_primary')).toHaveAttribute(
+      'aria-label',
+      'Tap element: Mine',
+    );
+
+    // Long-press a cell and dismiss with Escape: leaves cell unchanged.
+    const cell2 = builderCell(page, 2);
+    await cell2.dispatchEvent('pointerdown', {
+      pointerType: 'touch',
+      button: 0,
+      clientX: 70,
+      clientY: 10,
+    });
+    await expect(page.locator('#mobile_builder_picker')).toBeVisible();
+    await cell2.dispatchEvent('pointerup', {pointerType: 'touch', button: 0});
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#mobile_builder_picker')).toBeHidden();
+    await expect(cell2).not.toHaveClass(/\bpicker_target\b/);
+    await expect(cell2).not.toHaveClass(/\bmine\b/);
+
+    // Long-press cell0 (already Mine) and dismiss by tapping cell2: no change to cell0 or cell2.
+    await cell0.dispatchEvent('pointerdown', {
+      pointerType: 'touch',
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    await expect(page.locator('#mobile_builder_picker')).toBeVisible();
+    await cell0.dispatchEvent('pointerup', {pointerType: 'touch', button: 0});
+    await expect(
+      page.locator('#mobile_builder_picker .builder_brush', {hasText: 'Mine'}),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await cell2.click();
+    await expect(page.locator('#mobile_builder_picker')).toBeHidden();
+    await expect(cell2).not.toHaveClass(/\bmine\b/);
 
     expect(errors).toEqual([]);
     await context.close();

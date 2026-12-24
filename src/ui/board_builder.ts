@@ -270,7 +270,8 @@ export class BoardBuilderController {
   private autoFloodZeros = true;
   private showProbabilities = false;
   private touchPaint = false;
-  private mobilePickerSlot?: 'left' | 'right';
+  private mobilePickerOpen = false;
+  private mobilePickerCellIndex?: number;
   private altProbabilitiesActive = false;
 
   private readonly boardBindings: Record<MouseSlot, BoardBrush> = {
@@ -325,7 +326,6 @@ export class BoardBuilderController {
   private readonly showProbsInput: HTMLInputElement;
   private readonly mobileToolBtn: HTMLButtonElement;
   private readonly mobilePrimaryBtn: HTMLButtonElement;
-  private readonly mobileSecondaryBtn: HTMLButtonElement;
   private readonly mobilePickerEl: HTMLElement;
   private readonly selectionBar: HTMLElement;
   private readonly selectionLabel: HTMLElement;
@@ -365,9 +365,6 @@ export class BoardBuilderController {
     ) as HTMLButtonElement;
     this.mobilePrimaryBtn = doc.getElementById(
       'mobile_builder_primary',
-    ) as HTMLButtonElement;
-    this.mobileSecondaryBtn = doc.getElementById(
-      'mobile_builder_secondary',
     ) as HTMLButtonElement;
     this.mobilePickerEl = doc.getElementById(
       'mobile_builder_picker',
@@ -1008,31 +1005,27 @@ export class BoardBuilderController {
       'click',
       e => {
         e.stopPropagation();
-        this.toggleMobilePicker('left');
-      },
-      opts,
-    );
-    this.mobileSecondaryBtn.addEventListener(
-      'click',
-      e => {
-        e.stopPropagation();
-        this.toggleMobilePicker('right');
+        this.toggleMobilePicker();
       },
       opts,
     );
     doc.addEventListener(
-      'click',
+      'pointerdown',
       e => {
+        if (!this.mobilePickerOpen) return;
+        const target = e.target as Node | null;
         if (
-          this.mobilePickerSlot !== undefined &&
-          !this.mobilePickerEl.contains(e.target as Node) &&
-          e.target !== this.mobilePrimaryBtn &&
-          e.target !== this.mobileSecondaryBtn
+          target &&
+          (this.mobilePickerEl.contains(target) ||
+            this.mobilePrimaryBtn.contains(target))
         ) {
-          this.closeMobilePicker();
+          return;
         }
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeMobilePicker();
       },
-      opts,
+      {capture: true, signal: ac.signal},
     );
 
     this.gridEl.addEventListener('wheel', e => this.handleGridWheel(e), {
@@ -1099,6 +1092,15 @@ export class BoardBuilderController {
       opts,
     );
     this.gridEl.addEventListener(
+      'contextmenu',
+      e => {
+        if (this.touchPressState || this.isTouchControlsActive()) {
+          e.preventDefault();
+        }
+      },
+      opts,
+    );
+    this.gridEl.addEventListener(
       'keydown',
       e => this.handleGridKeyDown(e),
       opts,
@@ -1147,26 +1149,41 @@ export class BoardBuilderController {
   }
 
   private closeMobilePicker(): void {
-    this.mobilePickerSlot = undefined;
+    const prevIdx = this.mobilePickerCellIndex;
+    this.mobilePickerOpen = false;
+    this.mobilePickerCellIndex = undefined;
+    if (prevIdx !== undefined) {
+      this.cellElements[prevIdx]?.classList.remove('picker_target');
+    }
     this.mobilePickerEl.hidden = true;
     this.mobilePrimaryBtn.setAttribute('aria-expanded', 'false');
-    this.mobileSecondaryBtn.setAttribute('aria-expanded', 'false');
   }
 
-  private toggleMobilePicker(slot: 'left' | 'right'): void {
-    if (this.mobilePickerSlot === slot) {
+  private openMobilePickerForCell(idx: number): void {
+    const prevIdx = this.mobilePickerCellIndex;
+    if (prevIdx !== undefined && prevIdx !== idx) {
+      this.cellElements[prevIdx]?.classList.remove('picker_target');
+    }
+    this.mobilePickerOpen = true;
+    this.mobilePickerCellIndex = idx;
+    this.mobilePrimaryBtn.setAttribute('aria-expanded', 'false');
+    this.cellElements[idx]?.classList.add('picker_target');
+    this.renderMobilePicker();
+    this.mobilePickerEl.hidden = false;
+  }
+
+  private toggleMobilePicker(): void {
+    if (this.mobilePickerOpen && this.mobilePickerCellIndex === undefined) {
       this.closeMobilePicker();
       return;
     }
-    this.mobilePickerSlot = slot;
-    this.mobilePrimaryBtn.setAttribute(
-      'aria-expanded',
-      String(slot === 'left'),
-    );
-    this.mobileSecondaryBtn.setAttribute(
-      'aria-expanded',
-      String(slot === 'right'),
-    );
+    const prevIdx = this.mobilePickerCellIndex;
+    if (prevIdx !== undefined) {
+      this.cellElements[prevIdx]?.classList.remove('picker_target');
+    }
+    this.mobilePickerOpen = true;
+    this.mobilePickerCellIndex = undefined;
+    this.mobilePrimaryBtn.setAttribute('aria-expanded', 'true');
     this.renderMobilePicker();
     this.mobilePickerEl.hidden = false;
   }
@@ -1198,10 +1215,7 @@ export class BoardBuilderController {
 
     const leftId: AnyBrush =
       this.mode === 'VIEW' ? this.viewBindings.left : this.boardBindings.left;
-    const rightId: AnyBrush =
-      this.mode === 'VIEW' ? this.viewBindings.right : this.boardBindings.right;
     const leftSpec = this.getBrushSpec(leftId);
-    const rightSpec = this.getBrushSpec(rightId);
 
     this.mobilePrimaryBtn.replaceChildren(
       this.buildSwatchElement(leftSpec),
@@ -1211,28 +1225,20 @@ export class BoardBuilderController {
       'aria-label',
       `Tap element: ${leftSpec.label}`,
     );
-    this.mobileSecondaryBtn.replaceChildren(
-      this.buildSwatchElement(rightSpec),
-      this.win.document.createTextNode('Hold'),
-    );
-    this.mobileSecondaryBtn.setAttribute(
-      'aria-label',
-      `Hold element: ${rightSpec.label}`,
-    );
 
-    if (this.mobilePickerSlot !== undefined) {
+    if (this.mobilePickerOpen) {
       this.renderMobilePicker();
     }
   }
 
   private renderMobilePicker(): void {
-    const slot = this.mobilePickerSlot;
-    if (!slot) return;
+    if (!this.mobilePickerOpen) return;
     const isView = this.mode === 'VIEW';
     const brushes: BrushSpec[] = isView ? VIEW_BRUSHES : BOARD_BRUSHES;
-    const activeId: AnyBrush = isView
-      ? this.viewBindings[slot]
-      : this.boardBindings[slot];
+    const targetIdx = this.mobilePickerCellIndex;
+    const activeLeftId: AnyBrush = isView
+      ? this.viewBindings.left
+      : this.boardBindings.left;
     const doc = this.win.document;
     const grid = doc.createElement('div');
     grid.className = isView ? 'builder_palette view_mode' : 'builder_palette';
@@ -1248,13 +1254,20 @@ export class BoardBuilderController {
       }
       prevGroup = brush.group;
 
+      const isActive =
+        targetIdx !== undefined
+          ? brush.id === 'START'
+            ? this.isBrushActiveOnCell('START', targetIdx)
+            : brush.id === this.getBrushForCell(targetIdx)
+          : brush.id === activeLeftId;
+
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.className =
         brush.group === 'count'
           ? 'builder_brush builder_brush_count'
           : 'builder_brush';
-      btn.setAttribute('aria-pressed', String(brush.id === activeId));
+      btn.setAttribute('aria-pressed', String(isActive));
       btn.appendChild(this.buildSwatchElement(brush));
       if (brush.group !== 'count') {
         const label = doc.createElement('span');
@@ -1262,13 +1275,36 @@ export class BoardBuilderController {
         btn.appendChild(label);
       }
       btn.addEventListener('click', () => {
-        if (this.mode === 'VIEW') {
-          this.viewBindings[slot] = brush.id as ViewBrush;
+        if (targetIdx !== undefined) {
+          if (brush.id !== 'START') {
+            if (this.mode === 'VIEW') {
+              this.viewBindings.left = brush.id as ViewBrush;
+            } else {
+              this.boardBindings.left = brush.id as BoardBrush;
+            }
+          }
+          const alreadyActive =
+            brush.id === 'START'
+              ? this.isBrushActiveOnCell('START', targetIdx)
+              : brush.id === this.getBrushForCell(targetIdx);
+          if (!alreadyActive) {
+            this.applyBrushToCell(targetIdx, brush.id, false);
+            this.pushUrlState();
+            if (this.mode === 'VIEW') {
+              this.runViewAnalysis();
+            } else {
+              this.scheduleAnalysis();
+            }
+          }
         } else {
-          this.boardBindings[slot] = brush.id as BoardBrush;
+          if (this.mode === 'VIEW') {
+            this.viewBindings.left = brush.id as ViewBrush;
+          } else {
+            this.boardBindings.left = brush.id as BoardBrush;
+          }
         }
-        this.renderPalette();
         this.closeMobilePicker();
+        this.renderPalette();
       });
       grid.appendChild(btn);
     }
@@ -1501,18 +1537,8 @@ export class BoardBuilderController {
       const timer = setTimeout(() => {
         if (!this.touchPressState) return;
         this.touchPressState.longPressFired = true;
-        const brush: AnyBrush =
-          this.mode === 'VIEW'
-            ? this.viewBindings.right
-            : this.boardBindings.right;
-        const erase = this.isBrushActiveOnCell(brush, idx);
-        this.applyBrushToCell(idx, brush, erase);
-        this.pushUrlState();
-        if (this.mode === 'VIEW') {
-          this.runViewAnalysis();
-        } else {
-          this.scheduleAnalysis();
-        }
+        this.win.navigator?.vibrate?.(10);
+        this.openMobilePickerForCell(idx);
       }, delay);
       this.touchPressState = {
         idx,
@@ -1639,7 +1665,11 @@ export class BoardBuilderController {
       case 'WALL':
         return !!cell.isWall;
       case 'OPEN':
-        return !cell.isWall && cell.openState === OpenState.OPENED;
+        return (
+          !cell.isWall &&
+          (cell.openState === OpenState.OPENED ||
+            (cell.isMine && cell.openState === OpenState.FLAGGED))
+        );
       case 'FLAG':
         return !cell.isWall && cell.openState === OpenState.FLAGGED;
       case 'START':
@@ -1727,14 +1757,24 @@ export class BoardBuilderController {
           if (cell.openState === OpenState.OPENED) {
             cell.openState = OpenState.CLOSED;
             changed = true;
-          }
-        } else if (!cell.isWall && !cell.isMine) {
-          if (cell.openState !== OpenState.OPENED) {
-            cell.openState = OpenState.OPENED;
+          } else if (cell.isMine && cell.openState === OpenState.FLAGGED) {
+            cell.openState = OpenState.CLOSED;
             changed = true;
           }
-          if (this.autoFloodZeros && this.countAdjacentMines(x, y) === 0) {
-            if (this.floodOpenZeros(x, y)) changed = true;
+        } else if (!cell.isWall) {
+          if (cell.isMine) {
+            if (cell.openState !== OpenState.FLAGGED) {
+              cell.openState = OpenState.FLAGGED;
+              changed = true;
+            }
+          } else {
+            if (cell.openState !== OpenState.OPENED) {
+              cell.openState = OpenState.OPENED;
+              changed = true;
+            }
+            if (this.autoFloodZeros && this.countAdjacentMines(x, y) === 0) {
+              if (this.floodOpenZeros(x, y)) changed = true;
+            }
           }
         }
         break;
@@ -1930,6 +1970,15 @@ export class BoardBuilderController {
         target.type !== 'checkbox' &&
         target.type !== 'radio');
     if (isTextInput) {
+      return;
+    }
+    if (
+      e.key === 'Escape' &&
+      this.mobilePickerOpen &&
+      !this.callbacks.hasOpenOverlay()
+    ) {
+      e.preventDefault();
+      this.closeMobilePicker();
       return;
     }
     if (
@@ -2303,6 +2352,9 @@ export class BoardBuilderController {
         const y = Math.floor(i / this.width);
 
         el.className = 'cell';
+        if (this.mobilePickerCellIndex === i) {
+          el.classList.add('picker_target');
+        }
         el.textContent = '';
         delete el.dataset['count'];
         el.removeAttribute('data-prob');
@@ -2385,6 +2437,9 @@ export class BoardBuilderController {
       if (!cell.isWall && cell.isMine) mineCount++;
 
       el.className = 'cell';
+      if (this.mobilePickerCellIndex === i) {
+        el.classList.add('picker_target');
+      }
       el.textContent = '';
       delete el.dataset['count'];
       el.removeAttribute('data-prob');
@@ -2426,7 +2481,15 @@ export class BoardBuilderController {
               }
             }
           } else {
-            if (cell.isMine) {
+            if (isFlagged) {
+              if (!cell.isMine) {
+                el.classList.add('wrong');
+                if (adj > 0) {
+                  el.classList.add('translucent_count');
+                  el.dataset['count'] = String(adj);
+                }
+              }
+            } else if (cell.isMine) {
               el.classList.add('mine');
             } else if (adj > 0) {
               el.classList.add('translucent_count');

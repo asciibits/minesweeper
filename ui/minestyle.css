@@ -3603,7 +3603,8 @@ body.builder-mode #minefield .cell.flagged.translucent_count::before {
   opacity: 0.25;
 }
 
-body.builder-mode #minefield .cell.selected::after {
+body.builder-mode #minefield .cell.selected::after,
+body.builder-mode #minefield .cell.picker_target::after {
   content: '';
   position: absolute;
   inset: 0;
