@@ -1027,6 +1027,32 @@ export class BoardHunter {
 if (Symbol.dispose) BoardHunter.prototype[Symbol.dispose] = BoardHunter.prototype.free;
 
 /**
+ * Pipeline stage where diagnostic limits were exhausted, if any.
+ * @enum {0 | 1 | 2 | 3}
+ */
+export const BudgetPhase = Object.freeze({
+    /**
+     * All stages completed within the configured limits.
+     */
+    None: 0, "0": "None",
+    /**
+     * Limits expired while checking whether a connected component is satisfiable.
+     */
+    ComponentCheck: 1, "1": "ComponentCheck",
+    /**
+     * A contradiction was proven, and limits expired while shrinking its conflict set with
+     * QuickXplain (`status()` remains `Contradiction` and the conflict has `is_minimal() ==
+     * false`).
+     */
+    MusShrinking: 2, "2": "MusShrinking",
+    /**
+     * All components were individually satisfiable, and limits expired while computing global
+     * mine-count bounds or verifying reachability.
+     */
+    GlobalMineCount: 3, "3": "GlobalMineCount",
+});
+
+/**
  * A cell input pairing its [`Point`] coordinate with its [`CellValue`].
  */
 export class Cell {
@@ -1361,6 +1387,98 @@ export const ChordStrategy = Object.freeze({
      * opens.
      */
     Aggressive: 3, "3": "Aggressive",
+});
+
+/**
+ * Configuration for `MineField.diagnose_invalid_with_options()`.
+ *
+ * By default (`include_mines_as_suspect = false`), explicit `Mine` cells are treated as fixed
+ * ground truth matching `MineField`'s contract. Set `with_include_mines_as_suspect(true)` in
+ * editor/debugging tools where user-entered mines may themselves be incorrect.
+ */
+export class DiagnoseOptions {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        DiagnoseOptionsFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_diagnoseoptions_free(ptr, 0);
+    }
+    /**
+     * Returns whether explicit `Mine` cells are treated as suspect constraints.
+     * @returns {boolean}
+     */
+    include_mines_as_suspect() {
+        const ret = wasm.diagnoseoptions_include_mines_as_suspect(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Creates default diagnostic options (`include_mines_as_suspect = false`, unlimited budget).
+     */
+    constructor() {
+        const ret = wasm.diagnoseoptions_new();
+        this.__wbg_ptr = ret;
+        DiagnoseOptionsFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Controls whether explicit `Mine` cells may be removed as suspect constraints during MUS
+     * extraction.
+     * @param {boolean} include
+     */
+    with_include_mines_as_suspect(include) {
+        wasm.diagnoseoptions_with_include_mines_as_suspect(this.__wbg_ptr, include);
+    }
+    /**
+     * Applies work and duration limits bounding diagnostic search.
+     * @param {SolveLimits} limits
+     */
+    with_limits(limits) {
+        _assertClass(limits, SolveLimits);
+        wasm.diagnoseoptions_with_limits(this.__wbg_ptr, limits.__wbg_ptr);
+    }
+    /**
+     * Bounds diagnostic search duration in milliseconds.
+     * @param {number} max_duration_ms
+     */
+    with_max_duration_ms(max_duration_ms) {
+        const ret = wasm.diagnoseoptions_with_max_duration_ms(this.__wbg_ptr, max_duration_ms);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+}
+if (Symbol.dispose) DiagnoseOptions.prototype[Symbol.dispose] = DiagnoseOptions.prototype.free;
+
+/**
+ * High-level classification returned by `InvalidDiagnosis.status()`.
+ * @enum {0 | 1 | 2 | 3}
+ */
+export const DiagnosisStatus = Object.freeze({
+    /**
+     * No local, partition-level, or global mine-count contradiction exists.
+     */
+    Valid: 0, "0": "Valid",
+    /**
+     * One or more connected frontier components are unsatisfiable; inspect `conflicts()`.
+     *
+     * If limits expired during QuickXplain shrinking, `status()` remains `Contradiction`,
+     * `budget_phase()` reports `BudgetPhase.MusShrinking`, and the affected conflict has
+     * `is_minimal() == false`.
+     */
+    Contradiction: 1, "1": "Contradiction",
+    /**
+     * Every connected component is individually satisfiable, but no combination of valid
+     * partition mine counts plus exterior unknowns can match `required_mines()`.
+     */
+    GlobalMineCount: 2, "2": "GlobalMineCount",
+    /**
+     * Work or duration limits expired before any contradiction was proven.
+     */
+    BudgetExhausted: 3, "3": "BudgetExhausted",
 });
 
 /**
@@ -1753,6 +1871,42 @@ export class Game {
         var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * Runs an on-demand diagnostic to isolate minimal unsatisfiable clue sets (MUS) or
+     * global mine-count contradictions.
+     *
+     * Unlike the fast `invalid_cells()`, this uses partition isolation, a layered solver
+     * oracle (unit propagation -> `Pair` -> exact partition backtracking), and QuickXplain
+     * shrinking. See `DiagnoseOptions`, `DiagnosisStatus`, and `InvalidConflict` for mine
+     * semantics, non-uniqueness, and multiple-conflict caveats.
+     * @returns {InvalidDiagnosis}
+     */
+    diagnose_invalid() {
+        const ret = wasm.game_diagnose_invalid(this.__wbg_ptr);
+        return InvalidDiagnosis.__wrap(ret);
+    }
+    /**
+     * Like `diagnose_invalid()`, configured by `options`.
+     * @param {DiagnoseOptions} options
+     * @returns {InvalidDiagnosis}
+     */
+    diagnose_invalid_with_options(options) {
+        _assertClass(options, DiagnoseOptions);
+        const ret = wasm.game_diagnose_invalid_with_options(this.__wbg_ptr, options.__wbg_ptr);
+        return InvalidDiagnosis.__wrap(ret);
+    }
+    /**
+     * Like `diagnose_invalid()`, bounded to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @returns {InvalidDiagnosis}
+     */
+    diagnose_invalid_with_timeout(timeout_ms) {
+        const ret = wasm.game_diagnose_invalid_with_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return InvalidDiagnosis.__wrap(ret[0]);
     }
     /**
      * Returns the grid dimensions.
@@ -2188,7 +2342,8 @@ export class Game {
         return MineField.__wrap(ret);
     }
     /**
-     * Returns all contradictory opened cell [`Point`] coordinates.
+     * Returns deduplicated contradictory opened cell [`Point`] coordinates, including
+     * multi-cell contradictions reachable via basic unit propagation.
      * @returns {Point[]}
      */
     invalid_cells() {
@@ -3731,6 +3886,178 @@ export class InferredValue {
 if (Symbol.dispose) InferredValue.prototype[Symbol.dispose] = InferredValue.prototype.free;
 
 /**
+ * A single isolated contradiction inside one connected frontier component.
+ *
+ * # Subtle Cases
+ * - **Non-uniqueness:** A component can admit multiple valid MUS sets; QuickXplain returns one.
+ * - **Multiple conflicts in one component:** At most one MUS is returned per unsatisfiable
+ *   component. Re-run diagnosis after fixing/clearing a cell in `clues()` to uncover any remaining
+ *   overlapping conflicts.
+ * - **Partial results on budget exhaustion:** If `is_minimal()` is `false`, `clues()` is still
+ *   unsatisfiable, but may contain extra cells because shrinking stopped early.
+ */
+export class InvalidConflict {
+    static __wrap(ptr) {
+        const obj = Object.create(InvalidConflict.prototype);
+        obj.__wbg_ptr = ptr;
+        InvalidConflictFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        InvalidConflictFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_invalidconflict_free(ptr, 0);
+    }
+    /**
+     * Conflicting clue coordinates (plus suspect `Mine` cells when
+     * `include_mines_as_suspect` is `true`). When `is_minimal()` is `true`, modifying or clearing
+     * any single cell in `clues()` resolves this contradiction.
+     * @returns {Point[]}
+     */
+    clues() {
+        const ret = wasm.invalidconflict_clues(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Returns `true` if clearing all cells in `clues()` still leaves a *disjoint* conflict in
+     * the same connected component.
+     * @returns {boolean}
+     */
+    has_additional_conflicts() {
+        const ret = wasm.invalidconflict_has_additional_conflicts(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Returns `true` when `clues()` was proven strictly minimal within budget.
+     * @returns {boolean}
+     */
+    is_minimal() {
+        const ret = wasm.invalidconflict_is_minimal(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Subset of `clues()` that are explicit `Mine` cells (non-empty only when
+     * `include_mines_as_suspect` is `true`).
+     * @returns {Point[]}
+     */
+    suspect_mines() {
+        const ret = wasm.invalidconflict_suspect_mines(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Cell coordinates where basic unit propagation directly collided, when available.
+     * @returns {Point[]}
+     */
+    witness_cells() {
+        const ret = wasm.invalidconflict_witness_cells(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+}
+if (Symbol.dispose) InvalidConflict.prototype[Symbol.dispose] = InvalidConflict.prototype.free;
+
+/**
+ * Diagnostic report returned by `MineField.diagnose_invalid*()`.
+ */
+export class InvalidDiagnosis {
+    static __wrap(ptr) {
+        const obj = Object.create(InvalidDiagnosis.prototype);
+        obj.__wbg_ptr = ptr;
+        InvalidDiagnosisFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        InvalidDiagnosisFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_invaliddiagnosis_free(ptr, 0);
+    }
+    /**
+     * Pipeline stage where work or duration limits expired, or `BudgetPhase.None`.
+     * @returns {BudgetPhase}
+     */
+    budget_phase() {
+        const ret = wasm.invaliddiagnosis_budget_phase(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Isolated conflicts (one per unsatisfiable connected component).
+     * @returns {InvalidConflict[]}
+     */
+    conflicts() {
+        const ret = wasm.invaliddiagnosis_conflicts(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Returns `true` when no contradiction was found.
+     * @returns {boolean}
+     */
+    is_valid() {
+        const ret = wasm.invaliddiagnosis_is_valid(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Maximum achievable total mines when available (populated for both
+     * `DiagnosisStatus.Valid` and `DiagnosisStatus.GlobalMineCount`).
+     * @returns {number | undefined}
+     */
+    max_possible_mines() {
+        const ret = wasm.invaliddiagnosis_max_possible_mines(this.__wbg_ptr);
+        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    }
+    /**
+     * Minimum achievable total mines when available (populated for both
+     * `DiagnosisStatus.Valid` and `DiagnosisStatus.GlobalMineCount`).
+     * @returns {number | undefined}
+     */
+    min_possible_mines() {
+        const ret = wasm.invaliddiagnosis_min_possible_mines(this.__wbg_ptr);
+        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    }
+    /**
+     * Configured total mine count when `status() == DiagnosisStatus.GlobalMineCount`.
+     * @returns {number | undefined}
+     */
+    required_mines() {
+        const ret = wasm.invaliddiagnosis_required_mines(this.__wbg_ptr);
+        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    }
+    /**
+     * Overall diagnostic status.
+     * @returns {DiagnosisStatus}
+     */
+    status() {
+        const ret = wasm.invaliddiagnosis_status(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Returns `true` if any stage hit its configured work or duration limit.
+     * @returns {boolean}
+     */
+    timed_out() {
+        const ret = wasm.invaliddiagnosis_timed_out(this.__wbg_ptr);
+        return ret !== 0;
+    }
+}
+if (Symbol.dispose) InvalidDiagnosis.prototype[Symbol.dispose] = InvalidDiagnosis.prototype.free;
+
+/**
  * Controls how finely complex deductions are attributed into [`DifficultyLevel`] tiers.
  * @enum {0 | 1}
  */
@@ -3832,6 +4159,42 @@ export class MineField {
         var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * Runs an on-demand diagnostic to isolate minimal unsatisfiable clue sets (MUS) or
+     * global mine-count contradictions.
+     *
+     * Unlike the fast `invalid_cells()`, this uses partition isolation, a layered solver
+     * oracle (unit propagation -> `Pair` -> exact partition backtracking), and QuickXplain
+     * shrinking. See `DiagnoseOptions`, `DiagnosisStatus`, and `InvalidConflict` for mine
+     * semantics, non-uniqueness, and multiple-conflict caveats.
+     * @returns {InvalidDiagnosis}
+     */
+    diagnose_invalid() {
+        const ret = wasm.minefield_diagnose_invalid(this.__wbg_ptr);
+        return InvalidDiagnosis.__wrap(ret);
+    }
+    /**
+     * Like `diagnose_invalid()`, configured by `options`.
+     * @param {DiagnoseOptions} options
+     * @returns {InvalidDiagnosis}
+     */
+    diagnose_invalid_with_options(options) {
+        _assertClass(options, DiagnoseOptions);
+        const ret = wasm.minefield_diagnose_invalid_with_options(this.__wbg_ptr, options.__wbg_ptr);
+        return InvalidDiagnosis.__wrap(ret);
+    }
+    /**
+     * Like `diagnose_invalid()`, bounded to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @returns {InvalidDiagnosis}
+     */
+    diagnose_invalid_with_timeout(timeout_ms) {
+        const ret = wasm.minefield_diagnose_invalid_with_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return InvalidDiagnosis.__wrap(ret[0]);
     }
     /**
      * Returns the grid dimensions.
@@ -4003,7 +4366,8 @@ export class MineField {
         return v1;
     }
     /**
-     * Returns all contradictory opened cell [`Point`] coordinates.
+     * Returns deduplicated contradictory opened cell [`Point`] coordinates, including
+     * multi-cell contradictions reachable via basic unit propagation.
      * @returns {Point[]}
      */
     invalid_cells() {
@@ -4662,6 +5026,10 @@ function __wbg_get_imports() {
             const ret = result;
             return ret;
         },
+        __wbg_invalidconflict_new: function(arg0) {
+            const ret = InvalidConflict.__wrap(arg0);
+            return ret;
+        },
         __wbg_length_186163212ffe79c3: function(arg0) {
             const ret = arg0.length;
             return ret;
@@ -4752,6 +5120,9 @@ const CellProbabilityFinalization = (typeof FinalizationRegistry === 'undefined'
 const CellValueFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_cellvalue_free(ptr, 1));
+const DiagnoseOptionsFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_diagnoseoptions_free(ptr, 1));
 const DimensionsFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_dimensions_free(ptr, 1));
@@ -4788,6 +5159,12 @@ const InferenceStatsFinalization = (typeof FinalizationRegistry === 'undefined')
 const InferredValueFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_inferredvalue_free(ptr, 1));
+const InvalidConflictFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_invalidconflict_free(ptr, 1));
+const InvalidDiagnosisFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_invaliddiagnosis_free(ptr, 1));
 const MineFieldFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_minefield_free(ptr, 1));

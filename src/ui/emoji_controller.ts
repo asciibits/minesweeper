@@ -235,8 +235,19 @@ export class EmojiController {
     for (const {anim, el} of this.staticLottieAnimations) {
       const inSettings = el.closest('#settings_menu.active') !== null;
       const inHelp = el.closest('dialog[open]') !== null;
-      if (!this.win.document.hidden && (inSettings || inHelp)) {
-        anim.resize();
+      const isVisible =
+        !this.win.document.hidden &&
+        (inSettings || inHelp) &&
+        el.getClientRects().length > 0;
+      if (isVisible) {
+        const canvas = el.querySelector('canvas');
+        if (canvas && (canvas.width === 0 || canvas.height === 0)) {
+          // Lottie caches internal OffscreenCanvas dimensions at load time;
+          // recreate hidden-initialized animations once visible.
+          this.staticLottieEnabled = undefined;
+          this.syncStaticEmojiAnimations();
+          return;
+        }
         anim.play();
       } else {
         anim.pause();

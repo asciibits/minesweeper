@@ -1854,6 +1854,8 @@ body.mobile_controls #header #reset {
   display: flex;
   align-items: center;
   gap: 0.6rem;
+  width: 0;
+  min-width: 100%;
   margin: 0.35rem 0 0.6rem 0;
   padding: 0 0.4rem;
 }
@@ -1867,6 +1869,9 @@ body.mobile_controls #header #reset {
 }
 
 .board_stats {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: break-word;
   font-family:
     system-ui,
     -apple-system,
@@ -3603,10 +3608,21 @@ body.builder-mode #minefield_board {
   color: var(--n8-color);
 }
 
-/* Highlight contradictory opened cells in View Mode. */
+/* Highlight contradictory cells in Visible State mode. */
 body.builder-mode.builder-view-mode .minefield .cell.invalid_cell {
-  background: rgba(217, 48, 37, 0.28);
+  background: rgba(217, 48, 37, 0.08);
+  outline: 2px dashed rgba(217, 48, 37, 0.72);
+  outline-offset: -2px;
+}
+
+body.builder-mode.builder-view-mode .minefield .cell.invalid_mine {
+  background: rgba(217, 48, 37, 0.24);
   box-shadow: inset 0 0 0 2px #d93025;
+}
+
+body.builder-mode.builder-view-mode .minefield .cell.invalid_witness {
+  background: rgba(217, 48, 37, 0.36);
+  box-shadow: inset 0 0 0 3px #b31412;
 }
 
 .builder_brush_badges {

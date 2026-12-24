@@ -1078,12 +1078,40 @@
                 </li>
                 <li>
                   <strong>Invalid:</strong> The board is
-                  <em>provably</em> inconsistent &mdash; contradictory opened
-                  cells are highlighted in red (or no solution exists for the
-                  selected mine count). You can keep editing or share the
-                  editable <em>Builder link</em>, while
-                  <em>Mine Layout</em> conversion, <em>Play</em>, and playable
-                  links are disabled.
+                  <em>provably</em> inconsistent &mdash; either cells conflict
+                  with each other or no solution exists for the selected mine
+                  count. You can keep editing or share the editable
+                  <em>Builder link</em>, while <em>Mine Layout</em> conversion,
+                  <em>Play</em>, and playable links are disabled.
+                  <ul>
+                    <li>
+                      <strong>Bold solid red outline (conflict point):</strong>
+                      Where neighboring constraints collide. Always verify this
+                      cell&rsquo;s value first if you are transcribing or
+                      reviewing an imported board.
+                    </li>
+                    <li>
+                      <strong>Dashed outline (supporting cells):</strong>
+                      Together with the bold cell, these form a minimal
+                      inconsistent set &mdash; work back through them until you
+                      spot the error. Changing or clearing at least one
+                      highlighted cell resolves that conflict.
+                    </li>
+                    <li>
+                      <strong>Suspect mine:</strong> An explicit mine cell that
+                      conflicts with surrounding mine counts.
+                    </li>
+                    <li>
+                      <strong>More conflicts remain:</strong> When a single
+                      region has multiple mistakes, fixing one reveals the next.
+                    </li>
+                    <li>
+                      <strong>Mine-count mismatch:</strong> When all cell
+                      numbers agree but the total mine count is impossible, the
+                      status line shows the exact valid range so you can adjust
+                      <strong>Mines</strong> directly.
+                    </li>
+                  </ul>
                 </li>
                 <li>
                   <strong>Unverified (solver timed out):</strong> The solver

@@ -87,6 +87,20 @@ export interface AnalyzeBoardResponse {
   needsPhase2: boolean;
 }
 
+export interface ViewConflictInfo {
+  cells: number[];
+  witnesses: number[];
+  suspectMines: number[];
+  isMinimal: boolean;
+  hasAdditionalConflicts: boolean;
+}
+
+export type ViewDiagnosisStatus =
+  'valid' | 'contradiction' | 'global_mine_count' | 'budget_exhausted';
+
+export type ViewBudgetPhase =
+  'none' | 'component_check' | 'mus_shrinking' | 'global_mine_count';
+
 export interface AnalyzeViewResponse {
   type: 'ANALYZE_VIEW';
   jobId: number;
@@ -94,8 +108,13 @@ export interface AnalyzeViewResponse {
   ok: boolean;
   minFound: number;
   maxFound: number;
+  hardMin?: number;
+  hardMax?: number;
   boundsExact: boolean;
   invalidIndices: number[];
+  diagnosisStatus?: ViewDiagnosisStatus;
+  budgetPhase?: ViewBudgetPhase;
+  conflicts?: ViewConflictInfo[];
   clampedMineCount: number;
   status: 'valid' | 'invalid' | 'unknown';
   safeCount: number;

@@ -803,25 +803,31 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await builderCell(page, 5).click();
     await expect(builderCell(page, 5)).toHaveClass(/\bopen\b/);
     await expect(builderCell(page, 5)).toHaveText('1');
-    // On 4x4 with (1,1)=1, valid mine count is 1..8.
-    await expect(page.locator('#mines')).toHaveAttribute('min', '1');
-    await expect(page.locator('#mines')).toHaveAttribute('max', '8');
-    await expect(page.locator('#mines')).toHaveValue('1');
-    await expect(page.locator('#builder_toggle_btn')).toBeEnabled();
-    await expect(page.locator('#board_stats')).toContainText('Valid');
+    // On 4x4 with (1,1)=1, physical range is 0..15 and valid mine range is 1..8.
+    await expect(page.locator('#mines')).toHaveAttribute('min', '0');
+    await expect(page.locator('#mines')).toHaveAttribute('max', '15');
+    await expect(page.locator('#mines')).toHaveValue('0');
+    await expect(page.locator('#builder_toggle_btn')).toBeDisabled();
+    await expect(page.locator('#board_stats')).toContainText(
+      'Invalid · 0 mines requested · Valid range: 1–8',
+    );
     expect(new URL(page.url()).searchParams.get('view')).toBeTruthy();
 
-    // Entering out-of-range mine count clamps to [1, 8].
-    await page.locator('#mines').fill('0');
-    await page.locator('#mines').dispatchEvent('change');
-    await expect(page.locator('#mines')).toHaveValue('1');
+    // Entering out-of-range mine count stays editable and reports GlobalMineCount.
     await page.locator('#mines').fill('15');
     await page.locator('#mines').dispatchEvent('change');
-    await expect(page.locator('#mines')).toHaveValue('8');
-    // Set mines = 1 so exterior corner (3,3) is inferred safe.
+    await expect(page.locator('#mines')).toHaveValue('15');
+    await expect(page.locator('#board_stats')).toContainText(
+      'Invalid · 15 mines requested · Valid range: 1–8',
+    );
+    // Set mines = 1 so the board becomes valid and exterior corner (3,3) is inferred safe.
     await page.locator('#mines').fill('1');
     await page.locator('#mines').dispatchEvent('change');
     await expect(page.locator('#mines')).toHaveValue('1');
+    await expect(page.locator('#board_stats')).toContainText(
+      'Valid · Mines: 1 (range 1–8)',
+    );
+    await expect(page.locator('#builder_toggle_btn')).toBeEnabled();
 
     // Place a player flag on (3,3) (inferred safe; flags are NOT mines).
     await page
@@ -847,8 +853,12 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await builderCell(page, 1).click();
     await builderCell(page, 4).click();
 
-    await expect(builderCell(page, 0)).toHaveClass(/\binvalid_cell\b/);
-    await expect(page.locator('#board_stats')).toContainText('Invalid board');
+    await expect(builderCell(page, 0)).toHaveClass(
+      /\b(invalid_witness|invalid_cell)\b/,
+    );
+    await expect(page.locator('#board_stats')).toContainText(
+      /Invalid · Conflict/,
+    );
     await expect(page.locator('#builder_mode_board')).toBeDisabled();
     await expect(
       page.locator('label[for="builder_mode_board"]'),
@@ -879,7 +889,9 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     const invalidUrl = page.url();
     await page.goto(invalidUrl);
     await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
-    await expect(builderCell(page, 0)).toHaveClass(/\binvalid_cell\b/);
+    await expect(builderCell(page, 0)).toHaveClass(
+      /\b(invalid_witness|invalid_cell)\b/,
+    );
     await expect(page.locator('#builder_mode_board')).toBeDisabled();
     await expect(page.locator('#builder_toggle_btn')).toBeDisabled();
     await expect(page.locator('#builder_exit_btn')).toBeDisabled();

@@ -412,6 +412,31 @@ export class BoardHunter {
 }
 
 /**
+ * Pipeline stage where diagnostic limits were exhausted, if any.
+ */
+export enum BudgetPhase {
+    /**
+     * All stages completed within the configured limits.
+     */
+    None = 0,
+    /**
+     * Limits expired while checking whether a connected component is satisfiable.
+     */
+    ComponentCheck = 1,
+    /**
+     * A contradiction was proven, and limits expired while shrinking its conflict set with
+     * QuickXplain (`status()` remains `Contradiction` and the conflict has `is_minimal() ==
+     * false`).
+     */
+    MusShrinking = 2,
+    /**
+     * All components were individually satisfiable, and limits expired while computing global
+     * mine-count bounds or verifying reachability.
+     */
+    GlobalMineCount = 3,
+}
+
+/**
  * A cell input pairing its [`Point`] coordinate with its [`CellValue`].
  */
 export class Cell {
@@ -570,6 +595,66 @@ export enum ChordStrategy {
      * opens.
      */
     Aggressive = 3,
+}
+
+/**
+ * Configuration for `MineField.diagnose_invalid_with_options()`.
+ *
+ * By default (`include_mines_as_suspect = false`), explicit `Mine` cells are treated as fixed
+ * ground truth matching `MineField`'s contract. Set `with_include_mines_as_suspect(true)` in
+ * editor/debugging tools where user-entered mines may themselves be incorrect.
+ */
+export class DiagnoseOptions {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Returns whether explicit `Mine` cells are treated as suspect constraints.
+     */
+    include_mines_as_suspect(): boolean;
+    /**
+     * Creates default diagnostic options (`include_mines_as_suspect = false`, unlimited budget).
+     */
+    constructor();
+    /**
+     * Controls whether explicit `Mine` cells may be removed as suspect constraints during MUS
+     * extraction.
+     */
+    with_include_mines_as_suspect(include: boolean): void;
+    /**
+     * Applies work and duration limits bounding diagnostic search.
+     */
+    with_limits(limits: SolveLimits): void;
+    /**
+     * Bounds diagnostic search duration in milliseconds.
+     */
+    with_max_duration_ms(max_duration_ms: number): void;
+}
+
+/**
+ * High-level classification returned by `InvalidDiagnosis.status()`.
+ */
+export enum DiagnosisStatus {
+    /**
+     * No local, partition-level, or global mine-count contradiction exists.
+     */
+    Valid = 0,
+    /**
+     * One or more connected frontier components are unsatisfiable; inspect `conflicts()`.
+     *
+     * If limits expired during QuickXplain shrinking, `status()` remains `Contradiction`,
+     * `budget_phase()` reports `BudgetPhase.MusShrinking`, and the affected conflict has
+     * `is_minimal() == false`.
+     */
+    Contradiction = 1,
+    /**
+     * Every connected component is individually satisfiable, but no combination of valid
+     * partition mine counts plus exterior unknowns can match `required_mines()`.
+     */
+    GlobalMineCount = 2,
+    /**
+     * Work or duration limits expired before any contradiction was proven.
+     */
+    BudgetExhausted = 3,
 }
 
 /**
@@ -747,6 +832,24 @@ export class Game {
      */
     cells(): BoardCell[];
     /**
+     * Runs an on-demand diagnostic to isolate minimal unsatisfiable clue sets (MUS) or
+     * global mine-count contradictions.
+     *
+     * Unlike the fast `invalid_cells()`, this uses partition isolation, a layered solver
+     * oracle (unit propagation -> `Pair` -> exact partition backtracking), and QuickXplain
+     * shrinking. See `DiagnoseOptions`, `DiagnosisStatus`, and `InvalidConflict` for mine
+     * semantics, non-uniqueness, and multiple-conflict caveats.
+     */
+    diagnose_invalid(): InvalidDiagnosis;
+    /**
+     * Like `diagnose_invalid()`, configured by `options`.
+     */
+    diagnose_invalid_with_options(options: DiagnoseOptions): InvalidDiagnosis;
+    /**
+     * Like `diagnose_invalid()`, bounded to `timeout_ms` milliseconds.
+     */
+    diagnose_invalid_with_timeout(timeout_ms: number): InvalidDiagnosis;
+    /**
      * Returns the grid dimensions.
      */
     dimensions(): Dimensions;
@@ -901,7 +1004,8 @@ export class Game {
      */
     into_mine_field(): MineField;
     /**
-     * Returns all contradictory opened cell [`Point`] coordinates.
+     * Returns deduplicated contradictory opened cell [`Point`] coordinates, including
+     * multi-cell contradictions reachable via basic unit propagation.
      */
     invalid_cells(): Point[];
     /**
@@ -1601,6 +1705,90 @@ export class InferredValue {
 }
 
 /**
+ * A single isolated contradiction inside one connected frontier component.
+ *
+ * # Subtle Cases
+ * - **Non-uniqueness:** A component can admit multiple valid MUS sets; QuickXplain returns one.
+ * - **Multiple conflicts in one component:** At most one MUS is returned per unsatisfiable
+ *   component. Re-run diagnosis after fixing/clearing a cell in `clues()` to uncover any remaining
+ *   overlapping conflicts.
+ * - **Partial results on budget exhaustion:** If `is_minimal()` is `false`, `clues()` is still
+ *   unsatisfiable, but may contain extra cells because shrinking stopped early.
+ */
+export class InvalidConflict {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Conflicting clue coordinates (plus suspect `Mine` cells when
+     * `include_mines_as_suspect` is `true`). When `is_minimal()` is `true`, modifying or clearing
+     * any single cell in `clues()` resolves this contradiction.
+     */
+    clues(): Point[];
+    /**
+     * Returns `true` if clearing all cells in `clues()` still leaves a *disjoint* conflict in
+     * the same connected component.
+     */
+    has_additional_conflicts(): boolean;
+    /**
+     * Returns `true` when `clues()` was proven strictly minimal within budget.
+     */
+    is_minimal(): boolean;
+    /**
+     * Subset of `clues()` that are explicit `Mine` cells (non-empty only when
+     * `include_mines_as_suspect` is `true`).
+     */
+    suspect_mines(): Point[];
+    /**
+     * Cell coordinates where basic unit propagation directly collided, when available.
+     */
+    witness_cells(): Point[];
+}
+
+/**
+ * Diagnostic report returned by `MineField.diagnose_invalid*()`.
+ */
+export class InvalidDiagnosis {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Pipeline stage where work or duration limits expired, or `BudgetPhase.None`.
+     */
+    budget_phase(): BudgetPhase;
+    /**
+     * Isolated conflicts (one per unsatisfiable connected component).
+     */
+    conflicts(): InvalidConflict[];
+    /**
+     * Returns `true` when no contradiction was found.
+     */
+    is_valid(): boolean;
+    /**
+     * Maximum achievable total mines when available (populated for both
+     * `DiagnosisStatus.Valid` and `DiagnosisStatus.GlobalMineCount`).
+     */
+    max_possible_mines(): number | undefined;
+    /**
+     * Minimum achievable total mines when available (populated for both
+     * `DiagnosisStatus.Valid` and `DiagnosisStatus.GlobalMineCount`).
+     */
+    min_possible_mines(): number | undefined;
+    /**
+     * Configured total mine count when `status() == DiagnosisStatus.GlobalMineCount`.
+     */
+    required_mines(): number | undefined;
+    /**
+     * Overall diagnostic status.
+     */
+    status(): DiagnosisStatus;
+    /**
+     * Returns `true` if any stage hit its configured work or duration limit.
+     */
+    timed_out(): boolean;
+}
+
+/**
  * Controls how finely complex deductions are attributed into [`DifficultyLevel`] tiers.
  */
 export enum LevelGranularity {
@@ -1646,6 +1834,24 @@ export class MineField {
      * Returns every [`BoardCell`] in row-major order.
      */
     cells(): BoardCell[];
+    /**
+     * Runs an on-demand diagnostic to isolate minimal unsatisfiable clue sets (MUS) or
+     * global mine-count contradictions.
+     *
+     * Unlike the fast `invalid_cells()`, this uses partition isolation, a layered solver
+     * oracle (unit propagation -> `Pair` -> exact partition backtracking), and QuickXplain
+     * shrinking. See `DiagnoseOptions`, `DiagnosisStatus`, and `InvalidConflict` for mine
+     * semantics, non-uniqueness, and multiple-conflict caveats.
+     */
+    diagnose_invalid(): InvalidDiagnosis;
+    /**
+     * Like `diagnose_invalid()`, configured by `options`.
+     */
+    diagnose_invalid_with_options(options: DiagnoseOptions): InvalidDiagnosis;
+    /**
+     * Like `diagnose_invalid()`, bounded to `timeout_ms` milliseconds.
+     */
+    diagnose_invalid_with_timeout(timeout_ms: number): InvalidDiagnosis;
     /**
      * Returns the grid dimensions.
      */
@@ -1720,7 +1926,8 @@ export class MineField {
      */
     inferred_safe_cells(): Point[];
     /**
-     * Returns all contradictory opened cell [`Point`] coordinates.
+     * Returns deduplicated contradictory opened cell [`Point`] coordinates, including
+     * multi-cell contradictions reachable via basic unit propagation.
      */
     invalid_cells(): Point[];
     /**
@@ -1993,6 +2200,7 @@ export interface InitOutput {
     readonly __wbg_cell_free: (a: number, b: number) => void;
     readonly __wbg_cellprobability_free: (a: number, b: number) => void;
     readonly __wbg_cellvalue_free: (a: number, b: number) => void;
+    readonly __wbg_diagnoseoptions_free: (a: number, b: number) => void;
     readonly __wbg_dimensions_free: (a: number, b: number) => void;
     readonly __wbg_frontiercell_free: (a: number, b: number) => void;
     readonly __wbg_game_free: (a: number, b: number) => void;
@@ -2015,6 +2223,8 @@ export interface InitOutput {
     readonly __wbg_huntprogress_free: (a: number, b: number) => void;
     readonly __wbg_inferencestats_free: (a: number, b: number) => void;
     readonly __wbg_inferredvalue_free: (a: number, b: number) => void;
+    readonly __wbg_invalidconflict_free: (a: number, b: number) => void;
+    readonly __wbg_invaliddiagnosis_free: (a: number, b: number) => void;
     readonly __wbg_minefield_free: (a: number, b: number) => void;
     readonly __wbg_point_free: (a: number, b: number) => void;
     readonly __wbg_set_dimensions_height: (a: number, b: number) => void;
@@ -2123,6 +2333,11 @@ export interface InitOutput {
     readonly cellvalue_to_string: (a: number) => [number, number];
     readonly cellvalue_unknown: () => number;
     readonly cellvalue_wall: () => number;
+    readonly diagnoseoptions_include_mines_as_suspect: (a: number) => number;
+    readonly diagnoseoptions_new: () => number;
+    readonly diagnoseoptions_with_include_mines_as_suspect: (a: number, b: number) => void;
+    readonly diagnoseoptions_with_limits: (a: number, b: number) => void;
+    readonly diagnoseoptions_with_max_duration_ms: (a: number, b: number) => [number, number];
     readonly dimensions_area: (a: number) => number;
     readonly dimensions_beginner: () => number;
     readonly dimensions_contains: (a: number, b: number) => number;
@@ -2147,6 +2362,9 @@ export interface InitOutput {
     readonly game_cell: (a: number, b: number) => [number, number, number];
     readonly game_cell_probability: (a: number, b: number) => [number, number, number];
     readonly game_cells: (a: number) => [number, number];
+    readonly game_diagnose_invalid: (a: number) => number;
+    readonly game_diagnose_invalid_with_options: (a: number, b: number) => number;
+    readonly game_diagnose_invalid_with_timeout: (a: number, b: number) => [number, number, number];
     readonly game_dimensions: (a: number) => number;
     readonly game_direct_basic_mines: (a: number) => [number, number];
     readonly game_ensure_mine: (a: number, b: number, c: any) => [number, number];
@@ -2317,12 +2535,28 @@ export interface InitOutput {
     readonly inferredvalue_is_safe: (a: number) => number;
     readonly inferredvalue_kind: (a: number) => number;
     readonly inferredvalue_level: (a: number) => number;
+    readonly invalidconflict_clues: (a: number) => [number, number];
+    readonly invalidconflict_has_additional_conflicts: (a: number) => number;
+    readonly invalidconflict_is_minimal: (a: number) => number;
+    readonly invalidconflict_suspect_mines: (a: number) => [number, number];
+    readonly invalidconflict_witness_cells: (a: number) => [number, number];
+    readonly invaliddiagnosis_budget_phase: (a: number) => number;
+    readonly invaliddiagnosis_conflicts: (a: number) => [number, number];
+    readonly invaliddiagnosis_is_valid: (a: number) => number;
+    readonly invaliddiagnosis_max_possible_mines: (a: number) => number;
+    readonly invaliddiagnosis_min_possible_mines: (a: number) => number;
+    readonly invaliddiagnosis_required_mines: (a: number) => number;
+    readonly invaliddiagnosis_status: (a: number) => number;
+    readonly invaliddiagnosis_timed_out: (a: number) => number;
     readonly minefield_calculate_probabilities: (a: number) => number;
     readonly minefield_calculate_probabilities_with_options: (a: number, b: number) => number;
     readonly minefield_calculate_probabilities_with_timeout: (a: number, b: number) => [number, number, number];
     readonly minefield_cell: (a: number, b: number) => [number, number, number];
     readonly minefield_cell_probability: (a: number, b: number) => [number, number, number];
     readonly minefield_cells: (a: number) => [number, number];
+    readonly minefield_diagnose_invalid: (a: number) => number;
+    readonly minefield_diagnose_invalid_with_options: (a: number, b: number) => number;
+    readonly minefield_diagnose_invalid_with_timeout: (a: number, b: number) => [number, number, number];
     readonly minefield_dimensions: (a: number) => number;
     readonly minefield_direct_basic_mines: (a: number) => [number, number];
     readonly minefield_exterior_cells: (a: number) => [number, number];

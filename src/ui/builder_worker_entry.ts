@@ -1,10 +1,14 @@
 import initWasm, {
   Board,
+  BudgetPhase,
   Cell,
   ChordStrategy,
+  DiagnoseOptions,
+  DiagnosisStatus,
   Dimensions,
   Hint,
   HintOptions,
+  InvalidDiagnosis,
   LevelGranularity,
   MineField,
   Point,
@@ -24,6 +28,9 @@ import {
   PlayPlayerHintResponse,
   PlayProbabilitiesRequest,
   PlayProbabilitiesResponse,
+  ViewBudgetPhase,
+  ViewConflictInfo,
+  ViewDiagnosisStatus,
 } from '../minesweeper/builder_worker.js';
 import {AutoPlayConfig} from '../minesweeper/game_engine.js';
 
@@ -253,32 +260,26 @@ function collectViewSolverCells(
   return {cells, exposedMines, wallCount, openedCount};
 }
 
-function checkMineCountFeasible(
-  width: number,
-  height: number,
-  cells: Cell[],
-  mineCount: number,
-  timeoutMs: number,
-): 'feasible' | 'infeasible' | 'unknown' {
-  let field: MineField | undefined;
-  let board: Board | undefined;
-  try {
-    field = MineField.from_cells(
-      new Dimensions(width, height),
-      mineCount,
-      cells,
-    );
-    board = field.sample_board_with_timeout(
-      timeoutMs,
-      (buf: Uint8Array<ArrayBuffer>) => globalThis.crypto.getRandomValues(buf),
-    );
-    return 'feasible';
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return msg.includes('No valid board') ? 'infeasible' : 'unknown';
-  } finally {
-    board?.free();
-    field?.free();
+function pointsToIndices(points: Point[], width: number): number[] {
+  const indices: number[] = [];
+  for (const p of points) {
+    indices.push(p.y * width + p.x);
+    p.free();
+  }
+  return indices;
+}
+
+function mapBudgetPhase(phase: BudgetPhase): ViewBudgetPhase {
+  switch (phase) {
+    case BudgetPhase.ComponentCheck:
+      return 'component_check';
+    case BudgetPhase.MusShrinking:
+      return 'mus_shrinking';
+    case BudgetPhase.GlobalMineCount:
+      return 'global_mine_count';
+    case BudgetPhase.None:
+    default:
+      return 'none';
   }
 }
 
@@ -293,231 +294,116 @@ function handleAnalyzeView(req: AnalyzeViewRequest): AnalyzeViewResponse {
     new Set(),
     false,
   );
+  const hardMin = initial.exposedMines;
+  const hardMax = Math.max(
+    hardMin,
+    size - initial.wallCount - initial.openedCount,
+  );
+  // Only clamp the editable mine count to [hardMin, hardMax] so users are
+  // never locked out of changing an invalid mine count.
+  const clampedMineCount = Math.min(Math.max(req.mineCount, hardMin), hardMax);
 
   let field: MineField | undefined;
-  let validField: MineField | undefined;
+  let diagOpts: DiagnoseOptions | undefined;
+  let diag: InvalidDiagnosis | undefined;
   let evalField: MineField | undefined;
   try {
     field = MineField.from_cells(
       new Dimensions(width, height),
-      undefined,
+      clampedMineCount,
       initial.cells,
     );
-    const invalidPoints = field.invalid_cells();
+    diagOpts = new DiagnoseOptions();
+    diagOpts.with_include_mines_as_suspect(true);
+    diagOpts.with_max_duration_ms(budget.boundsSearchBudgetMs);
+    diag = field.diagnose_invalid_with_options(diagOpts);
+
+    const rawStatus = diag.status();
+    const budgetPhase = mapBudgetPhase(diag.budget_phase());
+    const timedOut = diag.timed_out();
+
     const invalidIndices = new Set<number>();
-    for (const p of invalidPoints) {
-      invalidIndices.add(p.y * width + p.x);
-      p.free();
-    }
-
-    const validInfo =
-      invalidIndices.size > 0
-        ? collectViewSolverCells(viewCells, width, height, invalidIndices, true)
-        : initial;
-    if (invalidIndices.size > 0) {
-      validField = MineField.from_cells(
-        new Dimensions(width, height),
-        undefined,
-        validInfo.cells,
-      );
-    } else {
-      validField = field;
-    }
-
-    const hardMin = validInfo.exposedMines;
-    const hardMax = Math.max(
-      hardMin,
-      size - validInfo.wallCount - validInfo.openedCount,
-    );
-
-    // Solve without a mine-count constraint first so inferred mines/safe
-    // cells immediately tighten [lower, upper] before probing.
-    validField.solve_with_timeout(budget.boundsSearchBudgetMs);
-
-    const inferredMines = validField.inferred_mine_cells();
-    const inferredMineCount = inferredMines.length;
-    for (const p of inferredMines) p.free();
-
-    const inferredSafe = validField.inferred_safe_cells();
-    const inferredSafeCount = inferredSafe.length;
-    for (const p of inferredSafe) p.free();
-
-    let lower = Math.min(hardMax, hardMin + inferredMineCount);
-    let upper = Math.max(lower, hardMax - inferredSafeCount);
-
-    for (let y = 0, idx = 0; y < height; y++) {
-      for (let x = 0; x < width; x++, idx++) {
-        const c = viewCells[idx];
-        if (c.kind !== 'opened' || invalidIndices.has(idx)) continue;
-        let unknownNeighbors = 0;
-        let mineNeighbors = 0;
-        for (let dy = -1; dy <= 1; dy++) {
-          const ny = y + dy;
-          if (ny < 0 || ny >= height) continue;
-          for (let dx = -1; dx <= 1; dx++) {
-            if (dx === 0 && dy === 0) continue;
-            const nx = x + dx;
-            if (nx < 0 || nx >= width) continue;
-            const n = viewCells[ny * width + nx];
-            if (n.kind === 'mine') mineNeighbors++;
-            else if (n.kind === 'unknown' || n.kind === 'flag') {
-              unknownNeighbors++;
-            }
-          }
-        }
-        const remaining = c.adjacentMines - mineNeighbors;
-        if (remaining > 0) lower = Math.max(lower, hardMin + remaining);
-        if (unknownNeighbors - remaining > 0) {
-          upper = Math.min(upper, hardMax - (unknownNeighbors - remaining));
-        }
-      }
-    }
-    lower = Math.min(Math.max(lower, hardMin), hardMax);
-    upper = Math.max(Math.min(upper, hardMax), lower);
-
-    const deadline = Date.now() + budget.boundsSearchBudgetMs;
-    const cloneValid = () =>
-      collectViewSolverCells(viewCells, width, height, invalidIndices, true)
-        .cells;
-    let minFound = lower;
-    let maxFound = upper;
-    let boundsExact = true;
-
-    if (lower < upper && Date.now() < deadline) {
-      // Find a feasible seed inside [lower, upper] before binary-searching
-      // bounds, because feasibility is a convex interval rather than monotone
-      // from either endpoint.
-      let seed: number | undefined;
-      const candidates: number[] = [];
-      if (req.mineCount >= lower && req.mineCount <= upper) {
-        candidates.push(req.mineCount);
-      }
-      if (!candidates.includes(lower)) candidates.push(lower);
-      if (!candidates.includes(upper)) candidates.push(upper);
-      const midCandidate = (lower + upper) >> 1;
-      if (!candidates.includes(midCandidate)) candidates.push(midCandidate);
-
-      for (const c of candidates) {
-        if (Date.now() >= deadline) break;
-        const st = checkMineCountFeasible(
-          width,
-          height,
-          cloneValid(),
-          c,
-          budget.boundsProbeTimeoutMs,
-        );
-        if (st === 'feasible') {
-          seed = c;
-          break;
-        }
-      }
-
-      if (seed === undefined) {
-        boundsExact = false;
-      } else {
-        // Binary search lower bound in [lower, seed] (known feasible at seed).
-        let lo = lower;
-        let hi = seed;
-        while (lo < hi && Date.now() < deadline) {
-          const mid = (lo + hi) >> 1;
-          const st = checkMineCountFeasible(
-            width,
-            height,
-            cloneValid(),
-            mid,
-            budget.boundsProbeTimeoutMs,
-          );
-          if (st === 'feasible') hi = mid;
-          else if (st === 'infeasible') lo = mid + 1;
-          else {
-            boundsExact = false;
-            break;
-          }
-        }
-        minFound = lo;
-        if (lo < hi) boundsExact = false;
-
-        // Binary search upper bound in [seed, upper] (known feasible at seed).
-        lo = seed;
-        hi = upper;
-        while (lo < hi && Date.now() < deadline) {
-          const mid = (lo + hi + 1) >> 1;
-          const st = checkMineCountFeasible(
-            width,
-            height,
-            cloneValid(),
-            mid,
-            budget.boundsProbeTimeoutMs,
-          );
-          if (st === 'feasible') lo = mid;
-          else if (st === 'infeasible') hi = mid - 1;
-          else {
-            boundsExact = false;
-            break;
-          }
-        }
-        maxFound = hi;
-        if (lo < hi) boundsExact = false;
+    const conflicts: ViewConflictInfo[] = [];
+    for (const conflict of diag.conflicts()) {
+      try {
+        const cells = pointsToIndices(conflict.clues(), width);
+        const witnesses = pointsToIndices(conflict.witness_cells(), width);
+        const suspectMines = pointsToIndices(conflict.suspect_mines(), width);
+        for (const idx of cells) invalidIndices.add(idx);
+        for (const idx of witnesses) invalidIndices.add(idx);
+        for (const idx of suspectMines) invalidIndices.add(idx);
+        conflicts.push({
+          cells,
+          witnesses,
+          suspectMines,
+          isMinimal: conflict.is_minimal(),
+          hasAdditionalConflicts: conflict.has_additional_conflicts(),
+        });
+      } finally {
+        conflict.free();
       }
     }
 
-    if (minFound > maxFound) {
-      minFound = hardMin;
-      maxFound = hardMax;
+    let diagnosisStatus: ViewDiagnosisStatus;
+    let status: 'valid' | 'invalid' | 'unknown';
+    switch (rawStatus) {
+      case DiagnosisStatus.Valid:
+        diagnosisStatus = 'valid';
+        status = 'valid';
+        break;
+      case DiagnosisStatus.Contradiction:
+        diagnosisStatus = 'contradiction';
+        status = 'invalid';
+        break;
+      case DiagnosisStatus.GlobalMineCount:
+        diagnosisStatus = 'global_mine_count';
+        status = 'invalid';
+        break;
+      case DiagnosisStatus.BudgetExhausted:
+      default:
+        diagnosisStatus = 'budget_exhausted';
+        status = 'unknown';
+        break;
     }
 
-    // Only clamp the editable mine count to [hardMin, hardMax] so users are
-    // never locked out of changing an invalid mine count.
-    const clampedMineCount = Math.min(
-      Math.max(req.mineCount, hardMin),
-      hardMax,
-    );
-
-    let status: 'valid' | 'invalid' | 'unknown' =
-      invalidIndices.size > 0 || clampedMineCount < validInfo.exposedMines
-        ? 'invalid'
-        : 'valid';
-    if (status === 'valid') {
-      const sampleStatus = checkMineCountFeasible(
-        width,
-        height,
-        cloneValid(),
-        clampedMineCount,
-        budget.sampleTimeoutMs,
-      );
-      if (sampleStatus === 'infeasible') status = 'invalid';
-      else if (sampleStatus === 'unknown') status = 'unknown';
-    }
+    const diagMin = diag.min_possible_mines();
+    const diagMax = diag.max_possible_mines();
+    const boundsExact =
+      diagMin !== undefined &&
+      diagMax !== undefined &&
+      budgetPhase !== 'global_mine_count';
+    const minFound = diagMin ?? hardMin;
+    const maxFound = diagMax ?? hardMax;
 
     let probs: BuilderProbEntry[] | undefined;
     let hasEstimated = false;
-    let displaySafeCount = inferredSafeCount;
-    let displayMineCount = inferredMineCount;
-    if (req.computeProbs) {
+    let displaySafeCount = 0;
+    let displayMineCount = 0;
+    if (req.computeProbs && status === 'valid') {
       evalField = MineField.from_cells(
         new Dimensions(width, height),
         clampedMineCount,
-        collectViewSolverCells(viewCells, width, height, invalidIndices, false)
+        collectViewSolverCells(viewCells, width, height, new Set(), false)
           .cells,
       );
       evalField.calculate_probabilities_with_timeout(budget.probTimeoutMs);
       const read = readFieldProbabilities(evalField, width, height);
       probs = read.probs;
       hasEstimated = read.hasEstimated;
-      if (status === 'valid') {
-        let safeFromProbs = 0;
-        let mineFromProbs = 0;
-        for (const entry of probs) {
-          if (entry?.probability === 0) safeFromProbs++;
-          else if (entry?.probability === 1) mineFromProbs++;
-        }
-        displaySafeCount = safeFromProbs;
-        displayMineCount = mineFromProbs;
+      for (const entry of probs) {
+        if (entry?.probability === 0) displaySafeCount++;
+        else if (entry?.probability === 1) displayMineCount++;
       }
     }
 
+    const hasNonMinimal = conflicts.some(c => !c.isMinimal);
     const needsPhase2 =
-      req.phase === 1 && (!boundsExact || status === 'unknown' || hasEstimated);
+      req.phase === 1 &&
+      (timedOut ||
+        status === 'unknown' ||
+        hasNonMinimal ||
+        hasEstimated ||
+        (status === 'valid' && !boundsExact));
 
     return {
       type: 'ANALYZE_VIEW',
@@ -526,8 +412,13 @@ function handleAnalyzeView(req: AnalyzeViewRequest): AnalyzeViewResponse {
       ok: true,
       minFound,
       maxFound,
+      hardMin,
+      hardMax,
       boundsExact,
       invalidIndices: Array.from(invalidIndices),
+      diagnosisStatus,
+      budgetPhase,
+      conflicts,
       clampedMineCount,
       status,
       safeCount: displaySafeCount,
@@ -541,11 +432,16 @@ function handleAnalyzeView(req: AnalyzeViewRequest): AnalyzeViewResponse {
       jobId: req.jobId,
       phase: req.phase,
       ok: false,
-      minFound: 0,
-      maxFound: size,
+      minFound: hardMin,
+      maxFound: hardMax,
+      hardMin,
+      hardMax,
       boundsExact: false,
       invalidIndices: [],
-      clampedMineCount: req.mineCount,
+      diagnosisStatus: 'budget_exhausted',
+      budgetPhase: 'none',
+      conflicts: [],
+      clampedMineCount,
       status: 'unknown',
       safeCount: 0,
       mineCount: 0,
@@ -553,9 +449,8 @@ function handleAnalyzeView(req: AnalyzeViewRequest): AnalyzeViewResponse {
     };
   } finally {
     evalField?.free();
-    if (validField && validField !== field) {
-      validField.free();
-    }
+    diag?.free();
+    diagOpts?.free();
     field?.free();
   }
 }

@@ -75,7 +75,13 @@ const BOARD_MODE_UNKNOWN_TOOLTIP =
 const MINES_BOARD_MODE_TOOLTIP =
   'Computed automatically from placed mines in Mine Layout mode.';
 const MINES_VIEW_MODE_TOOLTIP =
-  'Total mines for this visible state (clamped to the solver-computed valid range).';
+  'Total mines for this visible state (valid range is shown below the board).';
+const INVALID_WITNESS_TOOLTIP =
+  'Conflict point: neighboring constraints collide here. Verify this cell first.';
+const INVALID_CELL_TOOLTIP =
+  'Part of this conflict. Check after the bold cell — changing or clearing at least one highlighted cell resolves it.';
+const INVALID_MINE_TOOLTIP =
+  'Suspect mine: conflicts with surrounding mine counts. Verify or remove it.';
 
 function setTooltip(el: HTMLElement | null, text: string | undefined): void {
   if (!el) return;
@@ -357,6 +363,8 @@ export class BoardBuilderController {
   private viewMaxMines = 81;
   private viewValid: ViewValidity = 'valid';
   private invalidCellIndices = new Set<number>();
+  private invalidWitnessIndices = new Set<number>();
+  private invalidMineIndices = new Set<number>();
   private startPos?: Position;
 
   private autoFloodZeros = true;
@@ -903,6 +911,8 @@ export class BoardBuilderController {
     this.dirty = false;
     this.viewValid = 'valid';
     this.invalidCellIndices.clear();
+    this.invalidWitnessIndices.clear();
+    this.invalidMineIndices.clear();
     this.altProbabilitiesActive = false;
     this.autoFloodZeros = this.autoFloodInput.checked;
     this.showProbabilities = this.showProbsInput.checked;
@@ -992,6 +1002,8 @@ export class BoardBuilderController {
     this.dragState = undefined;
     this.altProbabilitiesActive = false;
     this.invalidCellIndices.clear();
+    this.invalidWitnessIndices.clear();
+    this.invalidMineIndices.clear();
     this.selectionBar.hidden = true;
     this.toastEl.hidden = true;
     this.gridEl.classList.remove('paint_touch');
@@ -1023,6 +1035,8 @@ export class BoardBuilderController {
     const prevMode = this.mode;
     this.mode = 'BOARD';
     this.invalidCellIndices.clear();
+    this.invalidWitnessIndices.clear();
+    this.invalidMineIndices.clear();
     this.viewValid = 'valid';
     this.loadState(state, startPos);
     this.loadHighlights(highlights);
@@ -1122,6 +1136,8 @@ export class BoardBuilderController {
       }
       this.mode = 'BOARD';
       this.invalidCellIndices.clear();
+      this.invalidWitnessIndices.clear();
+      this.invalidMineIndices.clear();
       this.viewValid = 'valid';
       this.loadState(converted.state, this.startPos);
       this.clearSelectionState();
@@ -1163,6 +1179,8 @@ export class BoardBuilderController {
       );
       this.viewMineCount = 0;
       this.invalidCellIndices.clear();
+      this.invalidWitnessIndices.clear();
+      this.invalidMineIndices.clear();
       this.markStructuralEdit();
       this.setSelection(undefined);
       this.runViewAnalysis();
@@ -1518,6 +1536,8 @@ export class BoardBuilderController {
     this.viewMinMines = 0;
     this.viewMaxMines = size;
     this.invalidCellIndices.clear();
+    this.invalidWitnessIndices.clear();
+    this.invalidMineIndices.clear();
     this.focusedIndex = 0;
     this.callbacks.onDimensionsChanged(this.width, this.height);
   }
@@ -3744,6 +3764,7 @@ export class BoardBuilderController {
         }
         el.textContent = '';
         delete el.dataset['count'];
+        delete el.dataset['tooltip'];
         el.removeAttribute('data-prob');
         applyHighlightCellStyle(
           el,
@@ -3756,6 +3777,16 @@ export class BoardBuilderController {
             break;
           case 'mine':
             el.classList.add('open', 'mine');
+            if (this.invalidWitnessIndices.has(i)) {
+              el.classList.add('invalid_witness');
+              setTooltip(el, INVALID_WITNESS_TOOLTIP);
+            } else if (this.invalidMineIndices.has(i)) {
+              el.classList.add('invalid_mine');
+              setTooltip(el, INVALID_MINE_TOOLTIP);
+            } else if (this.invalidCellIndices.has(i)) {
+              el.classList.add('invalid_cell');
+              setTooltip(el, INVALID_CELL_TOOLTIP);
+            }
             break;
           case 'opened':
             el.classList.add('open');
@@ -3763,8 +3794,12 @@ export class BoardBuilderController {
               el.classList.add(`n${cell.adjacentMines}`);
               el.textContent = String(cell.adjacentMines);
             }
-            if (this.invalidCellIndices.has(i)) {
+            if (this.invalidWitnessIndices.has(i)) {
+              el.classList.add('invalid_witness');
+              setTooltip(el, INVALID_WITNESS_TOOLTIP);
+            } else if (this.invalidCellIndices.has(i)) {
               el.classList.add('invalid_cell');
+              setTooltip(el, INVALID_CELL_TOOLTIP);
             }
             break;
           case 'flag':
@@ -4022,10 +4057,22 @@ export class BoardBuilderController {
 
   private applyViewWorkerResponse(msg: AnalyzeViewResponse): void {
     this.invalidCellIndices = new Set(msg.invalidIndices);
-    this.viewMinMines = msg.minFound;
-    this.viewMaxMines = msg.maxFound;
-    this.minesInput.min = String(msg.minFound);
-    this.minesInput.max = String(msg.maxFound);
+    const witnessSet = new Set<number>();
+    const mineSet = new Set<number>();
+    const conflicts = msg.conflicts ?? [];
+    for (const conflict of conflicts) {
+      for (const idx of conflict.witnesses) witnessSet.add(idx);
+      for (const idx of conflict.suspectMines) mineSet.add(idx);
+    }
+    this.invalidWitnessIndices = witnessSet;
+    this.invalidMineIndices = mineSet;
+
+    const editableMin = msg.hardMin ?? msg.minFound;
+    const editableMax = msg.hardMax ?? msg.maxFound;
+    this.viewMinMines = editableMin;
+    this.viewMaxMines = editableMax;
+    this.minesInput.min = String(editableMin);
+    this.minesInput.max = String(editableMax);
 
     const prevMines = this.viewMineCount;
     this.viewMineCount = msg.clampedMineCount;
@@ -4033,6 +4080,8 @@ export class BoardBuilderController {
 
     if (msg.probs !== undefined) {
       this.cachedProbs = msg.probs;
+    } else if (msg.status !== 'valid') {
+      this.cachedProbs = undefined;
     }
     this.setViewValidity(msg.status);
     this.updateAllCells(
@@ -4043,19 +4092,47 @@ export class BoardBuilderController {
       ? `${msg.minFound}–${msg.maxFound}`
       : `${msg.minFound}–${msg.maxFound} (approx)`;
     const suffix = msg.needsPhase2 ? ' · Analyzing…' : '';
-    if (msg.invalidIndices.length > 0) {
+    const diagStatus = msg.diagnosisStatus;
+
+    if (diagStatus === 'contradiction' && conflicts.length > 0) {
+      const totalCells = this.invalidCellIndices.size;
+      const hasWitness = this.invalidWitnessIndices.size > 0;
+      const hasMore = conflicts.some(c => c.hasAdditionalConflicts);
+      const anyNonMinimal = conflicts.some(c => !c.isMinimal);
+      const moreNote = hasMore ? ' · more conflicts remain' : '';
+      if (anyNonMinimal) {
+        const minNote = msg.needsPhase2 ? ' (minimizing…)' : ' (partial)';
+        this.boardStatsEl.textContent =
+          `Invalid · Conflict subset of ${totalCells} cell${totalCells === 1 ? '' : 's'}${minNote}${moreNote}` +
+          suffix;
+      } else if (conflicts.length === 1) {
+        this.boardStatsEl.textContent = hasWitness
+          ? `Invalid · Conflict culminates at bold cell (${totalCells} cell${totalCells === 1 ? '' : 's'} total) — check it first, then the dashed cells${moreNote}` +
+            suffix
+          : `Invalid · These ${totalCells} cell${totalCells === 1 ? '' : 's'} conflict — change or clear at least one${moreNote}` +
+            suffix;
+      } else {
+        this.boardStatsEl.textContent =
+          `Invalid · ${conflicts.length} separate conflicts (${totalCells} cells)${hasWitness ? ' — start with the bold cell(s)' : ''}${moreNote}` +
+          suffix;
+      }
+    } else if (diagStatus === 'global_mine_count') {
+      this.boardStatsEl.textContent =
+        `Invalid · ${this.viewMineCount} mines requested · Valid range: ${rangeLabel}` +
+        suffix;
+    } else if (msg.invalidIndices.length > 0) {
       const n = msg.invalidIndices.length;
       this.boardStatsEl.textContent =
         `Invalid board · ${n} contradictory cell${n === 1 ? '' : 's'} · Mines: ${rangeLabel}` +
         suffix;
     } else if (msg.status === 'invalid') {
-      const rangePrefix = msg.boundsExact ? 'Valid' : 'Range';
+      const rangePrefix = msg.boundsExact ? 'Valid range' : 'Range';
       this.boardStatsEl.textContent =
-        `Invalid board · No solution for ${this.viewMineCount} mines · ${rangePrefix}: ${rangeLabel}` +
+        `Invalid · ${this.viewMineCount} mines requested · ${rangePrefix}: ${rangeLabel}` +
         suffix;
     } else if (msg.status === 'unknown') {
       this.boardStatsEl.textContent =
-        `Unverified (solver timed out) · Mines: ${this.viewMineCount} (range ${rangeLabel})` +
+        `Unverified (timed out) · Mines: ${this.viewMineCount} (range ${rangeLabel})` +
         suffix;
     } else {
       const parts = [

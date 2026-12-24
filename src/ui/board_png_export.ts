@@ -329,7 +329,11 @@ export async function exportBoardToPngBlob(
       const isHintSafe = clz.contains('hint_safe');
       const isHintMine = clz.contains('hint_mine');
       const isStartHint = clz.contains('start_hint');
-      const isInvalid = clz.contains('invalid_cell');
+      const isInvalid =
+        clz.contains('invalid_cell') ||
+        clz.contains('invalid_mine') ||
+        clz.contains('invalid_witness');
+      const isInvalidWitness = clz.contains('invalid_witness');
       const isTranslucentCount = clz.contains('translucent_count');
 
       // 1. Base cell surface.
@@ -429,9 +433,15 @@ export async function exportBoardToPngBlob(
 
       // 6. Invalid cell outline (Visible State mode).
       if (isInvalid) {
-        ctx.strokeStyle = '#ff3b30';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
+        ctx.strokeStyle = isInvalidWitness ? '#b31412' : '#d93025';
+        ctx.lineWidth = isInvalidWitness ? 3 : 2;
+        const inset = ctx.lineWidth / 2;
+        ctx.strokeRect(
+          cx + inset,
+          cy + inset,
+          cellSize - ctx.lineWidth,
+          cellSize - ctx.lineWidth,
+        );
       }
 
       // 7. Foreground content.
