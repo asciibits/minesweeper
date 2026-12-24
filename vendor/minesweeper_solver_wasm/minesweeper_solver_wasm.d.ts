@@ -108,6 +108,13 @@ export class Board {
      */
     static from_points_with_walls(dimensions: Dimensions, mines: Point[], walls: Point[]): Board;
     /**
+     * Creates a [`Board`] from an ASCII spec string.
+     *
+     * Accepts `*` (mine), `#` (wall), and `.` (safe) characters; rows may be separated by
+     * newlines.
+     */
+    static from_spec(spec: string): Board;
+    /**
      * Height of the board in cells.
      */
     height(): number;
@@ -829,6 +836,10 @@ export class Game {
      * Creates a [`Game`] of `dimensions` with mines at `mines` and interior walls at `walls`.
      */
     static from_points_with_walls(dimensions: Dimensions, mines: Point[], walls: Point[]): Game;
+    /**
+     * Creates a [`Game`] from a single-part or two-part (`===`) ASCII spec string.
+     */
+    static from_spec(spec: string): Game;
     /**
      * Returns all currently `Unknown` frontier cells paired with their
      * [`CellProbability`] (sorted safest-first when probabilities have been calculated).
@@ -1658,6 +1669,13 @@ export class MineField {
      */
     static from_cells(dimensions: Dimensions, mine_count: number | null | undefined, cells: Cell[]): MineField;
     /**
+     * Creates a [`MineField`] from an ASCII spec string.
+     *
+     * Accepts optional `mines: N` header, digits `0..=8`, `.`/`+`/`?` (unknown),
+     * `*`/`!` (mine), and `#` (wall).
+     */
+    static from_spec(spec: string): MineField;
+    /**
      * Returns all currently `Unknown` frontier cells paired with their
      * [`CellProbability`] (sorted safest-first when probabilities have been calculated).
      */
@@ -2020,6 +2038,7 @@ export interface InitOutput {
     readonly board_evaluate_difficulty_with_timeout: (a: number, b: number, c: number) => [number, number, number];
     readonly board_from_points: (a: number, b: number, c: number) => [number, number, number];
     readonly board_from_points_with_walls: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+    readonly board_from_spec: (a: number, b: number) => [number, number, number];
     readonly board_height: (a: number) => number;
     readonly board_into_game: (a: number) => number;
     readonly board_is_mine: (a: number, b: number) => [number, number, number];
@@ -2149,6 +2168,7 @@ export interface InitOutput {
     readonly game_from_mine_field_with_timeout: (a: number, b: number, c: any) => [number, number, number];
     readonly game_from_points: (a: number, b: number, c: number) => [number, number, number];
     readonly game_from_points_with_walls: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+    readonly game_from_spec: (a: number, b: number) => [number, number, number];
     readonly game_frontier_cells: (a: number) => [number, number];
     readonly game_has_inferred_cells: (a: number) => number;
     readonly game_has_inferred_mine_cells: (a: number) => number;
@@ -2308,6 +2328,7 @@ export interface InitOutput {
     readonly minefield_exterior_cells: (a: number) => [number, number];
     readonly minefield_exterior_probability: (a: number) => number;
     readonly minefield_from_cells: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly minefield_from_spec: (a: number, b: number) => [number, number, number];
     readonly minefield_frontier_cells: (a: number) => [number, number];
     readonly minefield_has_inferred_cells: (a: number) => number;
     readonly minefield_has_inferred_mine_cells: (a: number) => number;
@@ -2373,6 +2394,7 @@ export interface InitOutput {
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __externref_drop_slice: (a: number, b: number) => void;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_start: () => void;
 }
 

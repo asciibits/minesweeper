@@ -259,6 +259,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly shareBuilderCopy: HTMLButtonElement;
   private readonly sharePngCopy: HTMLButtonElement;
   private readonly sharePngDownload: HTMLButtonElement;
+  private readonly shareAsciiCopy: HTMLButtonElement;
+  private readonly shareAsciiImport: HTMLButtonElement;
   private readonly emojiController: EmojiController;
   private readonly autoPlay: AutoPlayController;
   private readonly inputPan: InputPanController;
@@ -414,6 +416,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareBuilderCopy = elements.shareBuilderCopy;
     this.sharePngCopy = elements.sharePngCopy;
     this.sharePngDownload = elements.sharePngDownload;
+    this.shareAsciiCopy = elements.shareAsciiCopy;
+    this.shareAsciiImport = elements.shareAsciiImport;
     this.helpDialog = elements.helpDialog;
     this.practiceLevelButtons = elements.practiceLevelButtons;
     this.practiceToggleButton = elements.practiceToggleButton;
@@ -1214,6 +1218,65 @@ class MinesweeperUi implements EncodeBoardIdListener {
           }, 1500);
         })();
       });
+    }
+    {
+      const asciiDefault = elements.shareAsciiCopy.textContent ?? '';
+      let asciiTimer: ReturnType<typeof setTimeout> | undefined;
+      elements.shareAsciiCopy.addEventListener('click', () => {
+        try {
+          const spec = this.builder.exportAsciiSpec();
+          void this.win.navigator.clipboard?.writeText(spec);
+          this.builder.showToast('ASCII spec copied!');
+          elements.shareAsciiCopy.textContent = 'Copied!';
+        } catch (e) {
+          console.error('Failed to export ASCII spec:', e);
+          this.builder.showToast('Failed to export ASCII spec.');
+          elements.shareAsciiCopy.textContent = 'Error';
+        }
+        clearTimeout(asciiTimer);
+        asciiTimer = setTimeout(() => {
+          elements.shareAsciiCopy.textContent = asciiDefault;
+        }, 1500);
+      });
+
+      const asciiDialog = win.document.getElementById(
+        'ascii_dialog',
+      ) as HTMLDialogElement | null;
+      const asciiInput = win.document.getElementById(
+        'ascii_input',
+      ) as HTMLTextAreaElement | null;
+      const asciiError = win.document.getElementById('ascii_error');
+      const closeAsciiDialog = () => {
+        if (asciiDialog?.open) asciiDialog.close();
+      };
+      elements.shareAsciiImport.addEventListener('click', () => {
+        this.hideShareMenu();
+        if (asciiError) {
+          asciiError.textContent = '';
+          asciiError.hidden = true;
+        }
+        if (asciiInput) asciiInput.value = '';
+        asciiDialog?.showModal();
+        asciiInput?.focus();
+      });
+      win.document
+        .getElementById('ascii_close_button')
+        ?.addEventListener('click', closeAsciiDialog);
+      win.document
+        .getElementById('ascii_cancel_button')
+        ?.addEventListener('click', closeAsciiDialog);
+      win.document
+        .getElementById('ascii_load_button')
+        ?.addEventListener('click', () => {
+          const result = this.builder.importAsciiSpec(asciiInput?.value ?? '');
+          if (result.ok) {
+            closeAsciiDialog();
+            this.builder.showToast('ASCII board loaded!');
+          } else if (asciiError) {
+            asciiError.textContent = result.error;
+            asciiError.hidden = false;
+          }
+        });
     }
     elements.openInBuilderLink.addEventListener('click', e => {
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) {
@@ -2107,6 +2170,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareBuilderCopy.tabIndex = isBuilder ? 0 : -1;
     this.sharePngCopy.tabIndex = 0;
     this.sharePngDownload.tabIndex = 0;
+    this.shareAsciiCopy.tabIndex = isBuilder ? 0 : -1;
+    this.shareAsciiImport.tabIndex = isBuilder ? 0 : -1;
     if (isViewBuilder) {
       (isViewValid ? this.shareViewCopy : this.shareBuilderCopy).focus();
     } else {
@@ -2128,6 +2193,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareBuilderCopy.tabIndex = -1;
     this.sharePngCopy.tabIndex = -1;
     this.sharePngDownload.tabIndex = -1;
+    this.shareAsciiCopy.tabIndex = -1;
+    this.shareAsciiImport.tabIndex = -1;
   }
 
   private async exportCurrentBoardPng(): Promise<{
@@ -4281,6 +4348,12 @@ function getDocumentElements(win: Window) {
   const sharePngDownload = window.document.getElementById(
     'share_png_download',
   ) as HTMLButtonElement;
+  const shareAsciiCopy = window.document.getElementById(
+    'share_ascii_copy',
+  ) as HTMLButtonElement;
+  const shareAsciiImport = window.document.getElementById(
+    'share_ascii_import',
+  ) as HTMLButtonElement;
   const builderToggleBtn = window.document.getElementById(
     'builder_toggle_btn',
   ) as HTMLButtonElement;
@@ -4574,6 +4647,8 @@ function getDocumentElements(win: Window) {
     shareBuilderCopy,
     sharePngCopy,
     sharePngDownload,
+    shareAsciiCopy,
+    shareAsciiImport,
     settingsMenuElement,
     settingsMenuPulldown,
     boardConfigMenu,

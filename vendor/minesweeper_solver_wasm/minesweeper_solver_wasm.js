@@ -245,6 +245,23 @@ export class Board {
         return Board.__wrap(ret[0]);
     }
     /**
+     * Creates a [`Board`] from an ASCII spec string.
+     *
+     * Accepts `*` (mine), `#` (wall), and `.` (safe) characters; rows may be separated by
+     * newlines.
+     * @param {string} spec
+     * @returns {Board}
+     */
+    static from_spec(spec) {
+        const ptr0 = passStringToWasm0(spec, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.board_from_spec(ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Board.__wrap(ret[0]);
+    }
+    /**
      * Height of the board in cells.
      * @returns {number}
      */
@@ -2017,6 +2034,20 @@ export class Game {
             throw e;
         }
         const ret = wasm.game_from_points_with_walls(dimensions.__wbg_ptr, ptr0, len0, ptr1, len1);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Game.__wrap(ret[0]);
+    }
+    /**
+     * Creates a [`Game`] from a single-part or two-part (`===`) ASCII spec string.
+     * @param {string} spec
+     * @returns {Game}
+     */
+    static from_spec(spec) {
+        const ptr0 = passStringToWasm0(spec, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.game_from_spec(ptr0, len0);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }
@@ -3859,6 +3890,23 @@ export class MineField {
         return MineField.__wrap(ret[0]);
     }
     /**
+     * Creates a [`MineField`] from an ASCII spec string.
+     *
+     * Accepts optional `mines: N` header, digits `0..=8`, `.`/`+`/`?` (unknown),
+     * `*`/`!` (mine), and `#` (wall).
+     * @param {string} spec
+     * @returns {MineField}
+     */
+    static from_spec(spec) {
+        const ptr0 = passStringToWasm0(spec, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.minefield_from_spec(ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return MineField.__wrap(ret[0]);
+    }
+    /**
      * Returns all currently `Unknown` frontier cells paired with their
      * [`CellProbability`] (sorted safest-first when probabilities have been calculated).
      * @returns {FrontierCell[]}
@@ -4841,6 +4889,43 @@ function passArrayJsValueToWasm0(array, malloc) {
     return ptr;
 }
 
+function passStringToWasm0(arg, malloc, realloc) {
+    if (realloc === undefined) {
+        const buf = cachedTextEncoder.encode(arg);
+        const ptr = malloc(buf.length, 1) >>> 0;
+        getUint8ArrayMemory0().subarray(ptr, ptr + buf.length).set(buf);
+        WASM_VECTOR_LEN = buf.length;
+        return ptr;
+    }
+
+    let len = arg.length;
+    let ptr = malloc(len, 1) >>> 0;
+
+    const mem = getUint8ArrayMemory0();
+
+    let offset = 0;
+
+    for (; offset < len; offset++) {
+        const code = arg.charCodeAt(offset);
+        if (code > 0x7F) break;
+        mem[ptr + offset] = code;
+    }
+    if (offset !== len) {
+        if (offset !== 0) {
+            arg = arg.slice(offset);
+        }
+        ptr = realloc(ptr, len, len = offset + arg.length * 3, 1) >>> 0;
+        const view = getUint8ArrayMemory0().subarray(ptr + offset, ptr + len);
+        const ret = cachedTextEncoder.encodeInto(arg, view);
+
+        offset += ret.written;
+        ptr = realloc(ptr, len, offset, 1) >>> 0;
+    }
+
+    WASM_VECTOR_LEN = offset;
+    return ptr;
+}
+
 function takeFromExternrefTable0(idx) {
     const value = wasm.__wbindgen_externrefs.get(idx);
     wasm.__externref_table_dealloc(idx);
@@ -4859,6 +4944,19 @@ function decodeText(bytes) {
         numBytesDecoded = bytes.length;
     }
     return cachedTextDecoder.decode(bytes);
+}
+
+const cachedTextEncoder = new TextEncoder();
+
+if (!('encodeInto' in cachedTextEncoder)) {
+    cachedTextEncoder.encodeInto = function (arg, view) {
+        const buf = cachedTextEncoder.encode(arg);
+        view.set(buf);
+        return {
+            read: arg.length,
+            written: buf.length
+        };
+    };
 }
 
 let WASM_VECTOR_LEN = 0;

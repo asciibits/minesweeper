@@ -925,8 +925,83 @@
             </button>
           </div>
         </div>
+        <div
+          class="share_row share_builder_only"
+          title="Copy or import an ASCII board spec (* = mine, # = wall, 0–8 = opened count; no flags, start, or highlights)"
+        >
+          <span>ASCII spec</span>
+          <div class="share_png_actions">
+            <button
+              type="button"
+              id="share_ascii_copy"
+              class="persistent_button share_copy_button"
+              tabindex="-1"
+            >
+              Copy
+            </button>
+            <button
+              type="button"
+              id="share_ascii_import"
+              class="persistent_button share_copy_button"
+              tabindex="-1"
+            >
+              Import
+            </button>
+          </div>
+        </div>
       </div>
     </div>
+
+    <dialog
+      id="ascii_dialog"
+      class="help_dialog ascii_dialog"
+      aria-labelledby="ascii_title"
+    >
+      <div class="help_dialog_header">
+        <h2 id="ascii_title">Import ASCII Spec</h2>
+        <button
+          type="button"
+          id="ascii_close_button"
+          class="help_close_button"
+          aria-label="Close ASCII import"
+        >
+          &times;
+        </button>
+      </div>
+      <div class="help_dialog_body">
+        <p class="ascii_note">
+          Paste a <code>Board</code>, <code>MineField</code>, or two-part
+          (<code>===</code>) <code>Game</code> spec. <code>*</code> is a
+          ground-truth mine, <code>#</code> is a wall, and
+          <code>0</code>&ndash;<code>8</code> are opened mine counts. Flags,
+          start cells, and highlights are not part of the spec format.
+        </p>
+        <textarea
+          id="ascii_input"
+          class="ascii_textarea"
+          rows="10"
+          spellcheck="false"
+          placeholder=".*.\n#..\n..."
+        ></textarea>
+        <div id="ascii_error" class="ascii_error" hidden></div>
+        <div class="ascii_actions">
+          <button
+            type="button"
+            id="ascii_cancel_button"
+            class="persistent_button"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            id="ascii_load_button"
+            class="persistent_button"
+          >
+            Load
+          </button>
+        </div>
+      </div>
+    </dialog>
 
     <dialog id="help_dialog" class="help_dialog" aria-labelledby="help_title">
       <div class="help_dialog_header">

@@ -2,6 +2,7 @@ import {
   Board,
   Cell,
   Dimensions,
+  Game,
   MineField,
   Point,
 } from 'minesweeper_solver_wasm';
@@ -518,6 +519,181 @@ export class BoardBuilderController {
 
   getDimensions(): {width: number; height: number} {
     return {width: this.width, height: this.height};
+  }
+
+  /**
+   * Formats the current board as a canonical WASM ASCII spec string. Flags, `S`
+   * start cells, and highlights are omitted (not part of the WASM spec
+   * format).
+   */
+  exportAsciiSpec(): string {
+    if (this.mode === 'VIEW') {
+      const {cells} = this.collectViewSolverCells(false);
+      const field = MineField.from_cells(
+        new Dimensions(this.width, this.height),
+        this.viewMineCount,
+        cells,
+      );
+      try {
+        return field.to_spec();
+      } finally {
+        field.free();
+      }
+    }
+    const rows: string[] = [];
+    for (let y = 0; y < this.height; y++) {
+      let row = '';
+      for (let x = 0; x < this.width; x++) {
+        const c = this.cellData[y * this.width + x];
+        row += c.isWall ? '#' : c.isMine ? '*' : '.';
+      }
+      rows.push(row);
+    }
+    const board = Board.from_spec(rows.join('\n'));
+    try {
+      return board.to_spec();
+    } finally {
+      board.free();
+    }
+  }
+
+  /**
+   * Parses a WASM ASCII spec (`Game` with `===`, `MineField`, or `Board`) and
+   * loads it into Board Builder without dropping Undo history.
+   */
+  importAsciiSpec(raw: string): {ok: true} | {ok: false; error: string} {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return {ok: false, error: 'Paste an ASCII board spec first.'};
+    }
+
+    if (trimmed.includes('===')) {
+      let game: Game | undefined;
+      try {
+        game = Game.from_spec(trimmed);
+        const dims = game.dimensions();
+        const w = dims.width;
+        const h = dims.height;
+        dims.free();
+        const specParts = game.to_spec().split(/\n\s*===+\s*\n/);
+        const fieldLines =
+          specParts.length > 1
+            ? specParts[1]
+                .split('\n')
+                .map(l => l.trim())
+                .filter(l => l.length > 0 && !/^\d+\s+mines?$/i.test(l))
+            : [];
+        const cellData: KnownCell[] = [];
+        for (let y = 0; y < h; y++) {
+          const fl = fieldLines[y] ?? '';
+          for (let x = 0; x < w; x++) {
+            const p = new Point(x, y);
+            const isWall = game.is_wall(p);
+            const isMine = !isWall && game.is_mine_at(x, y);
+            p.free();
+            const ch = fl[x] ?? '';
+            const isOpened = !isWall && !isMine && /^[0-8]$/.test(ch);
+            cellData.push({
+              isMine,
+              isWall: isWall || undefined,
+              openState: isOpened ? OpenState.OPENED : OpenState.CLOSED,
+            });
+          }
+        }
+        this.markStructuralEdit();
+        this.loadFromState({width: w, height: h, cellData});
+        this.pushUrlState();
+        return {ok: true};
+      } catch (e) {
+        return {
+          ok: false,
+          error: e instanceof Error ? e.message : String(e),
+        };
+      } finally {
+        game?.free();
+      }
+    }
+
+    const looksLikeField = this.mode === 'VIEW' || /[0-8?]/.test(trimmed);
+    if (looksLikeField) {
+      let field: MineField | undefined;
+      try {
+        field = MineField.from_spec(trimmed);
+        const dims = field.dimensions();
+        const w = dims.width;
+        const h = dims.height;
+        dims.free();
+        const mineCount = field.mine_count() ?? 0;
+        const gridLines = field
+          .to_spec()
+          .split('\n')
+          .map(l => l.trim())
+          .filter(l => l.length > 0 && !/^\d+\s+mines?$/i.test(l));
+        const cells: ViewCell[] = [];
+        for (let y = 0; y < h; y++) {
+          const line = gridLines[y] ?? '';
+          for (let x = 0; x < w; x++) {
+            const ch = line[x] ?? '.';
+            if (ch === '#') {
+              cells.push({kind: 'wall'});
+            } else if (ch === '*' || ch === '!') {
+              cells.push({kind: 'mine'});
+            } else if (ch >= '0' && ch <= '8') {
+              cells.push({kind: 'opened', adjacentMines: Number(ch)});
+            } else {
+              cells.push({kind: 'unknown'});
+            }
+          }
+        }
+        this.markStructuralEdit();
+        this.loadFromViewState({width: w, height: h, mineCount, cells});
+        this.pushUrlState();
+        return {ok: true};
+      } catch (e) {
+        if (this.mode === 'VIEW') {
+          return {
+            ok: false,
+            error: e instanceof Error ? e.message : String(e),
+          };
+        }
+      } finally {
+        field?.free();
+      }
+    }
+
+    let board: Board | undefined;
+    try {
+      board = Board.from_spec(trimmed);
+      const dims = board.dimensions();
+      const w = dims.width;
+      const h = dims.height;
+      dims.free();
+      const cellData: KnownCell[] = [];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const p = new Point(x, y);
+          const isWall = board.is_wall(p);
+          const isMine = !isWall && board.is_mine_at(x, y);
+          p.free();
+          cellData.push({
+            isMine,
+            isWall: isWall || undefined,
+            openState: OpenState.CLOSED,
+          });
+        }
+      }
+      this.markStructuralEdit();
+      this.loadFromState({width: w, height: h, cellData});
+      this.pushUrlState();
+      return {ok: true};
+    } catch (e) {
+      return {
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      };
+    } finally {
+      board?.free();
+    }
   }
 
   getKnownBoardState(): KnownBoardState {
