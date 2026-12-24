@@ -107,7 +107,7 @@ const BOARD_BRUSHES: BrushSpec<BoardBrush>[] = [
     label: 'Open',
     swatchClass: 'open',
     group: 'play',
-    tooltip: 'Mark a safe cell as opened at the start',
+    tooltip: 'Open a safe cell (flags it if placed on a mine)',
   },
   {
     id: 'CLOSED',
@@ -255,7 +255,7 @@ export function applyHighlightCellStyle(
 }
 
 const HIGHLIGHT_MODE_TOOLTIP =
-  'Annotate cells with an 8-color highlight overlay. Left/Middle toggle Primary, Right toggles Secondary. Scroll over a cell to rotate Primary (Shift+scroll when scrollbars appear).';
+  'Annotate cells with 8 highlight colors or None to clear a slot. Left/Middle toggle Primary, Right toggles Secondary. Scroll over a cell to rotate Primary (Shift+scroll when scrollbars appear). Use Clear all highlights below to remove all highlights.';
 const MAX_DIM = 100;
 const ANALYSIS_DEBOUNCE_MS = 120;
 const ANALYSIS_TIMEOUT_MS = 250;

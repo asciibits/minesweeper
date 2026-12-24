@@ -1020,10 +1020,10 @@
             <code>?builder=1</code>.
           </p>
 
-          <h3>Mine Layout Mode vs. Visible State Mode</h3>
+          <h3>Editing Modes</h3>
           <p>
             Use the segmented toggle in the <em>Board Builder</em> section of
-            the Board menu to switch between the two editing modes:
+            the Board menu to switch between the three editing modes:
           </p>
           <ul>
             <li>
@@ -1034,13 +1034,16 @@
               <em>Closed</em>, or player <em>Flag</em>), and optionally pick a
               <em>Start</em> cell. Closed safe cells show faded greyscale mine
               counts behind them and closed mines appear desaturated so you can
-              see the full layout at a glance. The <code>mines</code> field is
-              computed automatically from your placed mines. Setting a
-              <em>Start</em> cell enables live <strong>3BV</strong>,
-              <strong>Difficulty</strong>, <strong>Peak</strong> solve level,
-              and <strong>No-Guess</strong> analysis below the board. The start
-              cell is preserved across edits and transitions (even if edited to
-              a mine or wall) so share links continue working as expected.
+              see the full layout at a glance. Using <em>Open</em> on a mine
+              flags it (single click/tap or drag); flags on mines display
+              normally, while flags on safe cells show the wrong-flag
+              background. The <code>mines</code> field is computed automatically
+              from your placed mines. Setting a <em>Start</em> cell enables live
+              <strong>3BV</strong>, <strong>Difficulty</strong>,
+              <strong>Peak</strong> solve level, and
+              <strong>No-Guess</strong> analysis below the board. The start cell
+              is preserved across edits and transitions (even if edited to a
+              mine or wall) so share links continue working as expected.
             </li>
             <li>
               <strong>Visible State mode:</strong> Best when you want to
@@ -1056,32 +1059,6 @@
               editable and automatically clamped to the solver-computed feasible
               range (marked <em>(approx)</em> if a complex board hits the
               solver's time budget).
-            </li>
-            <li>
-              <strong>Highlight mode:</strong> An 8-color overlay editor
-              (<em>Red</em>, <em>Orange</em>, <em>Yellow</em>, <em>Green</em>,
-              <em>Teal</em>, <em>Blue</em>, <em>Purple</em>, <em>Pink</em>) that
-              sits on top of either <em>Mine Layout</em> or
-              <em>Visible State</em> without altering the underlying board.
-              Left-click binds <strong>L</strong> (Primary), right-click binds
-              <strong>R</strong> (Secondary), and middle-click binds
-              <strong>M</strong> (alternate Primary). Adding a second distinct
-              color creates a diagonal dual-color cell; re-clicking with the
-              matching color removes that slot; single colors are stored as
-              single colors in the shareable <code>hl=</code> URL parameter.
-              Scroll over a cell (<code>Shift+scroll</code> when scrollbars
-              appear) to rotate its Primary color through <em>None</em> and all
-              8 colors. On mobile, <em>Tap</em> and long-press open a dual
-              <em>Primary</em> / <em>Secondary</em> picker. Use
-              <em>Clear all highlights</em> in the Board menu to clear only
-              highlights (undoable with Back / <code>Ctrl+Z</code>); Reset still
-              clears the entire board. In Play mode, highlights remain visible
-              with a <em>Show highlights</em> toggle in <em>Settings</em> (shown
-              only when highlights exist). Holding <code>Alt</code> temporarily
-              hides highlights for the classic probability overlay, while
-              keeping <em>Show probabilities</em> toggled on renders
-              <code>0</code> / <code>100</code> / percentage badges with colored
-              inner borders over visible highlights.
             </li>
             <li>
               <strong>Flags are NOT mines:</strong> In both modes, a
@@ -1118,6 +1095,93 @@
                   remains enabled.
                 </li>
               </ul>
+            </li>
+          </ul>
+
+          <h3>Highlight Mode</h3>
+          <p>
+            <strong>Highlight</strong> is a non-destructive overlay editor that
+            sits on top of either <em>Mine Layout</em> or
+            <em>Visible State</em>. Switching into or out of Highlight mode
+            never alters or converts the underlying board.
+          </p>
+          <ul>
+            <li>
+              <strong>Palette (8 colors + None):</strong> Choose from
+              <em>Red</em>, <em>Orange</em>, <em>Yellow</em>, <em>Green</em>,
+              <em>Teal</em>, <em>Blue</em>, <em>Purple</em>, and <em>Pink</em>
+              (tuned separately for light and dark themes), plus
+              <em>None</em> to clear a highlight slot.
+            </li>
+            <li>
+              <strong>Mouse bindings:</strong> Left-click a swatch to bind
+              <strong>L</strong> (Primary), right-click to bind
+              <strong>R</strong> (Secondary), and middle-click to bind
+              <strong>M</strong> (alternate Primary). Clicking or dragging on
+              the board applies that slot:
+              <ul>
+                <li>
+                  If the slot is empty, the active color is added (two distinct
+                  colors produce a diagonal split).
+                </li>
+                <li>
+                  If the slot has a different color, it is replaced with the
+                  active color.
+                </li>
+                <li>
+                  If the slot already matches the active color, it is removed.
+                </li>
+                <li>
+                  When bound to <em>None</em>, clicking or dragging clears that
+                  slot directly.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Scrolling:</strong> Scroll over the palette to cycle
+              <strong>L</strong> through <em>None</em> and all 8 colors. Scroll
+              over a cell (hold <code>Shift</code> when scrollbars appear) to
+              rotate that cell's Primary color through <em>None</em> and all 8
+              colors while keeping any Secondary color intact.
+            </li>
+            <li>
+              <strong>Mobile dual picker:</strong> In Highlight mode, the
+              toolbar's <strong>Tap</strong> button displays the active
+              Primary/Secondary swatch and opens a dual-row picker (<em
+                >None</em
+              >
+              + 8 colors for both <strong>Primary</strong> and
+              <strong>Secondary</strong>, plus <strong>Done</strong>).
+              Long-pressing a cell opens the same dual picker targeting that
+              cell and updates <strong>Tap</strong> (and <strong>L</strong> /
+              <strong>R</strong>) to match.
+            </li>
+            <li>
+              <strong>Clearing &amp; URL storage:</strong> Use
+              <em>Clear all highlights</em> in the Board menu to remove only
+              highlights (undoable with Back / <code>Ctrl+Z</code>); the header
+              <em>Reset</em> button still clears the entire board. Highlights
+              are stored in the shareable <code>hl=</code> URL parameter
+              (single-color cells are always encoded as single colors, so
+              Primary/Secondary distinction for single colors is only temporary
+              while editing).
+            </li>
+            <li>
+              <strong>Play mode &amp; pause:</strong> Highlights remain visible
+              when playing or resetting a shared board (and clear on
+              <em>New Board</em>). A <strong>Show highlights</strong> toggle
+              appears in <em>Settings</em> only when the current board has
+              highlights. Like the rest of the board, highlights are hidden
+              whenever the game is paused.
+            </li>
+            <li>
+              <strong>Interaction with probabilities:</strong> Holding
+              <code>Alt</code> temporarily hides highlights so the classic
+              red/green probability overlay renders cleanly. When
+              <strong>Show probabilities</strong> is toggled on while highlights
+              are present, user highlights stay visible underneath crisp
+              <code>0</code> (inferred safe), <code>100</code> (inferred mine),
+              and percentage badges with colored inner borders.
             </li>
           </ul>
 
@@ -1167,15 +1231,18 @@
           <ul>
             <li>
               <strong>Select a region:</strong> <code>Shift+Drag</code>,
-              <code>Shift+Arrow</code>, or <code>Ctrl/Cmd+A</code> (select all).
-              Press <code>Escape</code> to clear the selection.
+              <code>Shift+Click</code> (clicking an already selected 1&times;1
+              cell clears it), <code>Shift+Arrow</code>, or
+              <code>Ctrl/Cmd+A</code> (select all). Press <code>Escape</code> to
+              clear the selection.
             </li>
             <li>
               <strong>Toolbar actions:</strong> <em>Fill</em> (apply the
-              <strong>L</strong> element), <em>Clear</em> (reset to closed /
-              unopened), <em>Invert</em> (flip mines on non-wall cells;
-              <em>Mine Layout</em> mode only), and <em>Crop</em> (trim the board
-              to the selection).
+              <strong>L</strong> element, or active highlight color/stamp),
+              <em>Clear</em> (reset to closed / unopened, or clear only
+              highlights in Highlight mode), <em>Invert</em> (flip mines on
+              non-wall cells; <em>Mine Layout</em> mode only), and <em>Crop</em>
+              (trim both the board and highlights to the selection).
             </li>
           </ul>
 
@@ -1216,10 +1283,15 @@
           <h3>Pinned Panel &amp; Mobile Touch Toolbar</h3>
           <ul>
             <li>
-              <strong>Pinned Board panel:</strong> On wider screens, the Board
-              menu pins open on the left with full keyboard <code>Tab</code>
-              navigation across every control. Use the pin button in the menu
-              header to pin or unpin it (focus stays on the pin button).
+              <strong>Pinned Board panel:</strong> On wider screens (&gt;820px),
+              the Board menu pins open on the left with full keyboard
+              <code>Tab</code> navigation across every control. The Board menu
+              header places <strong>&times;</strong> and <strong>Pin</strong> on
+              the left (matching the activation button) and the
+              <em>Board</em> title on the right; the pin button is hidden on
+              narrow screens (&le;820px). Focus stays on the pin button when
+              toggling via keyboard. The <em>Expressive</em> emoji setting is
+              Play-only and hidden in Board Builder.
             </li>
             <li>
               <strong>Mobile touch toolbar:</strong> Configured via
@@ -1227,16 +1299,17 @@
               left/right hand reversal, long-press delay, <em>Over-scroll</em>,
               and <em>Zoom</em>). In Left-handed order, buttons are
               <strong>Tap</strong>, <strong>Pan / Edit / Select</strong>, and
-              <strong>Undo</strong> (reversed in Right-handed mode). Defaults to
+              <strong>Undo</strong> (reversed in Right-handed mode; shifts clear
+              of the pinned Board panel on wide touch devices). Defaults to
               <strong>Pan</strong>: a single tap places the
-              <strong>Tap</strong> element, a long press on a cell opens the
-              element picker to update that cell (and updates
-              <strong>Tap</strong> to the chosen element, except for
-              <em>Start</em>), and dragging pans in <em>Pan</em> mode, fills by
-              dragging with <strong>Tap</strong> in <em>Edit</em> mode, or
-              selects a region in <em>Select</em> mode. Tapping an already
-              selected 1&times;1 cell clears the selection and returns to
-              <em>Pan</em>.
+              <strong>Tap</strong> element (or highlight stamp), a long press on
+              a cell opens the element picker (or dual Primary/Secondary
+              highlight picker) to update that cell and
+              <strong>Tap</strong> (except for <em>Start</em>), and dragging
+              pans in <em>Pan</em> mode, fills by dragging with
+              <strong>Tap</strong> in <em>Edit</em> mode, or selects a region in
+              <em>Select</em> mode. Tapping an already selected 1&times;1 cell
+              clears the selection and returns to <em>Pan</em>.
             </li>
           </ul>
 
