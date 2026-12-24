@@ -602,6 +602,9 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('#mobile_builder_tool')).toHaveText('Edit');
     await expect(page.locator('#minefield')).toHaveClass(/\bpaint_touch\b/);
     await page.locator('#mobile_builder_tool').click();
+    await expect(page.locator('#mobile_builder_tool')).toHaveText('Select');
+    await expect(page.locator('#minefield')).toHaveClass(/\bpaint_touch\b/);
+    await page.locator('#mobile_builder_tool').click();
     await expect(page.locator('#mobile_builder_tool')).toHaveText('Pan');
     await expect(page.locator('#minefield')).not.toHaveClass(/\bpaint_touch\b/);
 

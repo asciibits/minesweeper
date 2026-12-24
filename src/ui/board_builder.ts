@@ -269,7 +269,7 @@ export class BoardBuilderController {
 
   private autoFloodZeros = true;
   private showProbabilities = false;
-  private touchPaint = false;
+  private touchTool: 'pan' | 'edit' | 'select' = 'pan';
   private mobilePickerOpen = false;
   private mobilePickerCellIndex?: number;
   private altProbabilitiesActive = false;
@@ -437,7 +437,7 @@ export class BoardBuilderController {
     this.autoFloodZeros = this.autoFloodInput.checked;
     this.showProbabilities = this.showProbsInput.checked;
     this.body.classList.add('builder-mode');
-    this.gridEl.classList.toggle('paint_touch', this.touchPaint);
+    this.gridEl.classList.toggle('paint_touch', this.touchTool !== 'pan');
 
     this.loadState(state, startPos);
     this.syncModeUi();
@@ -456,7 +456,7 @@ export class BoardBuilderController {
     this.autoFloodZeros = this.autoFloodInput.checked;
     this.showProbabilities = this.showProbsInput.checked;
     this.body.classList.add('builder-mode');
-    this.gridEl.classList.toggle('paint_touch', this.touchPaint);
+    this.gridEl.classList.toggle('paint_touch', this.touchTool !== 'pan');
 
     this.loadViewState(viewState);
     this.syncModeUi();
@@ -998,7 +998,15 @@ export class BoardBuilderController {
     );
     this.mobileToolBtn.addEventListener(
       'click',
-      () => this.setTouchTool(!this.touchPaint),
+      () => {
+        const next =
+          this.touchTool === 'pan'
+            ? 'edit'
+            : this.touchTool === 'edit'
+              ? 'select'
+              : 'pan';
+        this.setTouchTool(next);
+      },
       opts,
     );
     this.mobilePrimaryBtn.addEventListener(
@@ -1131,9 +1139,9 @@ export class BoardBuilderController {
     );
   }
 
-  private setTouchTool(paint: boolean): void {
-    this.touchPaint = paint;
-    this.gridEl.classList.toggle('paint_touch', paint);
+  private setTouchTool(tool: 'pan' | 'edit' | 'select'): void {
+    this.touchTool = tool;
+    this.gridEl.classList.toggle('paint_touch', tool !== 'pan');
     this.syncMobileToolbar();
   }
 
@@ -1210,8 +1218,12 @@ export class BoardBuilderController {
   }
 
   private syncMobileToolbar(): void {
-    this.mobileToolBtn.setAttribute('aria-pressed', String(this.touchPaint));
-    this.mobileToolBtn.textContent = this.touchPaint ? 'Edit' : 'Pan';
+    this.mobileToolBtn.textContent =
+      this.touchTool === 'edit'
+        ? 'Edit'
+        : this.touchTool === 'select'
+          ? 'Select'
+          : 'Pan';
 
     const leftId: AnyBrush =
       this.mode === 'VIEW' ? this.viewBindings.left : this.boardBindings.left;
@@ -1516,12 +1528,26 @@ export class BoardBuilderController {
     else if (e.button === 0) slot = 'left';
     else return;
 
-    if (!(touchMode && !this.touchPaint)) {
+    if (!(touchMode && this.touchTool === 'pan')) {
       e.preventDefault();
     }
-    if (e.shiftKey && e.button === 0) {
+    const isShiftSelect = e.shiftKey && e.button === 0;
+    const isTouchSelect =
+      touchMode && e.button === 0 && this.touchTool === 'select';
+    if (isShiftSelect || isTouchSelect) {
       const x = idx % this.width;
       const y = Math.floor(idx / this.width);
+      const isSameSingleCell =
+        this.selection !== undefined &&
+        this.selection.x0 === x &&
+        this.selection.x1 === x &&
+        this.selection.y0 === y &&
+        this.selection.y1 === y;
+      if (isSameSingleCell) {
+        this.setSelection(undefined);
+        this.setFocusedIndex(idx);
+        return;
+      }
       this.selectionDrag = {anchorX: x, anchorY: y};
       this.selectionAnchor = {x, y};
       this.setSelection({x0: x, y0: y, x1: x, y1: y});
@@ -1581,8 +1607,8 @@ export class BoardBuilderController {
       if (Math.hypot(dx, dy) > 8) {
         const startIdx = this.touchPressState.idx;
         this.clearTouchPressState();
-        if (!this.touchPaint) {
-          // Pan mode: dragging scrolls/pans instead of painting.
+        if (this.touchTool !== 'edit') {
+          // Pan mode: dragging scrolls/pans instead of editing.
           return;
         }
         const brush: AnyBrush =
@@ -1606,7 +1632,7 @@ export class BoardBuilderController {
     if (!this.dragState) return;
     if (
       (e.pointerType === 'touch' || this.isTouchControlsActive()) &&
-      !this.touchPaint
+      this.touchTool !== 'edit'
     ) {
       return;
     }
@@ -2033,6 +2059,9 @@ export class BoardBuilderController {
     this.selection = sel;
     if (!sel) {
       this.clearSelectionState();
+      if (this.touchTool === 'select') {
+        this.setTouchTool('pan');
+      }
     } else {
       const w = sel.x1 - sel.x0 + 1;
       const h = sel.y1 - sel.y0 + 1;
