@@ -579,30 +579,6 @@
             />
             <label for="builder_show_probs" class="switch"></label>
           </div>
-
-          <div class="radio_group builder_mobile_tool_row">
-            <input
-              id="builder_touch_paint"
-              type="radio"
-              name="builder_touch_tool"
-              value="PAINT"
-              checked
-              tabindex="-1"
-            />
-            <label for="builder_touch_paint" class="radio_group_item"
-              >Touch: Paint</label
-            >
-            <input
-              id="builder_touch_pan"
-              type="radio"
-              name="builder_touch_tool"
-              value="PAN"
-              tabindex="-1"
-            />
-            <label for="builder_touch_pan" class="radio_group_item"
-              >Touch: Pan</label
-            >
-          </div>
         </fieldset>
       </div>
     </div>
@@ -1306,6 +1282,34 @@
                 />
                 <label for="over_scroll" class="switch"></label>
               </div>
+              <div
+                class="no_guess_row touch_dependent_row"
+                title="Adjust the board zoom level"
+              >
+                <span class="switch_label">Zoom</span>
+                <div class="mobile_zoom_group">
+                  <button
+                    type="button"
+                    id="mobile_zoom_out"
+                    class="persistent_button mobile_zoom_btn"
+                    tabindex="-1"
+                    title="Zoom out board"
+                    aria-label="Zoom out board"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    id="mobile_zoom_in"
+                    class="persistent_button mobile_zoom_btn"
+                    tabindex="-1"
+                    title="Zoom in board"
+                    aria-label="Zoom in board"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1681,16 +1685,18 @@
           </div>
         </div>
         <div class="minefield_scroll">
-          <div class="minefield_frame border_out">
-            <div
-              id="minefield"
-              class="minefield border_in"
-              role="region"
-              aria-label="Playable board"
-            ></div>
-          </div>
-          <div class="board_footer">
-            <div id="board_stats" class="board_stats"></div>
+          <div class="minefield_stage">
+            <div class="minefield_frame border_out">
+              <div
+                id="minefield"
+                class="minefield border_in"
+                role="region"
+                aria-label="Playable board"
+              ></div>
+            </div>
+            <div class="board_footer">
+              <div id="board_stats" class="board_stats"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -1714,6 +1720,34 @@
       </button>
       <button
         type="button"
+        id="mobile_builder_primary"
+        class="persistent_button mobile_control_btn mobile_builder_only mobile_builder_brush_btn"
+        aria-expanded="false"
+        aria-controls="mobile_builder_picker"
+        tabindex="-1"
+        title="Choose primary (tap / drag) brush"
+      ></button>
+      <button
+        type="button"
+        id="mobile_builder_secondary"
+        class="persistent_button mobile_control_btn mobile_builder_only mobile_builder_brush_btn"
+        aria-expanded="false"
+        aria-controls="mobile_builder_picker"
+        tabindex="-1"
+        title="Choose secondary (long-press) brush"
+      ></button>
+      <button
+        type="button"
+        id="mobile_builder_tool"
+        class="persistent_button mobile_control_btn mobile_builder_only"
+        aria-pressed="false"
+        tabindex="-1"
+        title="Toggle between Paint mode (tap/drag to edit cells) and Pan mode (drag to scroll)"
+      >
+        Pan
+      </button>
+      <button
+        type="button"
         id="mobile_undo"
         class="persistent_button mobile_control_btn"
         tabindex="-1"
@@ -1734,28 +1768,6 @@
       >
         <img class="btn_emoji" src="./images/light_bulb.svg" alt="" /> Hints
       </button>
-      <div class="mobile_zoom_group">
-        <button
-          type="button"
-          id="mobile_zoom_out"
-          class="persistent_button mobile_zoom_btn"
-          tabindex="-1"
-          title="Zoom out board"
-          aria-label="Zoom out board"
-        >
-          −
-        </button>
-        <button
-          type="button"
-          id="mobile_zoom_in"
-          class="persistent_button mobile_zoom_btn"
-          tabindex="-1"
-          title="Zoom in board"
-          aria-label="Zoom in board"
-        >
-          +
-        </button>
-      </div>
     </div>
     <div
       id="auto_play_bar"
@@ -1839,6 +1851,13 @@
         </select>
       </div>
     </div>
+    <div
+      id="mobile_builder_picker"
+      class="mobile_builder_picker"
+      role="dialog"
+      aria-label="Choose brush"
+      hidden
+    ></div>
     <div id="builder_toast" class="builder_toast" hidden></div>
   </body>
   <div id="debug_element"></div>

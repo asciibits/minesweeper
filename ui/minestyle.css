@@ -1149,8 +1149,13 @@ body:not(.paused) #reset:active {
   overflow: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  display: grid;
-  grid-template-columns: minmax(100%, min-content);
+  display: block;
+}
+
+.minefield_stage {
+  width: max-content;
+  min-width: 100%;
+  margin: 0 auto;
 }
 
 body.space_pan .minefield_scroll,
@@ -1173,7 +1178,11 @@ body.mobile_controls.auto_play_enabled .minefield_scroll {
 }
 
 .minefield_scroll.over_scroll_x {
-  padding-inline: var(--overscroll-x, 50vw);
+  padding-inline: 0;
+}
+
+.minefield_scroll.over_scroll_x .minefield_stage {
+  margin-inline: var(--overscroll-x, 50vw);
 }
 
 .minefield_scroll.over_scroll_y {
@@ -1199,6 +1208,7 @@ body.mobile_controls.auto_play_enabled .minefield_scroll.over_scroll_y {
 .minefield_frame {
   grid-column: 1;
   min-width: 100%;
+  width: max-content;
   display: flex;
   justify-content: center;
   background-color: var(--board-background-color);
@@ -1214,6 +1224,7 @@ body.mobile_controls.auto_play_enabled .minefield_scroll.over_scroll_y {
   display: grid;
   grid-column: 1;
   grid-template-columns: repeat(var(--board-width, 1), var(--cell-size));
+  background-color: var(--board-background-color);
   border-width: 0.4rem;
   margin: 0 0.7rem 0.7rem 0.7rem;
 }
@@ -1771,14 +1782,13 @@ body.mobile_controls #header #reset {
 }
 
 .board_footer {
-  grid-column: 1;
-  width: 0;
-  min-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 0.6rem;
   margin: 0.35rem 0 0.6rem 0;
-  padding-left: 0.4rem;
+  padding: 0 0.4rem;
 }
 
 .board_footer:has(.board_stats:empty) {
@@ -3062,12 +3072,13 @@ body.builder-mode #board_menu fieldset.opening_style,
 body.builder-mode #board_menu fieldset.board_criteria,
 body.builder-mode #settings_menu fieldset.fate_mode,
 body.builder-mode #settings_menu #play_style_section,
-body.builder-mode #settings_menu #touch_controls_section,
 body.builder-mode #settings_menu #hints_section,
 body.builder-mode #settings_menu #auto_play_section,
 body.builder-mode #settings_menu .builder_entry_setting,
 body.builder-mode #auto_play_bar,
-body.builder-mode #mobile_controls_bar,
+body.builder-mode #mobile_flag_mode,
+body.builder-mode #mobile_hint_toggle,
+body:not(.builder-mode) .mobile_builder_only,
 body.builder-mode .share_play_only,
 body.builder-mode:not(.builder-view-mode) .share_view_capable,
 body.builder-mode.builder-view-mode .share_not_view_mode,
@@ -3641,6 +3652,37 @@ body.builder-mode #minefield .cell.selected::after {
 }
 
 .builder_toast[hidden] {
+  display: none;
+}
+
+.mobile_builder_brush_btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.mobile_builder_brush_btn .builder_brush_swatch {
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.mobile_builder_picker {
+  position: fixed;
+  bottom: calc(3.8rem + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(21rem, calc(100vw - 1rem));
+  padding: 0.5rem;
+  border: 0.08rem solid var(--text-subdued);
+  border-radius: 0.5rem;
+  background: var(--background-color);
+  color: var(--text-color);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  z-index: 40;
+}
+
+.mobile_builder_picker[hidden] {
   display: none;
 }
 

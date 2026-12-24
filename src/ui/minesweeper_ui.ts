@@ -547,6 +547,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }
       },
       onValidityChanged: valid => this.syncBuilderValidity(valid),
+      getLongPressMs: () => this.getLongPressDelayMs(),
       hasOpenOverlay: () => this.hasOpenOverlay(),
       getActivePracticeLevel: () => this.activePracticeLevel,
     });
@@ -758,6 +759,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.setMobileFlagMode(!this.mobileFlagMode);
     });
     this.mobileUndoButton.addEventListener('click', () => {
+      if (this.builder.isActive()) {
+        if (this.allowUndoElement.checked) {
+          this.win.history.back();
+        }
+        return;
+      }
       if (this.undoDepth > 0 && this.allowUndoElement.checked) {
         this.stopAutoPlay();
         this.win.history.back();
@@ -1709,6 +1716,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.boardConfigMenu.ensureState();
     this.builderConfigMenu.ensureState();
     this.syncResetEmojiAnimation();
+    this.syncMobileUndoButton();
     this.syncOverlayPause();
 
     if (pushHistory) {
@@ -1754,6 +1762,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.boardConfigMenu.ensureState();
     this.builderConfigMenu.ensureState();
     this.syncResetEmojiAnimation();
+    this.syncMobileUndoButton();
     this.syncOverlayPause();
 
     if (pushHistory) {
@@ -3118,8 +3127,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const visible =
       this.mobileControlsElement.checked && this.allowUndoElement.checked;
     this.mobileUndoButton.hidden = !visible;
-    this.mobileUndoButton.disabled =
-      !visible || this.undoDepth <= 0 || !this.game.isStarted();
+    this.mobileUndoButton.disabled = this.builder.isActive()
+      ? !visible
+      : !visible || this.undoDepth <= 0 || !this.game.isStarted();
   }
 
   private updateMobileFlagModeButton() {
@@ -4051,12 +4061,6 @@ function getDocumentElements(win: Window) {
   const builderShowProbs = window.document.getElementById(
     'builder_show_probs',
   ) as HTMLInputElement;
-  const builderTouchPaint = window.document.getElementById(
-    'builder_touch_paint',
-  ) as HTMLInputElement;
-  const builderTouchPan = window.document.getElementById(
-    'builder_touch_pan',
-  ) as HTMLInputElement;
   const pauseButton = window.document.getElementById(
     'pause_button',
   ) as HTMLButtonElement;
@@ -4251,7 +4255,6 @@ function getDocumentElements(win: Window) {
     [builderModeBoard, builderModeView],
     [builderAutoFlood],
     [builderShowProbs],
-    [builderTouchPaint, builderTouchPan],
   ]);
 
   const practiceConfigMenu = new Menu(practiceMenu, practiceModeBadge, [
@@ -4279,6 +4282,7 @@ function getDocumentElements(win: Window) {
     [mobileSideLeft, mobileSideRight],
     [mobileLongPressMsElement],
     [overScrollElement],
+    [mobileZoomOutButton, mobileZoomInButton],
     [hintsToggle],
     [enableSingleHintElement],
     [enableInferencesElement],

@@ -588,13 +588,33 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('body')).not.toHaveClass(
       /\bbuilder-panel-pinned\b/,
     );
-    await page.locator('#board_menu_pulldown').click();
-    await expect(page.locator('#board_menu')).toHaveClass(/\bactive\b/);
-    await expect(page.locator('#builder_touch_paint')).toBeChecked();
-    await page.locator('label[for="builder_touch_pan"]').click();
+    // Settings shows the Mobile / Touch Controls section in Builder mode.
+    await page.locator('#settings_menu_pulldown').click();
+    await expect(page.locator('#touch_controls_section')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Touch toolbar defaults to Pan mode and shows Tap/Hold brush pickers.
+    await expect(page.locator('#mobile_controls_bar')).toBeVisible();
+    await expect(page.locator('#mobile_builder_tool')).toHaveText('Pan');
     await expect(page.locator('#minefield')).not.toHaveClass(/\bpaint_touch\b/);
-    await page.locator('label[for="builder_touch_paint"]').click();
+    await page.locator('#mobile_builder_tool').click();
+    await expect(page.locator('#mobile_builder_tool')).toHaveText('Paint');
     await expect(page.locator('#minefield')).toHaveClass(/\bpaint_touch\b/);
+    await page.locator('#mobile_builder_tool').click();
+    await expect(page.locator('#mobile_builder_tool')).toHaveText('Pan');
+    await expect(page.locator('#minefield')).not.toHaveClass(/\bpaint_touch\b/);
+
+    // Picker popover updates the primary (Tap) brush.
+    await page.locator('#mobile_builder_primary').click();
+    await expect(page.locator('#mobile_builder_picker')).toBeVisible();
+    await page
+      .locator('#mobile_builder_picker .builder_brush', {hasText: 'Wall'})
+      .click();
+    await expect(page.locator('#mobile_builder_picker')).toBeHidden();
+    await expect(page.locator('#mobile_builder_primary')).toHaveAttribute(
+      'aria-label',
+      'Primary brush: Wall',
+    );
 
     expect(errors).toEqual([]);
     await context.close();

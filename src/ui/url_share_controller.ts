@@ -107,6 +107,7 @@ export function buildBoardUrl(options: BoardUrlUpdateOptions): {
   const initialSearch = url.search;
   if (options.state?.boardId) {
     url.searchParams.set('board_id', options.state.boardId);
+    url.searchParams.delete('view');
     if (options.state.viewState) {
       url.searchParams.set('view_state', options.state.viewState);
     } else {

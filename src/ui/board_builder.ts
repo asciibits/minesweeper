@@ -191,6 +191,7 @@ export interface BoardBuilderCallbacks {
   onDimensionsChanged: (width: number, height: number) => void;
   onStructuralEdit: () => void;
   onValidityChanged?: (status: ViewValidity) => void;
+  getLongPressMs?: () => number;
   hasOpenOverlay: () => boolean;
   getActivePracticeLevel: () => number | undefined;
 }
@@ -231,7 +232,8 @@ export class BoardBuilderController {
 
   private autoFloodZeros = true;
   private showProbabilities = false;
-  private touchPaint = true;
+  private touchPaint = false;
+  private mobilePickerSlot?: 'left' | 'right';
   private altProbabilitiesActive = false;
 
   private readonly boardBindings: Record<MouseSlot, BoardBrush> = {
@@ -259,6 +261,13 @@ export class BoardBuilderController {
     changed: boolean;
     lastIndex: number;
   };
+  private touchPressState?: {
+    idx: number;
+    startX: number;
+    startY: number;
+    timer: ReturnType<typeof setTimeout>;
+    longPressFired: boolean;
+  };
 
   private analysisTimer?: ReturnType<typeof setTimeout>;
   private wheelCommitTimer?: ReturnType<typeof setTimeout>;
@@ -276,8 +285,10 @@ export class BoardBuilderController {
   private readonly minesInput: HTMLInputElement;
   private readonly autoFloodInput: HTMLInputElement;
   private readonly showProbsInput: HTMLInputElement;
-  private readonly touchPaintInput: HTMLInputElement;
-  private readonly touchPanInput: HTMLInputElement;
+  private readonly mobileToolBtn: HTMLButtonElement;
+  private readonly mobilePrimaryBtn: HTMLButtonElement;
+  private readonly mobileSecondaryBtn: HTMLButtonElement;
+  private readonly mobilePickerEl: HTMLElement;
   private readonly selectionBar: HTMLElement;
   private readonly selectionLabel: HTMLElement;
   private readonly toastEl: HTMLElement;
@@ -310,12 +321,18 @@ export class BoardBuilderController {
     this.showProbsInput = doc.getElementById(
       'builder_show_probs',
     ) as HTMLInputElement;
-    this.touchPaintInput = doc.getElementById(
-      'builder_touch_paint',
-    ) as HTMLInputElement;
-    this.touchPanInput = doc.getElementById(
-      'builder_touch_pan',
-    ) as HTMLInputElement;
+    this.mobileToolBtn = doc.getElementById(
+      'mobile_builder_tool',
+    ) as HTMLButtonElement;
+    this.mobilePrimaryBtn = doc.getElementById(
+      'mobile_builder_primary',
+    ) as HTMLButtonElement;
+    this.mobileSecondaryBtn = doc.getElementById(
+      'mobile_builder_secondary',
+    ) as HTMLButtonElement;
+    this.mobilePickerEl = doc.getElementById(
+      'mobile_builder_picker',
+    ) as HTMLElement;
     this.selectionBar = doc.getElementById(
       'builder_selection_bar',
     ) as HTMLElement;
@@ -383,7 +400,6 @@ export class BoardBuilderController {
     this.altProbabilitiesActive = false;
     this.autoFloodZeros = this.autoFloodInput.checked;
     this.showProbabilities = this.showProbsInput.checked;
-    this.touchPaint = this.touchPaintInput.checked;
     this.body.classList.add('builder-mode');
     this.gridEl.classList.toggle('paint_touch', this.touchPaint);
 
@@ -391,6 +407,7 @@ export class BoardBuilderController {
     this.syncModeUi();
     this.bindEvents();
     this.renderPalette();
+    this.syncMobileToolbar();
     this.rebuildGrid();
     this.scheduleAnalysis();
   }
@@ -402,7 +419,6 @@ export class BoardBuilderController {
     this.altProbabilitiesActive = false;
     this.autoFloodZeros = this.autoFloodInput.checked;
     this.showProbabilities = this.showProbsInput.checked;
-    this.touchPaint = this.touchPaintInput.checked;
     this.body.classList.add('builder-mode');
     this.gridEl.classList.toggle('paint_touch', this.touchPaint);
 
@@ -410,6 +426,7 @@ export class BoardBuilderController {
     this.syncModeUi();
     this.bindEvents();
     this.renderPalette();
+    this.syncMobileToolbar();
     this.rebuildGrid();
     this.runViewAnalysis();
   }
@@ -444,6 +461,8 @@ export class BoardBuilderController {
       clearTimeout(this.toastTimer);
       this.toastTimer = undefined;
     }
+    this.clearTouchPressState();
+    this.closeMobilePicker();
     this.selection = undefined;
     this.selectionDrag = undefined;
     this.selectionAnchor = undefined;
@@ -936,17 +955,38 @@ export class BoardBuilderController {
       },
       opts,
     );
-    this.touchPaintInput.addEventListener(
-      'change',
-      () => {
-        if (this.touchPaintInput.checked) this.setTouchTool(true);
+    this.mobileToolBtn.addEventListener(
+      'click',
+      () => this.setTouchTool(!this.touchPaint),
+      opts,
+    );
+    this.mobilePrimaryBtn.addEventListener(
+      'click',
+      e => {
+        e.stopPropagation();
+        this.toggleMobilePicker('left');
       },
       opts,
     );
-    this.touchPanInput.addEventListener(
-      'change',
-      () => {
-        if (this.touchPanInput.checked) this.setTouchTool(false);
+    this.mobileSecondaryBtn.addEventListener(
+      'click',
+      e => {
+        e.stopPropagation();
+        this.toggleMobilePicker('right');
+      },
+      opts,
+    );
+    doc.addEventListener(
+      'click',
+      e => {
+        if (
+          this.mobilePickerSlot !== undefined &&
+          !this.mobilePickerEl.contains(e.target as Node) &&
+          e.target !== this.mobilePrimaryBtn &&
+          e.target !== this.mobileSecondaryBtn
+        ) {
+          this.closeMobilePicker();
+        }
       },
       opts,
     );
@@ -1047,9 +1087,148 @@ export class BoardBuilderController {
 
   private setTouchTool(paint: boolean): void {
     this.touchPaint = paint;
-    this.touchPaintInput.checked = paint;
-    this.touchPanInput.checked = !paint;
     this.gridEl.classList.toggle('paint_touch', paint);
+    this.syncMobileToolbar();
+  }
+
+  private isTouchControlsActive(): boolean {
+    return this.body.classList.contains('mobile_controls');
+  }
+
+  private clearTouchPressState(): void {
+    if (this.touchPressState) {
+      clearTimeout(this.touchPressState.timer);
+      this.touchPressState = undefined;
+    }
+  }
+
+  private closeMobilePicker(): void {
+    this.mobilePickerSlot = undefined;
+    this.mobilePickerEl.hidden = true;
+    this.mobilePrimaryBtn.setAttribute('aria-expanded', 'false');
+    this.mobileSecondaryBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  private toggleMobilePicker(slot: 'left' | 'right'): void {
+    if (this.mobilePickerSlot === slot) {
+      this.closeMobilePicker();
+      return;
+    }
+    this.mobilePickerSlot = slot;
+    this.mobilePrimaryBtn.setAttribute(
+      'aria-expanded',
+      String(slot === 'left'),
+    );
+    this.mobileSecondaryBtn.setAttribute(
+      'aria-expanded',
+      String(slot === 'right'),
+    );
+    this.renderMobilePicker();
+    this.mobilePickerEl.hidden = false;
+  }
+
+  private getBrushSpec(id: AnyBrush): BrushSpec {
+    const list: BrushSpec[] =
+      this.mode === 'VIEW' ? VIEW_BRUSHES : BOARD_BRUSHES;
+    return list.find(b => b.id === id) ?? list[0];
+  }
+
+  private buildSwatchElement(brush: BrushSpec): HTMLElement {
+    const doc = this.win.document;
+    const swatch = doc.createElement('span');
+    swatch.className = `builder_brush_swatch ${brush.swatchClass}`;
+    if (brush.icon) {
+      const img = doc.createElement('img');
+      img.src = brush.icon;
+      img.alt = '';
+      swatch.appendChild(img);
+    } else if (brush.text) {
+      swatch.textContent = brush.text;
+    }
+    return swatch;
+  }
+
+  private syncMobileToolbar(): void {
+    this.mobileToolBtn.setAttribute('aria-pressed', String(this.touchPaint));
+    this.mobileToolBtn.textContent = this.touchPaint ? 'Paint' : 'Pan';
+
+    const leftId: AnyBrush =
+      this.mode === 'VIEW' ? this.viewBindings.left : this.boardBindings.left;
+    const rightId: AnyBrush =
+      this.mode === 'VIEW' ? this.viewBindings.right : this.boardBindings.right;
+    const leftSpec = this.getBrushSpec(leftId);
+    const rightSpec = this.getBrushSpec(rightId);
+
+    this.mobilePrimaryBtn.replaceChildren(
+      this.buildSwatchElement(leftSpec),
+      this.win.document.createTextNode('Tap'),
+    );
+    this.mobilePrimaryBtn.setAttribute(
+      'aria-label',
+      `Primary brush: ${leftSpec.label}`,
+    );
+    this.mobileSecondaryBtn.replaceChildren(
+      this.buildSwatchElement(rightSpec),
+      this.win.document.createTextNode('Hold'),
+    );
+    this.mobileSecondaryBtn.setAttribute(
+      'aria-label',
+      `Long-press brush: ${rightSpec.label}`,
+    );
+
+    if (this.mobilePickerSlot !== undefined) {
+      this.renderMobilePicker();
+    }
+  }
+
+  private renderMobilePicker(): void {
+    const slot = this.mobilePickerSlot;
+    if (!slot) return;
+    const isView = this.mode === 'VIEW';
+    const brushes: BrushSpec[] = isView ? VIEW_BRUSHES : BOARD_BRUSHES;
+    const activeId: AnyBrush = isView
+      ? this.viewBindings[slot]
+      : this.boardBindings[slot];
+    const doc = this.win.document;
+    const grid = doc.createElement('div');
+    grid.className = isView ? 'builder_palette view_mode' : 'builder_palette';
+
+    let prevGroup: BrushSpec['group'] | undefined;
+    for (const brush of brushes) {
+      if (prevGroup !== undefined && prevGroup !== brush.group) {
+        const divider = doc.createElement('div');
+        divider.className = 'builder_palette_divider';
+        divider.setAttribute('role', 'separator');
+        divider.setAttribute('aria-orientation', 'horizontal');
+        grid.appendChild(divider);
+      }
+      prevGroup = brush.group;
+
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className =
+        brush.group === 'count'
+          ? 'builder_brush builder_brush_count'
+          : 'builder_brush';
+      btn.setAttribute('aria-pressed', String(brush.id === activeId));
+      btn.appendChild(this.buildSwatchElement(brush));
+      if (brush.group !== 'count') {
+        const label = doc.createElement('span');
+        label.textContent = brush.label;
+        btn.appendChild(label);
+      }
+      btn.addEventListener('click', () => {
+        if (this.mode === 'VIEW') {
+          this.viewBindings[slot] = brush.id as ViewBrush;
+        } else {
+          this.boardBindings[slot] = brush.id as BoardBrush;
+        }
+        this.renderPalette();
+        this.closeMobilePicker();
+      });
+      grid.appendChild(btn);
+    }
+    this.mobilePickerEl.replaceChildren(grid);
   }
 
   private renderPalette(): void {
@@ -1145,6 +1324,7 @@ export class BoardBuilderController {
 
       this.paletteEl.appendChild(btn);
     }
+    this.syncMobileToolbar();
   }
 
   private getBrushForCell(idx: number): AnyBrush | undefined {
@@ -1246,9 +1426,7 @@ export class BoardBuilderController {
   }
 
   private handleGridPointerDown(e: PointerEvent): void {
-    if (e.pointerType === 'touch' && !this.touchPaint) {
-      return;
-    }
+    const touchMode = e.pointerType === 'touch' || this.isTouchControlsActive();
     const idx = this.getCellIndexFromTarget(e.target);
     if (idx < 0) return;
 
@@ -1258,7 +1436,9 @@ export class BoardBuilderController {
     else if (e.button === 0) slot = 'left';
     else return;
 
-    e.preventDefault();
+    if (!(touchMode && !this.touchPaint)) {
+      e.preventDefault();
+    }
     if (e.shiftKey && e.button === 0) {
       const x = idx % this.width;
       const y = Math.floor(idx / this.width);
@@ -1270,6 +1450,35 @@ export class BoardBuilderController {
     }
     if (this.selection) {
       this.setSelection(undefined);
+    }
+    if (touchMode && e.button === 0) {
+      this.clearTouchPressState();
+      const delay = this.callbacks.getLongPressMs?.() ?? 300;
+      const timer = setTimeout(() => {
+        if (!this.touchPressState) return;
+        this.touchPressState.longPressFired = true;
+        const brush: AnyBrush =
+          this.mode === 'VIEW'
+            ? this.viewBindings.right
+            : this.boardBindings.right;
+        const erase = this.isBrushActiveOnCell(brush, idx);
+        this.applyBrushToCell(idx, brush, erase);
+        this.pushUrlState();
+        if (this.mode === 'VIEW') {
+          this.runViewAnalysis();
+        } else {
+          this.scheduleAnalysis();
+        }
+      }, delay);
+      this.touchPressState = {
+        idx,
+        startX: e.clientX,
+        startY: e.clientY,
+        timer,
+        longPressFired: false,
+      };
+      this.setFocusedIndex(idx);
+      return;
     }
     const brush: AnyBrush =
       this.mode === 'VIEW' ? this.viewBindings[slot] : this.boardBindings[slot];
@@ -1295,8 +1504,42 @@ export class BoardBuilderController {
       });
       return;
     }
+    if (this.touchPressState && !this.dragState) {
+      if (this.touchPressState.longPressFired) return;
+      const dx = e.clientX - this.touchPressState.startX;
+      const dy = e.clientY - this.touchPressState.startY;
+      if (Math.hypot(dx, dy) > 8) {
+        const startIdx = this.touchPressState.idx;
+        this.clearTouchPressState();
+        if (!this.touchPaint) {
+          // Pan mode: dragging scrolls/pans instead of painting.
+          return;
+        }
+        const brush: AnyBrush =
+          this.mode === 'VIEW'
+            ? this.viewBindings.left
+            : this.boardBindings.left;
+        const erase = this.isBrushActiveOnCell(brush, startIdx);
+        this.dragState = {
+          slot: 'left',
+          brush,
+          erase,
+          changed: false,
+          lastIndex: -1,
+        };
+        this.applyBrushToCell(startIdx, brush, erase);
+        this.dragState.lastIndex = startIdx;
+      } else {
+        return;
+      }
+    }
     if (!this.dragState) return;
-    if (e.pointerType === 'touch' && !this.touchPaint) return;
+    if (
+      (e.pointerType === 'touch' || this.isTouchControlsActive()) &&
+      !this.touchPaint
+    ) {
+      return;
+    }
     const el = this.win.document.elementFromPoint(e.clientX, e.clientY);
     const idx = this.getCellIndexFromTarget(el);
     if (idx < 0 || idx === this.dragState.lastIndex) return;
@@ -1306,6 +1549,24 @@ export class BoardBuilderController {
 
   private finishDrag(): void {
     this.selectionDrag = undefined;
+    if (this.touchPressState) {
+      const {idx, longPressFired} = this.touchPressState;
+      this.clearTouchPressState();
+      if (!longPressFired && !this.dragState) {
+        const brush: AnyBrush =
+          this.mode === 'VIEW'
+            ? this.viewBindings.left
+            : this.boardBindings.left;
+        const erase = this.isBrushActiveOnCell(brush, idx);
+        this.applyBrushToCell(idx, brush, erase);
+        this.pushUrlState();
+        if (this.mode === 'VIEW') {
+          this.runViewAnalysis();
+        } else {
+          this.scheduleAnalysis();
+        }
+      }
+    }
     if (!this.dragState) return;
     const {changed} = this.dragState;
     this.dragState = undefined;
@@ -1663,6 +1924,8 @@ export class BoardBuilderController {
   }
 
   private clearSelectionState(): void {
+    this.clearTouchPressState();
+    this.closeMobilePicker();
     this.selection = undefined;
     this.selectionAnchor = undefined;
     this.selectionBar.hidden = true;
@@ -2142,6 +2405,13 @@ export class BoardBuilderController {
     this.callbacks.onMineCountChanged(mineCount);
   }
 
+  private replaceUrlState(): void {
+    const nextUrl = this.buildBuilderUrl();
+    if (new URL(nextUrl).search !== this.win.location.search) {
+      this.win.history.replaceState(null, '', nextUrl);
+    }
+  }
+
   private pushUrlState(): void {
     const nextUrl = this.buildBuilderUrl();
     if (new URL(nextUrl).search !== this.win.location.search) {
@@ -2420,7 +2690,7 @@ export class BoardBuilderController {
       }
 
       if (clampedChanged) {
-        this.pushUrlState();
+        this.replaceUrlState();
       }
     } catch {
       this.setViewValidity('unknown');
