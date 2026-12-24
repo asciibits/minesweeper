@@ -516,6 +516,10 @@ export class BoardBuilderController {
     return this.startPos ? {...this.startPos} : undefined;
   }
 
+  getDimensions(): {width: number; height: number} {
+    return {width: this.width, height: this.height};
+  }
+
   getKnownBoardState(): KnownBoardState {
     return {
       width: this.width,

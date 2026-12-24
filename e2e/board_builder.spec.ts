@@ -1028,6 +1028,62 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     expect(errors).toEqual([]);
   });
 
+  test('Share menu exports desktop-framed PNG in Builder and mobile overscroll modes', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    // Put a mine and highlight so the exported board has real content.
+    await builderCell(page, 0).click();
+    await page.locator('label[for="builder_mode_highlight"]').click();
+    await builderCell(page, 1).click();
+
+    await page.locator('#share_button').click();
+    await expect(page.locator('#share_png_download')).toBeVisible();
+    await expect(page.locator('#share_png_copy')).toBeVisible();
+
+    const [desktopDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#share_png_download').click(),
+    ]);
+    expect(desktopDownload.suggestedFilename()).toBe('minesweeper-9x9.png');
+    const desktopPath = await desktopDownload.path();
+    expect(desktopPath).toBeTruthy();
+    const {readFileSync} = await import('node:fs');
+    const desktopBuf = readFileSync(desktopPath!);
+    // Valid PNG signature + non-trivial image bytes.
+    expect(desktopBuf.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(desktopBuf.length).toBeGreaterThan(2000);
+    // Read PNG IHDR width/height (big-endian uint32 at offsets 16 and 20).
+    const desktopW = desktopBuf.readUInt32BE(16);
+    const desktopH = desktopBuf.readUInt32BE(20);
+    await page.keyboard.press('Escape');
+
+    // Switch to mobile viewport with touch controls + overscroll enabled;
+    // exported PNG must keep the exact same desktop dimensions!
+    await page.setViewportSize({width: 390, height: 844});
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    await page.locator('label[for="mobile_controls"].switch').click();
+    await page.locator('label[for="over_scroll"].switch').click();
+    await page.keyboard.press('Escape');
+
+    await page.locator('#share_button').click();
+    const [mobileDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#share_png_download').click(),
+    ]);
+    const mobilePath = await mobileDownload.path();
+    const mobileBuf = readFileSync(mobilePath!);
+    expect(mobileBuf.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(mobileBuf.readUInt32BE(16)).toBe(desktopW);
+    expect(mobileBuf.readUInt32BE(20)).toBe(desktopH);
+
+    expect(errors).toEqual([]);
+  });
+
   test('Help overlay swaps Play vs Builder content and links to help.html#board-builder', async ({
     page,
   }) => {

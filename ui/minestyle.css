@@ -2337,6 +2337,11 @@ body:not(.in_progress) .share_button_wrapper {
   display: contents;
 }
 
+.share_png_actions {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
 .share_copy_button {
   padding: 0.35rem 0.75rem;
   font-size: 0.85rem;

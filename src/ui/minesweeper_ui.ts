@@ -35,7 +35,16 @@ import {
   decodeView,
   ViewCell,
 } from '../minesweeper/minesweeper_storage.js';
-import {EmojiController, ResetEmojiState} from './emoji_controller.js';
+import {
+  EmojiController,
+  ResetEmojiState,
+  resolveResetStaticSvgPath,
+} from './emoji_controller.js';
+import {
+  copyPngBlobToClipboard,
+  downloadPngBlob,
+  exportBoardToPngBlob,
+} from './board_png_export.js';
 import {
   AutoPlayController,
   DEFAULT_AUTO_PLAY_DELAY_MS,
@@ -248,6 +257,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly shareStateCopy: HTMLButtonElement;
   private readonly shareViewCopy: HTMLButtonElement;
   private readonly shareBuilderCopy: HTMLButtonElement;
+  private readonly sharePngCopy: HTMLButtonElement;
+  private readonly sharePngDownload: HTMLButtonElement;
   private readonly emojiController: EmojiController;
   private readonly autoPlay: AutoPlayController;
   private readonly inputPan: InputPanController;
@@ -401,6 +412,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareStateCopy = elements.shareStateCopy;
     this.shareViewCopy = elements.shareViewCopy;
     this.shareBuilderCopy = elements.shareBuilderCopy;
+    this.sharePngCopy = elements.sharePngCopy;
+    this.sharePngDownload = elements.sharePngDownload;
     this.helpDialog = elements.helpDialog;
     this.practiceLevelButtons = elements.practiceLevelButtons;
     this.practiceToggleButton = elements.practiceToggleButton;
@@ -1141,6 +1154,65 @@ class MinesweeperUi implements EncodeBoardIdListener {
         resetTimer = setTimeout(() => {
           elements.shareBuilderCopy.textContent = defaultLabel;
         }, 1500);
+      });
+    }
+    {
+      const copyDefault = elements.sharePngCopy.textContent ?? '';
+      let copyTimer: ReturnType<typeof setTimeout> | undefined;
+      elements.sharePngCopy.addEventListener('click', () => {
+        void (async () => {
+          try {
+            const {blob, filename} = await this.exportCurrentBoardPng();
+            const copied = await copyPngBlobToClipboard(this.win, blob);
+            if (copied) {
+              if (this.builder.isActive()) {
+                this.builder.showToast('PNG copied to clipboard!');
+              }
+              elements.sharePngCopy.textContent = 'Copied!';
+            } else {
+              downloadPngBlob(this.win.document, blob, filename);
+              if (this.builder.isActive()) {
+                this.builder.showToast('Clipboard blocked — PNG downloaded.');
+              }
+              elements.sharePngCopy.textContent = 'Saved!';
+            }
+          } catch (e) {
+            console.error('Failed to export PNG:', e);
+            if (this.builder.isActive()) {
+              this.builder.showToast('Failed to export PNG.');
+            }
+            elements.sharePngCopy.textContent = 'Error';
+          }
+          clearTimeout(copyTimer);
+          copyTimer = setTimeout(() => {
+            elements.sharePngCopy.textContent = copyDefault;
+          }, 1500);
+        })();
+      });
+
+      const saveDefault = elements.sharePngDownload.textContent ?? '';
+      let saveTimer: ReturnType<typeof setTimeout> | undefined;
+      elements.sharePngDownload.addEventListener('click', () => {
+        void (async () => {
+          try {
+            const {blob, filename} = await this.exportCurrentBoardPng();
+            downloadPngBlob(this.win.document, blob, filename);
+            if (this.builder.isActive()) {
+              this.builder.showToast('PNG downloaded!');
+            }
+            elements.sharePngDownload.textContent = 'Saved!';
+          } catch (e) {
+            console.error('Failed to export PNG:', e);
+            if (this.builder.isActive()) {
+              this.builder.showToast('Failed to export PNG.');
+            }
+            elements.sharePngDownload.textContent = 'Error';
+          }
+          clearTimeout(saveTimer);
+          saveTimer = setTimeout(() => {
+            elements.sharePngDownload.textContent = saveDefault;
+          }, 1500);
+        })();
       });
     }
     elements.openInBuilderLink.addEventListener('click', e => {
@@ -2033,6 +2105,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareViewCopy.tabIndex =
       (!isBuilder || isViewBuilder) && isViewValid ? 0 : -1;
     this.shareBuilderCopy.tabIndex = isBuilder ? 0 : -1;
+    this.sharePngCopy.tabIndex = 0;
+    this.sharePngDownload.tabIndex = 0;
     if (isViewBuilder) {
       (isViewValid ? this.shareViewCopy : this.shareBuilderCopy).focus();
     } else {
@@ -2052,6 +2126,48 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareStateCopy.tabIndex = -1;
     this.shareViewCopy.tabIndex = -1;
     this.shareBuilderCopy.tabIndex = -1;
+    this.sharePngCopy.tabIndex = -1;
+    this.sharePngDownload.tabIndex = -1;
+  }
+
+  private async exportCurrentBoardPng(): Promise<{
+    blob: Blob;
+    filename: string;
+  }> {
+    const isBuilder = this.builder.isActive();
+    const dims = isBuilder
+      ? this.builder.getDimensions()
+      : {width: this.game.getWidth(), height: this.game.getHeight()};
+    const doc = this.win.document;
+    const minesText = [1, 2, 3]
+      .map(i => doc.getElementById(`mines_remaining_${i}`)?.textContent ?? '')
+      .join('');
+    const timerText = [1, 2, 3]
+      .map(i => doc.getElementById(`timer_${i}`)?.textContent ?? '')
+      .join('');
+    const emojiSrc = resolveResetStaticSvgPath({
+      ...this.getResetEmojiState(),
+      isPaused: this.isPaused() && !this.pausedByOverlay,
+    });
+    const blob = await exportBoardToPngBlob({
+      win: this.win,
+      gridEl: this.mineFieldBoard,
+      width: dims.width,
+      height: dims.height,
+      minesText,
+      timerText,
+      emojiSrc,
+      isBuilder,
+      hideHighlights: this.bodyElement.classList.contains('hide-highlights'),
+      altProbsActive: this.bodyElement.classList.contains('builder-alt-probs'),
+      probsOverHighlights: this.bodyElement.classList.contains(
+        'builder-probs-over-highlights',
+      ),
+    });
+    return {
+      blob,
+      filename: `minesweeper-${dims.width}x${dims.height}.png`,
+    };
   }
 
   private buildCurrentVisibleView(): {
@@ -4159,6 +4275,12 @@ function getDocumentElements(win: Window) {
   const shareBuilderCopy = window.document.getElementById(
     'share_builder_copy',
   ) as HTMLButtonElement;
+  const sharePngCopy = window.document.getElementById(
+    'share_png_copy',
+  ) as HTMLButtonElement;
+  const sharePngDownload = window.document.getElementById(
+    'share_png_download',
+  ) as HTMLButtonElement;
   const builderToggleBtn = window.document.getElementById(
     'builder_toggle_btn',
   ) as HTMLButtonElement;
@@ -4450,6 +4572,8 @@ function getDocumentElements(win: Window) {
     builderToggleBtn,
     openInBuilderLink,
     shareBuilderCopy,
+    sharePngCopy,
+    sharePngDownload,
     settingsMenuElement,
     settingsMenuPulldown,
     boardConfigMenu,

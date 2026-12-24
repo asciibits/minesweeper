@@ -72,6 +72,34 @@ export interface ResetEmojiState {
     | undefined;
 }
 
+/** Pure mapping from game/UI state to the reset button's emoji basename. */
+function resolveResetEmojiName(state: ResetEmojiState): EmojiName {
+  if (state.overrideEmoji) return state.overrideEmoji;
+  if (state.isHuntingUi) return 'nerd_face';
+  if (state.isPaused) return 'sleep';
+  if (state.isExploded) return 'x_eyes';
+  if (state.isComplete) return 'sunglasses_face';
+  if (!state.isStarted) return 'smile';
+  if (state.fateFailed) return 'dizzy_face';
+  if (state.isAutoPlaying) return 'cowboy';
+  if (state.isPracticeMode) return 'monocle';
+  if (state.fateMode === 'HELL') return 'imp_smile';
+  if (state.fateMode === 'HEAVEN') return 'halo';
+  if (state.hintClass === 'guess-estimated') return 'dizzy_face';
+  if (state.hintClass === 'guess-unlikely') return 'rage';
+  if (state.hintClass === 'guess-likely') return 'raised_eyebrow';
+  if (state.hintClass === 'hard') return 'thinking_face';
+  return 'slightly_happy';
+}
+
+/**
+ * Pure mapping from game/UI state to the reset button's static SVG path
+ * (ignores animation settings).
+ */
+export function resolveResetStaticSvgPath(state: ResetEmojiState): string {
+  return `./images/${resolveResetEmojiName(state)}.svg`;
+}
+
 /**
  * Pure mapping from game/UI state to the reset button's Lottie JSON path (if
  * enabled).
@@ -80,26 +108,7 @@ export function resolveResetLottiePath(
   state: ResetEmojiState,
 ): string | undefined {
   if (!state.animationsEnabled) return undefined;
-  if (state.overrideEmoji) return emojiLottiePath(state.overrideEmoji);
-  if (state.isHuntingUi) return emojiLottiePath('nerd_face');
-  if (state.isPaused) return emojiLottiePath('sleep');
-  if (state.isExploded) return emojiLottiePath('x_eyes');
-  if (state.isComplete) return emojiLottiePath('sunglasses_face');
-  if (!state.isStarted) return emojiLottiePath('smile');
-  if (state.fateFailed) return emojiLottiePath('dizzy_face');
-  if (state.isAutoPlaying) return emojiLottiePath('cowboy');
-  if (state.isPracticeMode) return emojiLottiePath('monocle');
-  if (state.fateMode === 'HELL') return emojiLottiePath('imp_smile');
-  if (state.fateMode === 'HEAVEN') return emojiLottiePath('halo');
-  if (state.hintClass === 'guess-estimated') {
-    return emojiLottiePath('dizzy_face');
-  }
-  if (state.hintClass === 'guess-unlikely') return emojiLottiePath('rage');
-  if (state.hintClass === 'guess-likely') {
-    return emojiLottiePath('raised_eyebrow');
-  }
-  if (state.hintClass === 'hard') return emojiLottiePath('thinking_face');
-  return emojiLottiePath('slightly_happy');
+  return emojiLottiePath(resolveResetEmojiName(state));
 }
 
 /**
