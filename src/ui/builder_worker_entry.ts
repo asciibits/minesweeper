@@ -330,6 +330,10 @@ function handleAnalyzeView(req: AnalyzeViewRequest): AnalyzeViewResponse {
       size - validInfo.wallCount - validInfo.openedCount,
     );
 
+    // Solve without a mine-count constraint first so inferred mines/safe
+    // cells immediately tighten [lower, upper] before probing.
+    validField.solve_with_timeout(budget.boundsSearchBudgetMs);
+
     const inferredMines = validField.inferred_mine_cells();
     const inferredMineCount = inferredMines.length;
     for (const p of inferredMines) p.free();
@@ -380,17 +384,40 @@ function handleAnalyzeView(req: AnalyzeViewRequest): AnalyzeViewResponse {
     let boundsExact = true;
 
     if (lower < upper && Date.now() < deadline) {
-      const lowStatus = checkMineCountFeasible(
-        width,
-        height,
-        cloneValid(),
-        lower,
-        budget.boundsProbeTimeoutMs,
-      );
-      if (lowStatus === 'infeasible') {
-        let lo = lower + 1;
-        let hi = upper;
-        minFound = lo;
+      // Find a feasible seed inside [lower, upper] before binary-searching
+      // bounds, because feasibility is a convex interval rather than monotone
+      // from either endpoint.
+      let seed: number | undefined;
+      const candidates: number[] = [];
+      if (req.mineCount >= lower && req.mineCount <= upper) {
+        candidates.push(req.mineCount);
+      }
+      if (!candidates.includes(lower)) candidates.push(lower);
+      if (!candidates.includes(upper)) candidates.push(upper);
+      const midCandidate = (lower + upper) >> 1;
+      if (!candidates.includes(midCandidate)) candidates.push(midCandidate);
+
+      for (const c of candidates) {
+        if (Date.now() >= deadline) break;
+        const st = checkMineCountFeasible(
+          width,
+          height,
+          cloneValid(),
+          c,
+          budget.boundsProbeTimeoutMs,
+        );
+        if (st === 'feasible') {
+          seed = c;
+          break;
+        }
+      }
+
+      if (seed === undefined) {
+        boundsExact = false;
+      } else {
+        // Binary search lower bound in [lower, seed] (known feasible at seed).
+        let lo = lower;
+        let hi = seed;
         while (lo < hi && Date.now() < deadline) {
           const mid = (lo + hi) >> 1;
           const st = checkMineCountFeasible(
@@ -401,55 +428,36 @@ function handleAnalyzeView(req: AnalyzeViewRequest): AnalyzeViewResponse {
             budget.boundsProbeTimeoutMs,
           );
           if (st === 'feasible') hi = mid;
-          else if (st === 'infeasible') {
-            lo = mid + 1;
-            minFound = lo;
-          } else {
+          else if (st === 'infeasible') lo = mid + 1;
+          else {
             boundsExact = false;
             break;
           }
         }
+        minFound = lo;
         if (lo < hi) boundsExact = false;
-      } else if (lowStatus === 'unknown') {
-        boundsExact = false;
-      }
 
-      if (Date.now() < deadline && minFound < upper) {
-        const highStatus = checkMineCountFeasible(
-          width,
-          height,
-          cloneValid(),
-          upper,
-          budget.boundsProbeTimeoutMs,
-        );
-        if (highStatus === 'infeasible') {
-          let lo = minFound;
-          let hi = upper - 1;
-          maxFound = hi;
-          while (lo < hi && Date.now() < deadline) {
-            const mid = (lo + hi + 1) >> 1;
-            const st = checkMineCountFeasible(
-              width,
-              height,
-              cloneValid(),
-              mid,
-              budget.boundsProbeTimeoutMs,
-            );
-            if (st === 'feasible') lo = mid;
-            else if (st === 'infeasible') {
-              hi = mid - 1;
-              maxFound = hi;
-            } else {
-              boundsExact = false;
-              break;
-            }
+        // Binary search upper bound in [seed, upper] (known feasible at seed).
+        lo = seed;
+        hi = upper;
+        while (lo < hi && Date.now() < deadline) {
+          const mid = (lo + hi + 1) >> 1;
+          const st = checkMineCountFeasible(
+            width,
+            height,
+            cloneValid(),
+            mid,
+            budget.boundsProbeTimeoutMs,
+          );
+          if (st === 'feasible') lo = mid;
+          else if (st === 'infeasible') hi = mid - 1;
+          else {
+            boundsExact = false;
+            break;
           }
-          if (lo < hi) boundsExact = false;
-        } else if (highStatus === 'unknown') {
-          boundsExact = false;
         }
-      } else if (minFound < upper) {
-        boundsExact = false;
+        maxFound = hi;
+        if (lo < hi) boundsExact = false;
       }
     }
 
@@ -458,9 +466,11 @@ function handleAnalyzeView(req: AnalyzeViewRequest): AnalyzeViewResponse {
       maxFound = hardMax;
     }
 
+    // Only clamp the editable mine count to [hardMin, hardMax] so users are
+    // never locked out of changing an invalid mine count.
     const clampedMineCount = Math.min(
-      Math.max(req.mineCount, minFound),
-      maxFound,
+      Math.max(req.mineCount, hardMin),
+      hardMax,
     );
 
     let status: 'valid' | 'invalid' | 'unknown' =

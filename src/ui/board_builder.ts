@@ -4049,8 +4049,9 @@ export class BoardBuilderController {
         `Invalid board · ${n} contradictory cell${n === 1 ? '' : 's'} · Mines: ${rangeLabel}` +
         suffix;
     } else if (msg.status === 'invalid') {
+      const rangePrefix = msg.boundsExact ? 'Valid' : 'Range';
       this.boardStatsEl.textContent =
-        `Invalid board · No solution for ${this.viewMineCount} mines · Valid: ${rangeLabel}` +
+        `Invalid board · No solution for ${this.viewMineCount} mines · ${rangePrefix}: ${rangeLabel}` +
         suffix;
     } else if (msg.status === 'unknown') {
       this.boardStatsEl.textContent =
