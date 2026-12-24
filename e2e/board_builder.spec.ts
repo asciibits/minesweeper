@@ -925,6 +925,109 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     expect(errors).toEqual([]);
   });
 
+  test('Highlight mode: 8-color L/R/M bindings, dual cells, URL persistence, Clear all highlights, Play toggle, and probabilities', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    // Resize to 3x1, place a mine at (0,0), turn off auto-flood, and open (2,0)
+    // so (2,0) shows 0 -> (1,0) is inferred safe (0) and (0,0) is inferred mine (100).
+    await page.locator('#width').fill('3');
+    await page.locator('#width').dispatchEvent('change');
+    await page.locator('#height').fill('1');
+    await page.locator('#height').dispatchEvent('change');
+    await expect(page.locator('#minefield .cell')).toHaveCount(3);
+    await builderCell(page, 0).click();
+    await page.locator('label[for="builder_auto_flood"].switch').click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="OPEN"]')
+      .click();
+    await builderCell(page, 2).click();
+    await page.locator('label[for="builder_mode_highlight"]').click();
+    await expect(page.locator('body')).toHaveClass(
+      /\bbuilder-highlight-mode\b/,
+    );
+    await expect(page.locator('#builder_palette .builder_brush')).toHaveCount(
+      9,
+    );
+
+    // Underlying board stays intact when switching to Highlight mode.
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    await expect(builderCell(page, 2)).toHaveClass(/\bopen\b/);
+
+    // Left click adds Red (0); right click adds Green (3) -> dual cell.
+    await builderCell(page, 1).click();
+    await expect(builderCell(page, 1)).toHaveAttribute('data-hl', 'single');
+    await builderCell(page, 1).click({button: 'right'});
+    await expect(builderCell(page, 1)).toHaveAttribute('data-hl', 'dual');
+
+    // URL includes `hl=` parameter.
+    await expect
+      .poll(() => new URL(page.url()).searchParams.has('hl'))
+      .toBe(true);
+
+    // Right click again removes Secondary -> back to single.
+    await builderCell(page, 1).click({button: 'right'});
+    await expect(builderCell(page, 1)).toHaveAttribute('data-hl', 'single');
+
+    // Left click again removes Primary -> unhighlighted.
+    await builderCell(page, 1).click();
+    await expect(builderCell(page, 1)).not.toHaveAttribute('data-hl');
+
+    // Re-add dual highlight on cell 1, plus middle-click Blue (5) on cell 0.
+    await builderCell(page, 1).click();
+    await builderCell(page, 1).click({button: 'right'});
+    await builderCell(page, 0).click({button: 'middle'});
+    await expect(builderCell(page, 1)).toHaveAttribute('data-hl', 'dual');
+    await expect(builderCell(page, 0)).toHaveAttribute('data-hl', 'single');
+
+    // Show probabilities ON with highlights present uses 0/100 badges + inner border.
+    await page.locator('#builder_show_probs_row .switch').click();
+    await expect(page.locator('body')).toHaveClass(
+      /\bbuilder-probs-over-highlights\b/,
+    );
+    await expect(builderCell(page, 0)).toHaveAttribute('data-prob', '100');
+    await expect(builderCell(page, 1)).toHaveAttribute('data-prob', '0');
+
+    // Holding Alt temporarily hides highlights and shows the classic overlay.
+    await page.keyboard.down('Alt');
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-alt-probs\b/);
+    await page.keyboard.up('Alt');
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-alt-probs\b/);
+    await page.locator('#builder_show_probs_row .switch').click();
+
+    // Switching to Play mode preserves highlights and exposes Show highlights in Settings.
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
+    await expect(page.locator('body')).toHaveClass(/\bhas-highlights\b/);
+    const playCell1 = page.locator('#minefield .cell[x="1"][y="0"]');
+    await expect(playCell1).toHaveAttribute('data-hl', 'dual');
+
+    await page.locator('#settings_menu_pulldown').click();
+    await expect(page.locator('#show_highlights_row')).toBeVisible();
+    await page.locator('label[for="show_highlights"].switch').click();
+    await expect(page.locator('body')).toHaveClass(/\bhide-highlights\b/);
+    await page.locator('label[for="show_highlights"].switch').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bhide-highlights\b/);
+    await page.locator('label[for="show_builder_mode"].switch').click();
+    await page.keyboard.press('Escape');
+
+    // Back to Builder -> Highlight -> Clear all highlights removes only highlights (not mines!).
+    await page.locator('#builder_toggle_btn').click();
+    await page.locator('label[for="builder_mode_highlight"]').click();
+    await page.locator('#builder_clear_highlights').click();
+    await expect(builderCell(page, 0)).not.toHaveAttribute('data-hl');
+    await expect(builderCell(page, 1)).not.toHaveAttribute('data-hl');
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.has('hl'))
+      .toBe(false);
+
+    expect(errors).toEqual([]);
+  });
+
   test('Help overlay swaps Play vs Builder content and links to help.html#board-builder', async ({
     page,
   }) => {

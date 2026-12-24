@@ -60,17 +60,7 @@
       </div>
       <div class="menu_content">
         <div class="menu_header">
-          <span class="menu_header_title">Board</span>
           <div class="menu_header_actions">
-            <button
-              type="button"
-              id="board_menu_pin"
-              class="help_close_button menu_pin_button"
-              aria-label="Pin Board panel"
-              aria-pressed="false"
-              title="Pin or unpin the Board panel (keeps it open with full Tab navigation)"
-              tabindex="-1"
-            ></button>
             <button
               type="button"
               id="board_menu_close"
@@ -80,7 +70,17 @@
             >
               &times;
             </button>
+            <button
+              type="button"
+              id="board_menu_pin"
+              class="help_close_button menu_pin_button"
+              aria-label="Pin Board panel"
+              aria-pressed="false"
+              title="Pin or unpin the Board panel (keeps it open with full Tab navigation)"
+              tabindex="-1"
+            ></button>
           </div>
+          <span class="menu_header_title">Board</span>
         </div>
         <div class="in_progress_message">
           <em>Note:</em> Changes will apply to next game
@@ -531,6 +531,19 @@
               title="Recreate a mid-game position where mine locations are not yet known"
               >Visible State</label
             >
+            <input
+              id="builder_mode_highlight"
+              type="radio"
+              name="builder_edit_mode"
+              value="HIGHLIGHT"
+              tabindex="-1"
+            />
+            <label
+              for="builder_mode_highlight"
+              class="radio_group_item"
+              title="Annotate cells with an 8-color highlight overlay (single or dual colors)"
+              >Highlight</label
+            >
           </div>
           <div
             id="builder_palette"
@@ -580,6 +593,18 @@
               tabindex="-1"
             />
             <label for="builder_show_probs" class="switch"></label>
+          </div>
+
+          <div id="builder_clear_highlights_row">
+            <button
+              type="button"
+              id="builder_clear_highlights"
+              class="persistent_button builder_compact_btn"
+              tabindex="-1"
+              title="Remove all highlights from the board (undoable with Back / Ctrl+Z)"
+            >
+              Clear all highlights
+            </button>
           </div>
         </fieldset>
       </div>
@@ -985,6 +1010,15 @@
             <li>
               <strong>Flags vs. mines:</strong> A flag is strictly a player mark
               and is never treated as a mine by the solver.
+            </li>
+            <li>
+              <strong>Highlight mode:</strong> Annotate cells with an 8-color
+              overlay (single or diagonal dual split) without altering the
+              underlying board. Left/Middle toggle Primary, Right toggles
+              Secondary, and mobile <em>Tap</em> sets both via a dual picker.
+              Use <em>Clear all highlights</em> in the Board menu to clear only
+              highlights, and toggle <em>Show highlights</em> in Settings during
+              play.
             </li>
             <li>
               <strong>Elements &amp; touch:</strong> Bind <strong>L</strong> /
@@ -1630,6 +1664,23 @@
               </div>
             </div>
           </div>
+        </div>
+        <div
+          id="show_highlights_row"
+          class="no_guess_row"
+          title="Show or hide highlight annotations on this board"
+        >
+          <label for="show_highlights" class="switch_label"
+            >Show highlights</label
+          >
+          <input
+            type="checkbox"
+            id="show_highlights"
+            class="switch_control"
+            checked
+            tabindex="-1"
+          />
+          <label for="show_highlights" class="switch"></label>
         </div>
         <div
           id="show_builder_mode_row"

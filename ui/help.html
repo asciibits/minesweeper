@@ -1058,6 +1058,32 @@
               solver's time budget).
             </li>
             <li>
+              <strong>Highlight mode:</strong> An 8-color overlay editor
+              (<em>Red</em>, <em>Orange</em>, <em>Yellow</em>, <em>Green</em>,
+              <em>Teal</em>, <em>Blue</em>, <em>Purple</em>, <em>Pink</em>) that
+              sits on top of either <em>Mine Layout</em> or
+              <em>Visible State</em> without altering the underlying board.
+              Left-click binds <strong>L</strong> (Primary), right-click binds
+              <strong>R</strong> (Secondary), and middle-click binds
+              <strong>M</strong> (alternate Primary). Adding a second distinct
+              color creates a diagonal dual-color cell; re-clicking with the
+              matching color removes that slot; single colors are stored as
+              single colors in the shareable <code>hl=</code> URL parameter.
+              Scroll over a cell (<code>Shift+scroll</code> when scrollbars
+              appear) to rotate its Primary color through <em>None</em> and all
+              8 colors. On mobile, <em>Tap</em> and long-press open a dual
+              <em>Primary</em> / <em>Secondary</em> picker. Use
+              <em>Clear all highlights</em> in the Board menu to clear only
+              highlights (undoable with Back / <code>Ctrl+Z</code>); Reset still
+              clears the entire board. In Play mode, highlights remain visible
+              with a <em>Show highlights</em> toggle in <em>Settings</em> (shown
+              only when highlights exist). Holding <code>Alt</code> temporarily
+              hides highlights for the classic probability overlay, while
+              keeping <em>Show probabilities</em> toggled on renders
+              <code>0</code> / <code>100</code> / percentage badges with colored
+              inner borders over visible highlights.
+            </li>
+            <li>
               <strong>Flags are NOT mines:</strong> In both modes, a
               <em>Flag</em> is strictly a player's mark (which may sit on a safe
               cell). The solver never treats flags as mines. If a flag sits on

@@ -7,12 +7,16 @@ import {
 } from 'minesweeper_solver_wasm';
 import {Position} from '../minesweeper/game_engine.js';
 import {
+  HighlightBoardState,
+  HighlightCell,
+  HighlightColorIndex,
   KnownBoardState,
   KnownCell,
   OpenState,
   ViewBoardState,
   ViewCell,
   encodeBoardState,
+  encodeHighlights,
   encodeView,
 } from '../minesweeper/minesweeper_storage.js';
 import {
@@ -171,6 +175,87 @@ const VIEW_BRUSHES: BrushSpec<ViewBrush>[] = [
   },
 ];
 
+export const HIGHLIGHT_COLORS: ReadonlyArray<{
+  index: HighlightColorIndex;
+  name: string;
+}> = [
+  {index: 0, name: 'Red'},
+  {index: 1, name: 'Orange'},
+  {index: 2, name: 'Yellow'},
+  {index: 3, name: 'Green'},
+  {index: 4, name: 'Teal'},
+  {index: 5, name: 'Blue'},
+  {index: 6, name: 'Purple'},
+  {index: 7, name: 'Pink'},
+];
+
+interface EditorHighlightCell {
+  primary?: HighlightColorIndex;
+  secondary?: HighlightColorIndex;
+}
+
+function normalizeHighlightCell(
+  cell: EditorHighlightCell | undefined,
+): HighlightCell {
+  if (!cell) return {kind: 'none'};
+  const {primary, secondary} = cell;
+  if (primary === undefined && secondary === undefined) {
+    return {kind: 'none'};
+  }
+  if (primary !== undefined && secondary === undefined) {
+    return {kind: 'single', color: primary};
+  }
+  if (primary === undefined && secondary !== undefined) {
+    return {kind: 'single', color: secondary};
+  }
+  if (primary === secondary) {
+    return {kind: 'single', color: primary!};
+  }
+  return {kind: 'dual', primary: primary!, secondary: secondary!};
+}
+
+function editorCellFromHighlight(cell: HighlightCell): EditorHighlightCell {
+  if (cell.kind === 'none') return {};
+  if (cell.kind === 'single') return {primary: cell.color};
+  return {primary: cell.primary, secondary: cell.secondary};
+}
+
+function highlightCellsEqual(a: HighlightCell, b: HighlightCell): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'none') return true;
+  if (a.kind === 'single' && b.kind === 'single') return a.color === b.color;
+  return (
+    a.kind === 'dual' &&
+    b.kind === 'dual' &&
+    a.primary === b.primary &&
+    a.secondary === b.secondary
+  );
+}
+
+/** Applies or clears highlight overlay styling on a cell element. */
+export function applyHighlightCellStyle(
+  el: HTMLElement,
+  cell: HighlightCell | undefined,
+): void {
+  if (!cell || cell.kind === 'none') {
+    delete el.dataset['hl'];
+    el.style.removeProperty('--hl-p');
+    el.style.removeProperty('--hl-s');
+    return;
+  }
+  if (cell.kind === 'single') {
+    el.dataset['hl'] = 'single';
+    el.style.setProperty('--hl-p', `var(--hl-${cell.color})`);
+    el.style.removeProperty('--hl-s');
+    return;
+  }
+  el.dataset['hl'] = 'dual';
+  el.style.setProperty('--hl-p', `var(--hl-${cell.primary})`);
+  el.style.setProperty('--hl-s', `var(--hl-${cell.secondary})`);
+}
+
+const HIGHLIGHT_MODE_TOOLTIP =
+  'Annotate cells with an 8-color highlight overlay. Left/Middle toggle Primary, Right toggles Secondary. Scroll over a cell to rotate Primary (Shift+scroll when scrollbars appear).';
 const MAX_DIM = 100;
 const ANALYSIS_DEBOUNCE_MS = 120;
 const ANALYSIS_TIMEOUT_MS = 250;
@@ -238,11 +323,13 @@ export type BoardBuilderResult =
       mode: 'BOARD';
       state: KnownBoardState;
       startPos?: Position;
+      highlights?: HighlightBoardState;
       dirty: boolean;
     }
   | {
       mode: 'VIEW';
       viewState: ViewBoardState;
+      highlights?: HighlightBoardState;
       valid: boolean;
       dirty: boolean;
     };
@@ -255,11 +342,13 @@ export type BoardBuilderResult =
 export class BoardBuilderController {
   private active = false;
   private mode: BuilderMode = 'BOARD';
+  private highlightModeActive = false;
   private dirty = false;
   private width = 9;
   private height = 9;
   private cellData: KnownCell[] = [];
   private viewCells: ViewCell[] = [];
+  private highlightCells: EditorHighlightCell[] = [];
   private viewMineCount = 0;
   private viewMinMines = 0;
   private viewMaxMines = 81;
@@ -284,6 +373,15 @@ export class BoardBuilderController {
     right: 'UNKNOWN',
     middle: 'FLAG',
   };
+  private readonly hlBindings: Record<
+    MouseSlot,
+    HighlightColorIndex | undefined
+  > = {
+    left: 0, // Red (Primary)
+    right: 3, // Green (Secondary)
+    middle: 5, // Blue (Alternate Primary)
+  };
+  private touchHlStamp: EditorHighlightCell = {primary: 0};
 
   private cellElements: HTMLButtonElement[] = [];
   private focusedIndex = 0;
@@ -296,6 +394,10 @@ export class BoardBuilderController {
     slot: MouseSlot;
     brush: AnyBrush;
     erase: boolean;
+    hlColor?: HighlightColorIndex;
+    hlClear?: boolean;
+    hlRole?: 'primary' | 'secondary';
+    hlRemove?: boolean;
     changed: boolean;
     lastIndex: number;
   };
@@ -320,6 +422,8 @@ export class BoardBuilderController {
   private readonly modeBoardInput: HTMLInputElement;
   private readonly modeBoardLabelEl: HTMLElement | null;
   private readonly modeViewInput: HTMLInputElement;
+  private readonly modeHighlightInput: HTMLInputElement;
+  private readonly clearHighlightsBtn: HTMLButtonElement | null;
   private readonly minesInput: HTMLInputElement;
   private readonly minesFieldsetEl: HTMLElement | null;
   private readonly autoFloodInput: HTMLInputElement;
@@ -352,6 +456,12 @@ export class BoardBuilderController {
     this.modeViewInput = doc.getElementById(
       'builder_mode_view',
     ) as HTMLInputElement;
+    this.modeHighlightInput = doc.getElementById(
+      'builder_mode_highlight',
+    ) as HTMLInputElement;
+    this.clearHighlightsBtn = doc.getElementById(
+      'builder_clear_highlights',
+    ) as HTMLButtonElement | null;
     this.minesInput = doc.getElementById('mines') as HTMLInputElement;
     this.minesFieldsetEl = this.minesInput.closest('fieldset');
     this.autoFloodInput = doc.getElementById(
@@ -427,9 +537,79 @@ export class BoardBuilderController {
     };
   }
 
-  activate(state: KnownBoardState, startPos?: Position): void {
+  getHighlightBoardState(): HighlightBoardState | undefined {
+    const cells = this.highlightCells.map(normalizeHighlightCell);
+    if (!cells.some(c => c.kind !== 'none')) {
+      return undefined;
+    }
+    return {width: this.width, height: this.height, cells};
+  }
+
+  private hasAnyHighlight(): boolean {
+    return this.highlightCells.some(
+      c => c.primary !== undefined || c.secondary !== undefined,
+    );
+  }
+
+  private loadHighlights(highlights?: HighlightBoardState): void {
+    const size = this.width * this.height;
+    if (
+      highlights &&
+      highlights.width === this.width &&
+      highlights.height === this.height &&
+      highlights.cells.length === size
+    ) {
+      this.highlightCells = highlights.cells.map(editorCellFromHighlight);
+    } else {
+      this.highlightCells = Array.from({length: size}, () => ({}));
+    }
+  }
+
+  private resizeHighlightCells(
+    oldW: number,
+    oldH: number,
+    newW: number,
+    newH: number,
+    offsetX = 0,
+    offsetY = 0,
+  ): void {
+    const next: EditorHighlightCell[] = Array.from(
+      {length: newW * newH},
+      () => ({}),
+    );
+    const startX = Math.max(0, offsetX);
+    const startY = Math.max(0, offsetY);
+    const copyW = Math.min(oldW - startX, newW);
+    const copyH = Math.min(oldH - startY, newH);
+    for (let y = 0; y < copyH; y++) {
+      for (let x = 0; x < copyW; x++) {
+        const src = this.highlightCells[(y + startY) * oldW + (x + startX)];
+        if (src) {
+          next[y * newW + x] = {...src};
+        }
+      }
+    }
+    this.highlightCells = next;
+  }
+
+  clearAllHighlights(): void {
+    if (!this.hasAnyHighlight()) return;
+    this.highlightCells = Array.from(
+      {length: this.width * this.height},
+      () => ({}),
+    );
+    this.updateAllCells();
+    this.pushUrlState();
+  }
+
+  activate(
+    state: KnownBoardState,
+    startPos?: Position,
+    highlights?: HighlightBoardState,
+  ): void {
     this.active = true;
     this.mode = 'BOARD';
+    this.highlightModeActive = false;
     this.dirty = false;
     this.viewValid = 'valid';
     this.invalidCellIndices.clear();
@@ -440,6 +620,7 @@ export class BoardBuilderController {
     this.gridEl.classList.toggle('paint_touch', this.touchTool !== 'pan');
 
     this.loadState(state, startPos);
+    this.loadHighlights(highlights);
     this.syncModeUi();
     this.bindEvents();
     this.renderPalette();
@@ -448,9 +629,13 @@ export class BoardBuilderController {
     this.scheduleAnalysis();
   }
 
-  activateView(viewState: ViewBoardState): void {
+  activateView(
+    viewState: ViewBoardState,
+    highlights?: HighlightBoardState,
+  ): void {
     this.active = true;
     this.mode = 'VIEW';
+    this.highlightModeActive = false;
     this.dirty = false;
     this.altProbabilitiesActive = false;
     this.autoFloodZeros = this.autoFloodInput.checked;
@@ -459,6 +644,7 @@ export class BoardBuilderController {
     this.gridEl.classList.toggle('paint_touch', this.touchTool !== 'pan');
 
     this.loadViewState(viewState);
+    this.loadHighlights(highlights);
     this.syncModeUi();
     this.bindEvents();
     this.renderPalette();
@@ -473,6 +659,7 @@ export class BoardBuilderController {
         ? {
             mode: 'VIEW',
             viewState: this.getViewBoardState(),
+            highlights: this.getHighlightBoardState(),
             valid: this.viewValid === 'valid',
             dirty: this.dirty,
           }
@@ -480,6 +667,7 @@ export class BoardBuilderController {
             mode: 'BOARD',
             state: this.getKnownBoardState(),
             startPos: this.getStartPos(),
+            highlights: this.getHighlightBoardState(),
             dirty: this.dirty,
           };
     this.active = false;
@@ -508,7 +696,14 @@ export class BoardBuilderController {
     this.selectionBar.hidden = true;
     this.toastEl.hidden = true;
     this.gridEl.classList.remove('paint_touch');
-    this.body.classList.remove('builder-mode', 'builder-view-mode');
+    this.body.classList.remove(
+      'builder-mode',
+      'builder-view-mode',
+      'builder-highlight-mode',
+      'builder-alt-probs',
+      'builder-probs-over-highlights',
+    );
+    this.highlightModeActive = false;
     this.minesInput.disabled = false;
     this.minesInput.min = '1';
     this.minesInput.max = '999999';
@@ -519,7 +714,11 @@ export class BoardBuilderController {
     return result;
   }
 
-  loadFromState(state: KnownBoardState, startPos?: Position): void {
+  loadFromState(
+    state: KnownBoardState,
+    startPos?: Position,
+    highlights?: HighlightBoardState,
+  ): void {
     const prevW = this.width;
     const prevH = this.height;
     const prevMode = this.mode;
@@ -527,8 +726,9 @@ export class BoardBuilderController {
     this.invalidCellIndices.clear();
     this.viewValid = 'valid';
     this.loadState(state, startPos);
+    this.loadHighlights(highlights);
     this.syncModeUi();
-    if (prevMode !== 'BOARD') {
+    if (prevMode !== 'BOARD' && !this.highlightModeActive) {
       this.renderPalette();
     }
     if (this.width !== prevW || this.height !== prevH) {
@@ -539,14 +739,18 @@ export class BoardBuilderController {
     this.scheduleAnalysis();
   }
 
-  loadFromViewState(viewState: ViewBoardState): void {
+  loadFromViewState(
+    viewState: ViewBoardState,
+    highlights?: HighlightBoardState,
+  ): void {
     const prevW = this.width;
     const prevH = this.height;
     const prevMode = this.mode;
     this.mode = 'VIEW';
     this.loadViewState(viewState);
+    this.loadHighlights(highlights);
     this.syncModeUi();
-    if (prevMode !== 'VIEW') {
+    if (prevMode !== 'VIEW' && !this.highlightModeActive) {
       this.renderPalette();
     }
     if (this.width !== prevW || this.height !== prevH) {
@@ -557,7 +761,26 @@ export class BoardBuilderController {
     this.runViewAnalysis();
   }
 
+  setHighlightModeActive(active: boolean): void {
+    if (this.highlightModeActive === active) return;
+    this.highlightModeActive = active;
+    this.clearSelectionState();
+    this.syncModeUi();
+    this.renderPalette();
+    this.updateAllCells();
+  }
+
   setMode(nextMode: BuilderMode): void {
+    if (this.highlightModeActive) {
+      this.highlightModeActive = false;
+      if (this.mode === nextMode) {
+        this.clearSelectionState();
+        this.syncModeUi();
+        this.renderPalette();
+        this.updateAllCells();
+        return;
+      }
+    }
     if (this.mode === nextMode) return;
     if (nextMode === 'VIEW') {
       const viewState = this.boardToViewState();
@@ -630,6 +853,10 @@ export class BoardBuilderController {
   handleReset(): void {
     this.showProbabilities = false;
     this.showProbsInput.checked = false;
+    this.highlightCells = Array.from(
+      {length: this.width * this.height},
+      () => ({}),
+    );
     if (this.mode === 'VIEW') {
       this.viewCells = Array.from(
         {length: this.width * this.height},
@@ -663,6 +890,7 @@ export class BoardBuilderController {
     }
     const copyW = Math.min(this.width, clampedW);
     const copyH = Math.min(this.height, clampedH);
+    this.resizeHighlightCells(this.width, this.height, clampedW, clampedH);
     if (this.mode === 'VIEW') {
       const nextView = Array.from(
         {length: clampedW * clampedH},
@@ -726,6 +954,7 @@ export class BoardBuilderController {
     if (!includeViewState && this.startPos) {
       url.searchParams.set('start', `${this.startPos.x},${this.startPos.y}`);
     }
+    this.applyHighlightParam(url);
     return url.toString();
   }
 
@@ -737,6 +966,7 @@ export class BoardBuilderController {
     url.searchParams.delete('start');
     url.searchParams.delete('builder');
     url.searchParams.set('view', encodeView(this.getViewBoardState()));
+    this.applyHighlightParam(url);
     syncPracticeUrlParam(url, this.callbacks.getActivePracticeLevel());
     return url.toString();
   }
@@ -757,7 +987,18 @@ export class BoardBuilderController {
       startPos: this.startPos,
     });
     url.searchParams.delete('view');
+    this.applyHighlightParam(url);
     return url.toString();
+  }
+
+  private applyHighlightParam(url: URL): void {
+    const hlState = this.getHighlightBoardState();
+    const encodedHl = hlState ? encodeHighlights(hlState) : undefined;
+    if (encodedHl) {
+      url.searchParams.set('hl', encodedHl);
+    } else {
+      url.searchParams.delete('hl');
+    }
   }
 
   showToast(message: string): void {
@@ -801,10 +1042,13 @@ export class BoardBuilderController {
 
   private syncModeUi(): void {
     const isView = this.mode === 'VIEW';
+    const isHl = this.highlightModeActive;
     const disabledBoard = isView && this.viewValid !== 'valid';
     this.body.classList.toggle('builder-view-mode', isView);
-    this.modeBoardInput.checked = !isView;
-    this.modeViewInput.checked = isView;
+    this.body.classList.toggle('builder-highlight-mode', isHl);
+    this.modeBoardInput.checked = !isHl && !isView;
+    this.modeViewInput.checked = !isHl && isView;
+    this.modeHighlightInput.checked = isHl;
     this.modeBoardInput.disabled = disabledBoard;
     setTooltip(
       this.modeBoardLabelEl,
@@ -814,18 +1058,27 @@ export class BoardBuilderController {
           : BOARD_MODE_INVALID_TOOLTIP
         : BOARD_MODE_NORMAL_LABEL_TOOLTIP,
     );
-    this.paletteEl.classList.toggle('view_mode', isView);
-    this.minesInput.disabled = !isView;
+    this.paletteEl.classList.toggle('view_mode', !isHl && isView);
+    this.paletteEl.classList.toggle('highlight_mode', isHl);
+    this.minesInput.disabled = isHl || !isView;
     setTooltip(
       this.minesFieldsetEl,
-      isView ? MINES_VIEW_MODE_TOOLTIP : MINES_BOARD_MODE_TOOLTIP,
+      isHl
+        ? 'Switch back to Visible State to adjust mine count.'
+        : isView
+          ? MINES_VIEW_MODE_TOOLTIP
+          : MINES_BOARD_MODE_TOOLTIP,
     );
     if (!isView) {
       this.minesInput.min = '1';
       this.minesInput.max = '999999';
       this.callbacks.onValidityChanged?.('valid');
     }
-    const tip = isView ? VIEW_MODE_TOOLTIP : BOARD_MODE_TOOLTIP;
+    const tip = isHl
+      ? HIGHLIGHT_MODE_TOOLTIP
+      : isView
+        ? VIEW_MODE_TOOLTIP
+        : BOARD_MODE_TOOLTIP;
     setTooltip(this.sectionLegendEl, tip);
     setTooltip(this.paletteEl, tip);
   }
@@ -981,6 +1234,18 @@ export class BoardBuilderController {
       },
       opts,
     );
+    this.modeHighlightInput.addEventListener(
+      'change',
+      () => {
+        if (this.modeHighlightInput.checked) this.setHighlightModeActive(true);
+      },
+      opts,
+    );
+    this.clearHighlightsBtn?.addEventListener(
+      'click',
+      () => this.clearAllHighlights(),
+      opts,
+    );
     this.autoFloodInput.addEventListener(
       'change',
       () => {
@@ -1045,7 +1310,13 @@ export class BoardBuilderController {
       e => {
         e.preventDefault();
         const dir = e.deltaY >= 0 ? 1 : -1;
-        if (this.mode === 'VIEW') {
+        if (this.highlightModeActive) {
+          const curPos =
+            this.hlBindings.left === undefined ? 0 : this.hlBindings.left + 1;
+          const nextPos = (curPos + dir + 9) % 9;
+          this.hlBindings.left =
+            nextPos === 0 ? undefined : ((nextPos - 1) as HighlightColorIndex);
+        } else if (this.mode === 'VIEW') {
           const cur = VIEW_BRUSHES.findIndex(
             b => b.id === this.viewBindings.left,
           );
@@ -1217,6 +1488,28 @@ export class BoardBuilderController {
     return swatch;
   }
 
+  private buildHighlightSwatchElement(cell: HighlightCell): HTMLElement {
+    const swatch = this.win.document.createElement('span');
+    swatch.className = 'builder_brush_swatch hl_swatch';
+    if (cell.kind === 'none') {
+      swatch.classList.add('hl_none');
+    } else if (cell.kind === 'single') {
+      swatch.classList.add('hl_single');
+      swatch.style.setProperty('--hl-p', `var(--hl-${cell.color})`);
+    } else {
+      swatch.classList.add('hl_dual');
+      swatch.style.setProperty('--hl-p', `var(--hl-${cell.primary})`);
+      swatch.style.setProperty('--hl-s', `var(--hl-${cell.secondary})`);
+    }
+    return swatch;
+  }
+
+  private formatHighlightLabel(cell: HighlightCell): string {
+    if (cell.kind === 'none') return 'None';
+    if (cell.kind === 'single') return HIGHLIGHT_COLORS[cell.color].name;
+    return `${HIGHLIGHT_COLORS[cell.primary].name} / ${HIGHLIGHT_COLORS[cell.secondary].name}`;
+  }
+
   private syncMobileToolbar(): void {
     this.mobileToolBtn.textContent =
       this.touchTool === 'edit'
@@ -1225,26 +1518,123 @@ export class BoardBuilderController {
           ? 'Select'
           : 'Pan';
 
-    const leftId: AnyBrush =
-      this.mode === 'VIEW' ? this.viewBindings.left : this.boardBindings.left;
-    const leftSpec = this.getBrushSpec(leftId);
+    if (this.highlightModeActive) {
+      const normalized = normalizeHighlightCell(this.touchHlStamp);
+      this.mobilePrimaryBtn.replaceChildren(
+        this.buildHighlightSwatchElement(normalized),
+        this.win.document.createTextNode('Tap'),
+      );
+      this.mobilePrimaryBtn.setAttribute(
+        'aria-label',
+        `Tap highlight: ${this.formatHighlightLabel(normalized)}`,
+      );
+    } else {
+      const leftId: AnyBrush =
+        this.mode === 'VIEW' ? this.viewBindings.left : this.boardBindings.left;
+      const leftSpec = this.getBrushSpec(leftId);
 
-    this.mobilePrimaryBtn.replaceChildren(
-      this.buildSwatchElement(leftSpec),
-      this.win.document.createTextNode('Tap'),
-    );
-    this.mobilePrimaryBtn.setAttribute(
-      'aria-label',
-      `Tap element: ${leftSpec.label}`,
-    );
+      this.mobilePrimaryBtn.replaceChildren(
+        this.buildSwatchElement(leftSpec),
+        this.win.document.createTextNode('Tap'),
+      );
+      this.mobilePrimaryBtn.setAttribute(
+        'aria-label',
+        `Tap element: ${leftSpec.label}`,
+      );
+    }
 
     if (this.mobilePickerOpen) {
       this.renderMobilePicker();
     }
   }
 
+  private renderHighlightMobilePicker(): void {
+    const doc = this.win.document;
+    const targetIdx = this.mobilePickerCellIndex;
+    const current: EditorHighlightCell =
+      targetIdx !== undefined
+        ? (this.highlightCells[targetIdx] ?? {})
+        : this.touchHlStamp;
+
+    const container = doc.createElement('div');
+    container.className = 'mobile_hl_picker';
+
+    const makeRow = (role: 'primary' | 'secondary', heading: string) => {
+      const row = doc.createElement('div');
+      row.className = 'mobile_hl_row';
+      const label = doc.createElement('div');
+      label.className = 'mobile_hl_row_label';
+      label.textContent = heading;
+      row.appendChild(label);
+
+      const swatches = doc.createElement('div');
+      swatches.className = 'mobile_hl_swatches';
+
+      const selectedVal =
+        role === 'primary' ? current.primary : current.secondary;
+
+      const options: Array<HighlightColorIndex | undefined> = [
+        undefined,
+        ...HIGHLIGHT_COLORS.map(c => c.index),
+      ];
+      for (const opt of options) {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mobile_hl_swatch_btn';
+        const colorLabel =
+          opt === undefined ? 'None' : HIGHLIGHT_COLORS[opt].name;
+        btn.setAttribute('aria-label', `${heading}: ${colorLabel}`);
+        btn.setAttribute('aria-pressed', String(selectedVal === opt));
+        btn.title = colorLabel;
+        btn.appendChild(
+          this.buildHighlightSwatchElement(
+            opt === undefined ? {kind: 'none'} : {kind: 'single', color: opt},
+          ),
+        );
+        btn.addEventListener('click', () => {
+          const nextStamp: EditorHighlightCell = {...current, [role]: opt};
+          this.touchHlStamp = nextStamp;
+          if (role === 'primary') {
+            this.hlBindings.left = opt;
+          } else {
+            this.hlBindings.right = opt;
+          }
+          if (targetIdx !== undefined) {
+            this.highlightCells[targetIdx] = {...nextStamp};
+            this.updateAllCells();
+            this.pushUrlState();
+          }
+          this.renderPalette();
+          this.renderHighlightMobilePicker();
+        });
+        swatches.appendChild(btn);
+      }
+      row.appendChild(swatches);
+      return row;
+    };
+
+    container.appendChild(makeRow('primary', 'Primary'));
+    container.appendChild(makeRow('secondary', 'Secondary'));
+
+    const footer = doc.createElement('div');
+    footer.className = 'mobile_hl_footer';
+    const doneBtn = doc.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.className = 'persistent_button builder_compact_btn';
+    doneBtn.textContent = 'Done';
+    doneBtn.addEventListener('click', () => this.closeMobilePicker());
+    footer.appendChild(doneBtn);
+    container.appendChild(footer);
+
+    this.mobilePickerEl.replaceChildren(container);
+  }
+
   private renderMobilePicker(): void {
     if (!this.mobilePickerOpen) return;
+    if (this.highlightModeActive) {
+      this.renderHighlightMobilePicker();
+      return;
+    }
     const isView = this.mode === 'VIEW';
     const brushes: BrushSpec[] = isView ? VIEW_BRUSHES : BOARD_BRUSHES;
     const targetIdx = this.mobilePickerCellIndex;
@@ -1323,7 +1713,87 @@ export class BoardBuilderController {
     this.mobilePickerEl.replaceChildren(grid);
   }
 
+  private renderHighlightPalette(): void {
+    const doc = this.win.document;
+    this.paletteEl.replaceChildren();
+    const entries: Array<{
+      value: HighlightColorIndex | undefined;
+      name: string;
+      tooltip: string;
+    }> = [
+      ...HIGHLIGHT_COLORS.map(color => ({
+        value: color.index as HighlightColorIndex | undefined,
+        name: color.name,
+        tooltip: `${color.name} — click: L (Primary), right-click: R (Secondary), middle-click: M (Alt Primary)`,
+      })),
+      {
+        value: undefined,
+        name: 'None',
+        tooltip:
+          'None — clear highlight slot (click: L Primary, right-click: R Secondary, middle-click: M Alt Primary)',
+      },
+    ];
+    for (const entry of entries) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'builder_brush';
+      btn.dataset['hlColor'] =
+        entry.value === undefined ? 'none' : String(entry.value);
+      btn.setAttribute('aria-label', entry.name);
+      btn.title = entry.tooltip;
+      btn.appendChild(
+        this.buildHighlightSwatchElement(
+          entry.value === undefined
+            ? {kind: 'none'}
+            : {kind: 'single', color: entry.value},
+        ),
+      );
+      const label = doc.createElement('span');
+      label.textContent = entry.name;
+      btn.appendChild(label);
+
+      const badges = doc.createElement('span');
+      badges.className = 'builder_brush_badges';
+      for (const slot of ['left', 'right', 'middle'] as MouseSlot[]) {
+        if (this.hlBindings[slot] === entry.value) {
+          const badge = doc.createElement('span');
+          badge.className = `builder_badge ${slot}`;
+          badge.textContent =
+            slot === 'left' ? 'L' : slot === 'right' ? 'R' : 'M';
+          badges.appendChild(badge);
+        }
+      }
+      btn.appendChild(badges);
+
+      btn.addEventListener('click', () => {
+        this.hlBindings.left = entry.value;
+        this.touchHlStamp = {...this.touchHlStamp, primary: entry.value};
+        this.renderPalette();
+      });
+      btn.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        this.hlBindings.right = entry.value;
+        this.touchHlStamp = {...this.touchHlStamp, secondary: entry.value};
+        this.renderPalette();
+      });
+      btn.addEventListener('auxclick', e => {
+        if (e.button === 1) {
+          e.preventDefault();
+          this.hlBindings.middle = entry.value;
+          this.renderPalette();
+        }
+      });
+
+      this.paletteEl.appendChild(btn);
+    }
+    this.syncMobileToolbar();
+  }
+
   private renderPalette(): void {
+    if (this.highlightModeActive) {
+      this.renderHighlightPalette();
+      return;
+    }
     const isView = this.mode === 'VIEW';
     const brushes: BrushSpec[] = isView ? VIEW_BRUSHES : BOARD_BRUSHES;
     const active: Record<MouseSlot, AnyBrush> = isView
@@ -1464,6 +1934,32 @@ export class BoardBuilderController {
 
     const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
     const dir = delta >= 0 ? -1 : 1;
+    if (this.highlightModeActive) {
+      const cell = this.highlightCells[idx] ?? {};
+      // Cycle primary: None (-1) -> 0 -> 1 -> ... -> 7 -> None (-1).
+      const curPos = cell.primary === undefined ? 0 : cell.primary + 1;
+      const nextPos = (curPos + dir + 9) % 9;
+      const nextPrimary =
+        nextPos === 0 ? undefined : ((nextPos - 1) as HighlightColorIndex);
+      this.highlightCells[idx] = {
+        ...cell,
+        primary: nextPrimary,
+      };
+      if (nextPrimary !== undefined) {
+        this.hlBindings.left = nextPrimary;
+        this.touchHlStamp = {...this.touchHlStamp, primary: nextPrimary};
+      }
+      this.renderPalette();
+      this.updateAllCells();
+      if (this.wheelCommitTimer !== undefined) {
+        clearTimeout(this.wheelCommitTimer);
+      }
+      this.wheelCommitTimer = setTimeout(() => {
+        this.wheelCommitTimer = undefined;
+        this.pushUrlState();
+      }, 250);
+      return;
+    }
     const current = this.getBrushForCell(idx);
     let nextBrush: AnyBrush;
     if (this.mode === 'VIEW') {
@@ -1515,6 +2011,62 @@ export class BoardBuilderController {
     const len =
       this.mode === 'VIEW' ? this.viewCells.length : this.cellData.length;
     return Number.isInteger(idx) && idx >= 0 && idx < len ? idx : -1;
+  }
+
+  private applyHighlightToCell(
+    idx: number,
+    role: 'primary' | 'secondary',
+    color: HighlightColorIndex,
+    remove: boolean,
+  ): boolean {
+    const cell = this.highlightCells[idx] ?? {};
+    const prevNorm = normalizeHighlightCell(cell);
+    if (remove) {
+      if (role === 'primary') {
+        if (cell.primary === color) {
+          this.highlightCells[idx] = {secondary: cell.secondary};
+        } else {
+          return false;
+        }
+      } else {
+        if (cell.secondary === color) {
+          this.highlightCells[idx] = {primary: cell.primary};
+        } else {
+          return false;
+        }
+      }
+    } else {
+      if (role === 'primary') {
+        if (cell.primary === color) return false;
+        this.highlightCells[idx] = {primary: color, secondary: cell.secondary};
+      } else {
+        // Visually single color C and right-clicking C: no-op (avoid silent invisible state).
+        if (cell.primary === color && cell.secondary === undefined) {
+          return false;
+        }
+        if (cell.secondary === color) return false;
+        this.highlightCells[idx] = {primary: cell.primary, secondary: color};
+      }
+    }
+    const nextNorm = normalizeHighlightCell(this.highlightCells[idx]);
+    return (
+      !highlightCellsEqual(prevNorm, nextNorm) ||
+      this.highlightCells[idx].primary !== cell.primary ||
+      this.highlightCells[idx].secondary !== cell.secondary
+    );
+  }
+
+  private applyTouchHighlightStamp(idx: number): boolean {
+    const cell = this.highlightCells[idx] ?? {};
+    const prevNorm = normalizeHighlightCell(cell);
+    const stampNorm = normalizeHighlightCell(this.touchHlStamp);
+    const next: EditorHighlightCell = highlightCellsEqual(prevNorm, stampNorm)
+      ? {}
+      : {...this.touchHlStamp};
+    const changed =
+      cell.primary !== next.primary || cell.secondary !== next.secondary;
+    this.highlightCells[idx] = next;
+    return changed;
   }
 
   private handleGridPointerDown(e: PointerEvent): void {
@@ -1576,6 +2128,56 @@ export class BoardBuilderController {
       this.setFocusedIndex(idx);
       return;
     }
+    if (this.highlightModeActive) {
+      const role: 'primary' | 'secondary' =
+        slot === 'right' ? 'secondary' : 'primary';
+      const color = this.hlBindings[slot];
+      if (color === undefined) {
+        const cell = this.highlightCells[idx] ?? {};
+        const hadSlot =
+          role === 'primary'
+            ? cell.primary !== undefined
+            : cell.secondary !== undefined;
+        this.dragState = {
+          slot,
+          brush: 'OPEN',
+          erase: false,
+          hlClear: true,
+          hlRole: role,
+          hlRemove: true,
+          changed: hadSlot,
+          lastIndex: idx,
+        };
+        if (hadSlot) {
+          this.highlightCells[idx] =
+            role === 'primary'
+              ? {secondary: cell.secondary}
+              : {primary: cell.primary};
+          this.updateAllCells();
+        }
+        this.setFocusedIndex(idx);
+        return;
+      }
+      const cell = this.highlightCells[idx] ?? {};
+      const hlRemove =
+        role === 'primary' ? cell.primary === color : cell.secondary === color;
+      this.dragState = {
+        slot,
+        brush: 'OPEN',
+        erase: false,
+        hlColor: color,
+        hlRole: role,
+        hlRemove,
+        changed: false,
+        lastIndex: idx,
+      };
+      if (this.applyHighlightToCell(idx, role, color, hlRemove)) {
+        this.dragState.changed = true;
+        this.updateAllCells();
+      }
+      this.setFocusedIndex(idx);
+      return;
+    }
     const brush: AnyBrush =
       this.mode === 'VIEW' ? this.viewBindings[slot] : this.boardBindings[slot];
     const erase = this.isBrushActiveOnCell(brush, idx);
@@ -1611,6 +2213,23 @@ export class BoardBuilderController {
           // Pan mode: dragging scrolls/pans instead of editing.
           return;
         }
+        if (this.highlightModeActive) {
+          this.dragState = {
+            slot: 'left',
+            brush: 'OPEN',
+            erase: false,
+            hlColor: this.hlBindings.left,
+            hlRole: 'primary',
+            hlRemove: false,
+            changed: false,
+            lastIndex: startIdx,
+          };
+          if (this.applyTouchHighlightStamp(startIdx)) {
+            this.dragState.changed = true;
+            this.updateAllCells();
+          }
+          return;
+        }
         const brush: AnyBrush =
           this.mode === 'VIEW'
             ? this.viewBindings.left
@@ -1639,6 +2258,40 @@ export class BoardBuilderController {
     const el = this.win.document.elementFromPoint(e.clientX, e.clientY);
     const idx = this.getCellIndexFromTarget(el);
     if (idx < 0 || idx === this.dragState.lastIndex) return;
+    if (this.highlightModeActive) {
+      let changed = false;
+      if (this.dragState.hlClear && this.dragState.hlRole !== undefined) {
+        const cell = this.highlightCells[idx] ?? {};
+        if (this.dragState.hlRole === 'primary' && cell.primary !== undefined) {
+          this.highlightCells[idx] = {secondary: cell.secondary};
+          changed = true;
+        } else if (
+          this.dragState.hlRole === 'secondary' &&
+          cell.secondary !== undefined
+        ) {
+          this.highlightCells[idx] = {primary: cell.primary};
+          changed = true;
+        }
+      } else if (
+        this.dragState.hlRole !== undefined &&
+        this.dragState.hlColor !== undefined
+      ) {
+        changed = this.applyHighlightToCell(
+          idx,
+          this.dragState.hlRole,
+          this.dragState.hlColor,
+          !!this.dragState.hlRemove,
+        );
+      } else {
+        changed = this.applyTouchHighlightStamp(idx);
+      }
+      if (changed) {
+        this.dragState.changed = true;
+        this.updateAllCells();
+      }
+      this.dragState.lastIndex = idx;
+      return;
+    }
     this.applyBrushToCell(idx, this.dragState.brush, this.dragState.erase);
     this.dragState.lastIndex = idx;
   }
@@ -1649,17 +2302,24 @@ export class BoardBuilderController {
       const {idx, longPressFired} = this.touchPressState;
       this.clearTouchPressState();
       if (!longPressFired && !this.dragState) {
-        const brush: AnyBrush =
-          this.mode === 'VIEW'
-            ? this.viewBindings.left
-            : this.boardBindings.left;
-        const erase = this.isBrushActiveOnCell(brush, idx);
-        this.applyBrushToCell(idx, brush, erase);
-        this.pushUrlState();
-        if (this.mode === 'VIEW') {
-          this.runViewAnalysis();
+        if (this.highlightModeActive) {
+          if (this.applyTouchHighlightStamp(idx)) {
+            this.updateAllCells();
+            this.pushUrlState();
+          }
         } else {
-          this.scheduleAnalysis();
+          const brush: AnyBrush =
+            this.mode === 'VIEW'
+              ? this.viewBindings.left
+              : this.boardBindings.left;
+          const erase = this.isBrushActiveOnCell(brush, idx);
+          this.applyBrushToCell(idx, brush, erase);
+          this.pushUrlState();
+          if (this.mode === 'VIEW') {
+            this.runViewAnalysis();
+          } else {
+            this.scheduleAnalysis();
+          }
         }
       }
     }
@@ -1668,10 +2328,12 @@ export class BoardBuilderController {
     this.dragState = undefined;
     if (changed) {
       this.pushUrlState();
-      if (this.mode === 'VIEW') {
-        this.runViewAnalysis();
-      } else {
-        this.scheduleAnalysis();
+      if (!this.highlightModeActive) {
+        if (this.mode === 'VIEW') {
+          this.runViewAnalysis();
+        } else {
+          this.scheduleAnalysis();
+        }
       }
     }
   }
@@ -1917,6 +2579,25 @@ export class BoardBuilderController {
       case ' ':
       case 'Enter': {
         e.preventDefault();
+        if (this.highlightModeActive) {
+          const color = this.hlBindings.left;
+          if (color === undefined) {
+            if (this.highlightCells[idx]?.primary !== undefined) {
+              this.highlightCells[idx] = {
+                secondary: this.highlightCells[idx].secondary,
+              };
+              this.updateAllCells();
+              this.pushUrlState();
+            }
+            return;
+          }
+          const remove = this.highlightCells[idx]?.primary === color;
+          if (this.applyHighlightToCell(idx, 'primary', color, remove)) {
+            this.updateAllCells();
+            this.pushUrlState();
+          }
+          return;
+        }
         const brush: AnyBrush =
           this.mode === 'VIEW'
             ? this.viewBindings.left
@@ -2083,6 +2764,22 @@ export class BoardBuilderController {
 
   private fillSelection(): void {
     if (!this.selection) return;
+    if (this.highlightModeActive) {
+      const useTouchStamp = this.isTouchControlsActive();
+      this.forEachSelectedIndex(idx => {
+        if (useTouchStamp) {
+          this.highlightCells[idx] = {...this.touchHlStamp};
+        } else {
+          this.highlightCells[idx] = {
+            ...this.highlightCells[idx],
+            primary: this.hlBindings.left,
+          };
+        }
+      });
+      this.updateAllCells();
+      this.pushUrlState();
+      return;
+    }
     const brush: AnyBrush =
       this.mode === 'VIEW' ? this.viewBindings.left : this.boardBindings.left;
     const prevFlood = this.autoFloodZeros;
@@ -2100,6 +2797,14 @@ export class BoardBuilderController {
 
   private clearSelectionCells(): void {
     if (!this.selection) return;
+    if (this.highlightModeActive) {
+      this.forEachSelectedIndex(idx => {
+        this.highlightCells[idx] = {};
+      });
+      this.updateAllCells();
+      this.pushUrlState();
+      return;
+    }
     if (this.mode === 'VIEW') {
       this.forEachSelectedIndex(idx => {
         if (this.viewCells[idx].kind !== 'unknown') {
@@ -2145,6 +2850,7 @@ export class BoardBuilderController {
     const {x0, y0, x1, y1} = this.selection;
     const newW = x1 - x0 + 1;
     const newH = y1 - y0 + 1;
+    this.resizeHighlightCells(this.width, this.height, newW, newH, x0, y0);
     if (this.mode === 'VIEW') {
       const nextView: ViewCell[] = new Array<ViewCell>(newW * newH);
       for (let y = 0; y < newH; y++) {
@@ -2234,6 +2940,7 @@ export class BoardBuilderController {
 
   private setAltProbabilitiesActive(active: boolean): void {
     this.altProbabilitiesActive = active;
+    this.body.classList.toggle('builder-alt-probs', active);
     this.updateAllCells();
   }
 
@@ -2369,6 +3076,13 @@ export class BoardBuilderController {
 
   private updateAllCells(precomputedProbs?: ProbEntry[]): void {
     const showProbs = this.shouldShowProbabilities();
+    const hasHighlights = this.hasAnyHighlight();
+    const probsOverHighlights =
+      showProbs && !this.altProbabilitiesActive && hasHighlights;
+    this.body.classList.toggle(
+      'builder-probs-over-highlights',
+      probsOverHighlights,
+    );
     if (this.mode === 'VIEW') {
       const probs = showProbs
         ? (precomputedProbs ?? this.computeViewProbabilities())
@@ -2387,6 +3101,10 @@ export class BoardBuilderController {
         el.textContent = '';
         delete el.dataset['count'];
         el.removeAttribute('data-prob');
+        applyHighlightCellStyle(
+          el,
+          normalizeHighlightCell(this.highlightCells[i]),
+        );
 
         switch (cell.kind) {
           case 'wall':
@@ -2419,9 +3137,15 @@ export class BoardBuilderController {
                 const p = probInfo.probability;
                 if (p === 0) {
                   el.classList.add(isFlagged ? 'hint_wrong' : 'hint_safe');
+                  if (probsOverHighlights && !isFlagged) {
+                    el.setAttribute('data-prob', '0');
+                  }
                 } else if (p === 1) {
                   if (!isFlagged) {
                     el.classList.add('hint_mine');
+                    if (probsOverHighlights) {
+                      el.setAttribute('data-prob', '100');
+                    }
                   }
                 } else {
                   el.setAttribute(
@@ -2472,6 +3196,10 @@ export class BoardBuilderController {
       el.textContent = '';
       delete el.dataset['count'];
       el.removeAttribute('data-prob');
+      applyHighlightCellStyle(
+        el,
+        normalizeHighlightCell(this.highlightCells[i]),
+      );
 
       if (cell.isWall) {
         el.classList.add('wall');
@@ -2498,9 +3226,15 @@ export class BoardBuilderController {
               const p = probInfo.probability;
               if (p === 0) {
                 el.classList.add(isFlagged ? 'hint_wrong' : 'hint_safe');
+                if (probsOverHighlights && !isFlagged) {
+                  el.setAttribute('data-prob', '0');
+                }
               } else if (p === 1) {
                 if (!isFlagged) {
                   el.classList.add('hint_mine');
+                  if (probsOverHighlights) {
+                    el.setAttribute('data-prob', '100');
+                  }
                 }
               } else {
                 el.setAttribute(
