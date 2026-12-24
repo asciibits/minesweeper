@@ -27,6 +27,15 @@
         <h1>Minesweeper Help</h1>
         <a href="./" class="help_back_link">&larr; Back to Game</a>
       </header>
+      <nav class="help_page_nav" aria-label="Help sections">
+        <a href="#how-to-play">How to Play</a>
+        <a href="#solving-strategies">Solve Levels</a>
+        <a href="#practice-menu">Practice</a>
+        <a href="#board-menu">Board Menu</a>
+        <a href="#settings-menu">Settings</a>
+        <a href="#board-builder">Board Builder</a>
+        <a href="#shortcuts">Shortcuts</a>
+      </nav>
 
       <div class="help_dialog_body help_page_content">
         <section id="how-to-play">
@@ -59,6 +68,12 @@
               <em>3BV</em> (the fewest clicks needed to clear the board without
               flags—for example, a single click that opens a big blank area
               counts as 1) and <em>Difficulty</em> are shown below the board.
+            </li>
+            <li>
+              <strong>Walls:</strong> Custom boards created in
+              <a href="#board-builder">Board Builder</a> may include solid wall
+              cells. Walls cannot hold mines, cannot be opened or flagged, and
+              do not count toward adjacent mine counts.
             </li>
           </ul>
           <p>
@@ -113,8 +128,9 @@
           <h2>Solve Levels</h2>
           <p>
             The solver classifies every logical deduction into one of eight
-            ordered levels, from simple single-clue counting up to deep
-            multi-clue reasoning. You can filter boards by these levels in the
+            ordered levels, from simple single-cell counting up to deep
+            reasoning across multiple cell mine counts. You can filter boards by
+            these levels in the
             <strong>Board Criteria</strong> menu, or jump straight into a puzzle
             using the <strong>Practice</strong> menu (or the links below).
           </p>
@@ -124,7 +140,7 @@
               <a class="practice_link" href="./?practice=basic"
                 >Practice &rarr;</a
               >
-              Single-clue deductions. If an open number's remaining unflagged
+              Single-cell deductions. If an open number's remaining unflagged
               mines equal its unopened neighbors, all of those neighbors are
               mines; if its remaining mines equal
               <code>0</code>, all unopened neighbors are safe.
@@ -158,10 +174,10 @@
               <a class="practice_link" href="./?practice=pair"
                 >Practice &rarr;</a
               >
-              Pairwise deductions across two overlapping opened clues (e.g.,
-              <code>1-2</code> and <code>1-1</code>
-              patterns). Comparing the shared and non-shared cells of two clues
-              forces mines or safe cells in the difference.
+              Pairwise deductions across two overlapping opened cell mine counts
+              (e.g., <code>1-2</code> and <code>1-1</code>
+              patterns). Comparing the shared and non-shared cells of two
+              numbers forces mines or safe cells in the difference.
               <div class="mini_boards_row">
                 <div class="board border_out mini_board_frame">
                   <div
@@ -454,7 +470,7 @@
                 title="Can be slow to generate"
                 >Practice &rarr;</a
               >
-              Deep multi-clue (4+ clues) deductions that go beyond 3-clue
+              Deep deductions across 4+ cell mine counts that go beyond 3-cell
               patterns and simple trial and contradiction (practice boards can
               be slow to generate).
               <div class="mini_boards_row">
@@ -601,7 +617,7 @@
                 </li>
                 <li>
                   <strong>Very Hard (<code>10.0&ndash;16.0</code>):</strong>
-                  Multiple hard tiers or <em>Complex</em> multi-clue solves
+                  Multiple hard tiers or <em>Complex</em> multi-cell solves
                   (~98th&ndash;99.95th percentile on Expert).
                 </li>
                 <li>
@@ -721,9 +737,11 @@
               (auto-enabled on touch-primary devices, toggleable to override)
               containing a <em>Normal / Flag</em> mode switch (tap to perform
               the selected action, tap-and-hold for the opposite action, tap an
-              open cell to chord), a <em>Hints</em> toggle (shows whichever hint
-              options are enabled), and board zoom controls (<code>−</code> /
-              <code>+</code> or pinch-to-zoom).
+              open cell to chord), an optional <em>Undo</em> button (when
+              <em>Back-button undo</em> is enabled), and a <em>Hints</em> toggle
+              (shows whichever hint options are enabled). On desktop, enabling
+              Touch Controls makes mouse clicks and long-presses behave like
+              touches.
             </li>
             <li>
               <strong>Touch bar side:</strong> Choose <em>Left</em> or
@@ -734,6 +752,15 @@
               <strong>Long-press delay:</strong> Adjust how long to hold before
               tap-and-hold fires the opposite action (default
               <code>300 ms</code>).
+            </li>
+            <li>
+              <strong>Over-scroll:</strong> Allow scrolling up to half a screen
+              past the edges of the board in all four directions.
+            </li>
+            <li>
+              <strong>Zoom:</strong> Adjust the board zoom level with
+              <code>&minus;</code> / <code>+</code> buttons (in addition to
+              pinch-to-zoom on touchscreens).
             </li>
           </ul>
 
@@ -898,6 +925,17 @@
                   <strong>Monocle:</strong> Practice Mode is active.
                 </li>
                 <li>
+                  <img
+                    class="help_emoji"
+                    src="./images/hammer_and_wrench.svg"
+                    alt=""
+                  />
+                  <strong>Hammer &amp; wrench:</strong> Opens
+                  <a href="#board-builder">Board Builder</a> from Play mode, and
+                  serves as the reset button (clears the board) inside Board
+                  Builder.
+                </li>
+                <li>
                   <img class="help_emoji" src="./images/halo.svg" alt="" />
                   <strong>Halo:</strong> <em>Heaven</em> Fate mode is active.
                 </li>
@@ -925,15 +963,267 @@
             </li>
           </ul>
 
+          <h3>Show Board Builder</h3>
+          <ul>
+            <li>
+              <strong>Show Board Builder:</strong> Off by default. When enabled
+              in Play mode, reveals the
+              <img
+                class="help_emoji"
+                src="./images/hammer_and_wrench.svg"
+                alt=""
+              />
+              toggle button next to the reset face and the
+              <em>Board Builder &rarr; Open</em> link in the
+              <em>Share</em> menu. You can also open Board Builder directly at
+              any time with the <code>?builder=1</code> URL parameter.
+            </li>
+          </ul>
+
           <h3>Sharing</h3>
           <ul>
             <li>
-              <strong>Share button (top-right):</strong> Available while a game
-              is in progress to copy a shareable link to play the board
+              <strong>Share button (top-right):</strong> In Play mode (while a
+              game is in progress), copy a shareable link to play the board
               <em>From start</em>, from its <em>Current state</em> (without the
-              timer), or from its <em>Visible state</em> (sharing only the
-              revealed cells and generating a new mine layout consistent with
-              them).
+              timer while active), or from its <em>Visible state</em> (sharing
+              only the revealed cells and generating a new mine layout
+              consistent with them). When <em>Show Board Builder</em> is
+              enabled, you can also open the current board directly in
+              <a href="#board-builder">Board Builder</a>.
+            </li>
+            <li>
+              <strong>In Board Builder:</strong> The Share menu provides
+              <em>From start</em> and <em>Current state</em> (in
+              <em>Mine Layout</em> mode), <em>Visible state</em> (in
+              <em>Visible State</em> mode when valid), and a
+              <em>Builder link</em> to share the editable board itself
+              (including invalid or unverified Visible State boards).
+            </li>
+          </ul>
+        </section>
+
+        <section id="board-builder">
+          <h2>Board Builder</h2>
+          <p>
+            Board Builder lets you create, edit, analyze, and share custom
+            Minesweeper boards directly inside the app. Enable
+            <strong>Show Board Builder</strong> in <em>Settings</em> (off by
+            default) to reveal the
+            <img
+              class="help_emoji"
+              src="./images/hammer_and_wrench.svg"
+              alt=""
+            />
+            button next to the reset emoji and the Share menu's
+            <em>Board Builder &rarr; Open</em> link, or navigate directly to
+            <code>?builder=1</code>.
+          </p>
+
+          <h3>Mine Layout Mode vs. Visible State Mode</h3>
+          <p>
+            Use the segmented toggle in the <em>Board Builder</em> section of
+            the Board menu to switch between the two editing modes:
+          </p>
+          <ul>
+            <li>
+              <strong>Mine Layout mode:</strong> Best when you want to
+              <strong>start with mine placement and build out from there</strong
+              >. Place structural elements (<em>Mine</em> and <em>Wall</em>)
+              first, optionally open any starting area (<em>Open</em>,
+              <em>Closed</em>, or player <em>Flag</em>), and optionally pick a
+              <em>Start</em> cell. Closed safe cells show faded greyscale mine
+              counts behind them and closed mines appear desaturated so you can
+              see the full layout at a glance. The <code>mines</code> field is
+              computed automatically from your placed mines. Setting a
+              <em>Start</em> cell enables live <strong>3BV</strong>,
+              <strong>Difficulty</strong>, <strong>Peak</strong> solve level,
+              and <strong>No-Guess</strong> analysis below the board. The start
+              cell is preserved across edits and transitions (even if edited to
+              a mine or wall) so share links continue working as expected.
+            </li>
+            <li>
+              <strong>Visible State mode:</strong> Best when you want to
+              <strong
+                >start with a mid-game position where you don't yet know where
+                all the mines are</strong
+              >
+              (for example, recreating a screenshot or asking for deduction
+              help). Set opened cell mine counts
+              (<code>0</code>&ndash;<code>8</code>), <em>Unopened</em> cells,
+              player <em>Flags</em>, <em>Walls</em>, or explicitly exposed
+              ground-truth <em>Mines</em>. The <code>mines</code> input is
+              editable and automatically clamped to the solver-computed feasible
+              range (marked <em>(approx)</em> if a complex board hits the
+              solver's time budget).
+            </li>
+            <li>
+              <strong>Flags are NOT mines:</strong> In both modes, a
+              <em>Flag</em> is strictly a player's mark (which may sit on a safe
+              cell). The solver never treats flags as mines. If a flag sits on
+              an inferred-safe cell, probability analysis highlights it as
+              incorrect.
+            </li>
+            <li>
+              <strong>Validation states (Visible State mode):</strong>
+              <ul>
+                <li>
+                  <strong>Valid:</strong> The solver confirmed at least one
+                  consistent mine layout exists. Switching to
+                  <em>Mine Layout</em>, clicking <em>Play</em>, and copying a
+                  playable <em>Visible state</em> link are all enabled.
+                </li>
+                <li>
+                  <strong>Invalid:</strong> The board is
+                  <em>provably</em> inconsistent &mdash; contradictory opened
+                  cells are highlighted in red (or no solution exists for the
+                  selected mine count). You can keep editing or share the
+                  editable <em>Builder link</em>, while
+                  <em>Mine Layout</em> conversion, <em>Play</em>, and playable
+                  links are disabled.
+                </li>
+                <li>
+                  <strong>Unverified (solver timed out):</strong> The solver
+                  exceeded its time or work budget, so it is unknown whether the
+                  board is valid or not. Because a matching sample board cannot
+                  be generated in time, <em>Mine Layout</em> conversion,
+                  <em>Play</em>, and playable links are disabled (with tooltips
+                  explaining the solver limitation), while <em>Builder link</em>
+                  remains enabled.
+                </li>
+              </ul>
+            </li>
+          </ul>
+
+          <h3>Elements, Mouse Bindings &amp; Scrolling</h3>
+          <ul>
+            <li>
+              <strong>Element picker bindings:</strong> Left-click an item to
+              bind <strong>L</strong>, right-click to bind <strong>R</strong>,
+              and middle-click to bind <strong>M</strong>. Click or drag across
+              the board to set cells with the corresponding button (clicking a
+              cell that already matches the element toggles it off).
+            </li>
+            <li>
+              <strong>Scroll wheel on element picker:</strong> Scroll over the
+              element picker to cycle the <strong>L</strong> element.
+            </li>
+            <li>
+              <strong>Scroll wheel on cells:</strong> Hold
+              <code>Shift</code> and scroll over a cell to cycle its element and
+              update <strong>L</strong> (scroll up increments, e.g.
+              <code>1</code> &rarr; <code>2</code>; scroll down decrements).
+              When the board fits without scrollbars, you can scroll directly
+              without holding <code>Shift</code>. Wheel bursts debounce into a
+              single undo step.
+            </li>
+            <li>
+              <strong>Scroll wheel on dimensions:</strong> When the Board menu
+              is pinned, scroll over <em>width</em>, <em>height</em>, or
+              <em>mines</em> (when enabled) to step values up or down without
+              clicking first.
+            </li>
+            <li>
+              <strong>Auto-flood zeros:</strong> In <em>Mine Layout</em> mode,
+              automatically opens connected zero-count regions when opening a
+              cell (temporarily suppressed during scroll-wheel cycling and bulk
+              <em>Fill</em>).
+            </li>
+            <li>
+              <strong>Presets &amp; resizing:</strong> Use <em>Expert</em>,
+              <em>Intermediate</em>, <em>Beginner</em>, or custom dimensions in
+              the Board menu. Presets highlight automatically whenever
+              <em>width</em>, <em>height</em>, and <em>mines</em> match.
+            </li>
+          </ul>
+
+          <h3>Selection &amp; Bulk Actions</h3>
+          <ul>
+            <li>
+              <strong>Select a region:</strong> <code>Shift+Drag</code>,
+              <code>Shift+Arrow</code>, or <code>Ctrl/Cmd+A</code> (select all).
+              Press <code>Escape</code> to clear the selection.
+            </li>
+            <li>
+              <strong>Toolbar actions:</strong> <em>Fill</em> (apply the
+              <strong>L</strong> element), <em>Clear</em> (reset to closed /
+              unopened), <em>Invert</em> (flip mines on non-wall cells;
+              <em>Mine Layout</em> mode only), and <em>Crop</em> (trim the board
+              to the selection).
+            </li>
+          </ul>
+
+          <h3>Live Probabilities &amp; Undo</h3>
+          <ul>
+            <li>
+              <strong>Probabilities overlay:</strong> Hold <code>Alt</code> to
+              temporarily preview inferred safe cells, inferred mines, incorrect
+              flags, and mine percentages, or toggle
+              <strong>Show probabilities</strong> to keep the overlay visible
+              (handy for screenshots). In <em>Visible State</em> mode, the
+              status line's safe/mine counts match the overlay. Clicking Reset
+              automatically turns <em>Show probabilities</em> off so a cleared
+              board doesn't turn entirely green.
+            </li>
+            <li>
+              <strong>Undo / Redo:</strong> Use <code>Ctrl/Cmd+Z</code>,
+              <code>Ctrl/Cmd+Shift+Z</code> / <code>Ctrl/Cmd+Y</code>, or the
+              browser's Back/Forward buttons. All state lives in the URL (<code
+                >board_id</code
+              >
+              / <code>view_state</code> / <code>start</code> in
+              <em>Mine Layout</em> mode, or <code>view</code> in
+              <em>Visible State</em> mode, plus <code>builder=1</code>).
+            </li>
+            <li>
+              <strong>Reset:</strong> Click the
+              <img
+                class="help_emoji"
+                src="./images/hammer_and_wrench.svg"
+                alt="Hammer and wrench"
+              />
+              emoji in the board header to clear the board (Undo restores your
+              previous work).
+            </li>
+          </ul>
+
+          <h3>Pinned Panel &amp; Mobile Touch Toolbar</h3>
+          <ul>
+            <li>
+              <strong>Pinned Board panel:</strong> On wider screens, the Board
+              menu pins open on the left with full keyboard <code>Tab</code>
+              navigation across every control. Use the pin button in the menu
+              header to pin or unpin it (focus stays on the pin button).
+            </li>
+            <li>
+              <strong>Mobile touch toolbar:</strong> Configured via
+              <em>Settings &rarr; Mobile / Touch Controls</em> (including
+              left/right hand reversal, long-press delay, <em>Over-scroll</em>,
+              and <em>Zoom</em>). In Left-handed order, buttons are
+              <strong>Tap</strong>, <strong>Hold</strong>,
+              <strong>Pan / Edit</strong>, and <strong>Undo</strong> (reversed
+              in Right-handed mode). Defaults to <strong>Pan</strong>: a single
+              tap places the <strong>Tap</strong> element, a long press places
+              the <strong>Hold</strong> element, and dragging pans in
+              <em>Pan</em> mode or fills by dragging with
+              <strong>Tap</strong> in <em>Edit</em> mode.
+            </li>
+          </ul>
+
+          <h3>Playing &amp; Practice Mode</h3>
+          <ul>
+            <li>
+              <strong>Play ↔ Build:</strong> Click the header toggle (or the
+              top-center <em>Builder</em> badge) to play your board immediately.
+              Playing a <code>?view=</code> link cleanly transitions the URL to
+              <code>board_id</code> / <code>view_state</code> /
+              <code>timing</code> once play begins.
+            </li>
+            <li>
+              <strong>Practice interaction:</strong> Opening a Practice board in
+              Board Builder and returning without making structural edits keeps
+              Practice active and resumes the timer. Editing mines, walls, or
+              dimensions drops Practice mode and resets the timer.
             </li>
           </ul>
         </section>
@@ -943,7 +1233,7 @@
           <ul>
             <li>
               <code>?</code> or <code>F1</code>: Open or close the quick Help
-              popup.
+              popup (shows Builder shortcuts when in Board Builder).
             </li>
             <li>
               <code>P</code>: Pause or resume an in-progress game (auto-pauses
@@ -954,11 +1244,28 @@
               numbers (when enabled).
             </li>
             <li>
-              <code>Escape</code>: Close Help, active menu, or pause mode.
+              <code>Escape</code>: Close Help, active menu, pause mode, or
+              Builder selection.
             </li>
             <li>
               Arrow keys + <code>Space</code> / <code>Enter</code> /
               <code>F</code>: Navigate cells, open/chord, and toggle flags.
+            </li>
+            <li>
+              <code>Ctrl/Cmd+Z</code>, <code>Ctrl/Cmd+Shift+Z</code> /
+              <code>Ctrl/Cmd+Y</code>: Undo and redo (in Board Builder, and in
+              Play when <em>Back-button undo</em> is enabled via browser
+              Back/Forward).
+            </li>
+            <li>
+              <strong>Builder-only shortcuts:</strong> See
+              <a href="#board-builder">Board Builder</a> for
+              <code>Shift+Scroll</code>, selection (<code>Shift+Drag</code>,
+              <code>Shift+Arrow</code>, <code>Ctrl/Cmd+A</code>), and
+              <em>Visible State</em> direct keys
+              (<code>0</code>&ndash;<code>8</code>, <code>F</code>,
+              <code>W</code>, <code>M</code>, <code>U</code> /
+              <code>Delete</code>).
             </li>
           </ul>
         </section>

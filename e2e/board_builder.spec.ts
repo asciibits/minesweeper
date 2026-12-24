@@ -209,7 +209,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     );
 
     const expectedTooltip =
-      'Place mines and walls, open any starting area, then optionally set a start cell.';
+      'Place mines and walls, open any starting area, then optionally set a start cell. Scroll over a cell to cycle elements (Shift+scroll when scrollbars appear). Ctrl+Z / Ctrl+Shift+Z to undo/redo.';
     await page.locator('#builder_mode_section > legend').hover();
     await expect(page.locator('.tooltip')).toBeVisible();
     await expect(page.locator('.tooltip')).toHaveText(expectedTooltip);
@@ -593,18 +593,18 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('#touch_controls_section')).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // Touch toolbar defaults to Pan mode and shows Tap/Hold brush pickers.
+    // Touch toolbar defaults to Pan mode and shows Tap/Hold element pickers.
     await expect(page.locator('#mobile_controls_bar')).toBeVisible();
     await expect(page.locator('#mobile_builder_tool')).toHaveText('Pan');
     await expect(page.locator('#minefield')).not.toHaveClass(/\bpaint_touch\b/);
     await page.locator('#mobile_builder_tool').click();
-    await expect(page.locator('#mobile_builder_tool')).toHaveText('Paint');
+    await expect(page.locator('#mobile_builder_tool')).toHaveText('Edit');
     await expect(page.locator('#minefield')).toHaveClass(/\bpaint_touch\b/);
     await page.locator('#mobile_builder_tool').click();
     await expect(page.locator('#mobile_builder_tool')).toHaveText('Pan');
     await expect(page.locator('#minefield')).not.toHaveClass(/\bpaint_touch\b/);
 
-    // Picker popover updates the primary (Tap) brush.
+    // Picker popover updates the Tap element.
     await page.locator('#mobile_builder_primary').click();
     await expect(page.locator('#mobile_builder_picker')).toBeVisible();
     await page
@@ -613,7 +613,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('#mobile_builder_picker')).toBeHidden();
     await expect(page.locator('#mobile_builder_primary')).toHaveAttribute(
       'aria-label',
-      'Primary brush: Wall',
+      'Tap element: Wall',
     );
 
     expect(errors).toEqual([]);
@@ -841,6 +841,46 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(builderCell(page, 5)).toHaveText('1');
     await expect(builderCell(page, 15)).toHaveClass(/\bflagged\b/);
 
+    expect(errors).toEqual([]);
+  });
+
+  test('Help overlay swaps Play vs Builder content and links to help.html#board-builder', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoGame(page);
+
+    await page.locator('#help_button').click();
+    await expect(page.locator('#help_dialog')).toBeVisible();
+    await expect(page.locator('.help_play_only').first()).toBeVisible();
+    await expect(page.locator('.help_builder_only').first()).toBeHidden();
+    await expect(page.locator('#help_dialog a.help_full_link')).toHaveAttribute(
+      'href',
+      './help.html',
+    );
+    await page.locator('#help_close_button').click();
+
+    await gotoBuilder(page);
+    await expect(page.locator('label[for="builder_mode_board"]')).toHaveText(
+      'Mine Layout',
+    );
+    await expect(page.locator('label[for="builder_mode_view"]')).toHaveText(
+      'Visible State',
+    );
+
+    await page.locator('#help_button').click();
+    await expect(page.locator('#help_dialog')).toBeVisible();
+    await expect(page.locator('.help_builder_only').first()).toBeVisible();
+    await expect(page.locator('.help_play_only').first()).toBeHidden();
+    await expect(page.locator('#help_dialog a.help_full_link')).toHaveAttribute(
+      'href',
+      './help.html#board-builder',
+    );
+
+    await page.goto('/help.html#board-builder');
+    await expect(page.locator('#board-builder h2')).toHaveText('Board Builder');
+    await expect(page.locator('.help_page_nav')).toBeVisible();
     expect(errors).toEqual([]);
   });
 

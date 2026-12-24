@@ -68,7 +68,7 @@
               class="help_close_button menu_pin_button"
               aria-label="Pin Board panel"
               aria-pressed="false"
-              title="Pin or unpin Board panel"
+              title="Pin or unpin the Board panel (keeps it open with full Tab navigation)"
               tabindex="-1"
             ></button>
             <button
@@ -367,7 +367,7 @@
                   <div class="difficulty_levels">
                     <div
                       class="difficulty_level_row"
-                      title="Pairwise deductions across two overlapping opened clues."
+                      title="Pairwise deductions across two overlapping opened cell mine counts."
                     >
                       <label for="difficulty_level_pair">Pair</label>
                       <select
@@ -467,7 +467,7 @@
                     </div>
                     <div
                       class="difficulty_level_row"
-                      title="Deep multi-clue (4+ clues) deductions, not solvable via simple contradiction test."
+                      title="Deep deductions across 4+ cell mine counts, not solvable via simple contradiction test."
                     >
                       <label for="difficulty_level_complex">Complex</label>
                       <select
@@ -515,8 +515,8 @@
             <label
               for="builder_mode_board"
               class="radio_group_item"
-              title="Edit ground-truth mines, walls, openings, and starting cell"
-              >Board</label
+              title="Start from mine placement and build out: mines, walls, openings, and an optional start cell"
+              >Mine Layout</label
             >
             <input
               id="builder_mode_view"
@@ -528,21 +528,23 @@
             <label
               for="builder_mode_view"
               class="radio_group_item"
-              title="Edit only visible mine counts (0–8), flags, walls, or exposed mines"
-              >View</label
+              title="Recreate a mid-game position where mine locations are not yet known"
+              >Visible State</label
             >
           </div>
           <div
             id="builder_palette"
             class="builder_palette"
             role="group"
-            aria-label="Brush palette"
+            aria-label="Element picker"
           ></div>
 
           <p class="builder_palette_hint">
             Click a swatch for <strong>L</strong>, right-click for
             <strong>R</strong>, middle-click for <strong>M</strong>. Scroll over
-            the palette to cycle <strong>L</strong>.
+            the palette to cycle <strong>L</strong>, or scroll over a cell
+            (<strong>Shift+scroll</strong> when scrollbars appear) to cycle it
+            and update <strong>L</strong>.
           </p>
 
           <div
@@ -895,7 +897,7 @@
         </div>
       </div>
       <div class="help_dialog_body">
-        <section>
+        <section class="help_play_only">
           <h3>Quick Start</h3>
           <ul>
             <li>
@@ -920,18 +922,21 @@
             <li>
               <strong>Board &amp; Settings menus:</strong> Use the top-left menu
               for board size, opening rules, and criteria filters, and the
-              top-right menu for theme, Fate, controls, hints, Auto Play, and
-              emoji options.
+              top-right menu for theme, Fate, controls (including
+              <em>Over-scroll</em>, <em>Zoom</em>, and
+              <em>Show Board Builder</em>), hints, Auto Play, and emoji options.
             </li>
           </ul>
           <p>
             For detailed explanations, solve-level diagrams, and option
             reference, see
-            <a href="./help.html">Full Help &amp; Strategies &rarr;</a>.
+            <a href="./help.html" class="help_full_inline_link"
+              >Full Help &amp; Strategies &rarr;</a
+            >.
           </p>
         </section>
 
-        <section>
+        <section class="help_play_only">
           <h3>Shortcuts</h3>
           <ul>
             <li>
@@ -956,6 +961,85 @@
             <li>
               Arrow keys + <code>Space</code> / <code>Enter</code> /
               <code>F</code>: Navigate cells, open/chord, and toggle flags.
+            </li>
+          </ul>
+        </section>
+
+        <section class="help_builder_only">
+          <h3>Board Builder Quick Start</h3>
+          <ul>
+            <li>
+              <strong>Mine Layout mode:</strong> Best when starting with mine
+              placement and building out &mdash; place mines and walls, open an
+              optional starting area, and set an optional start cell for live
+              3BV, difficulty, peak level, and no-guess analysis.
+            </li>
+            <li>
+              <strong>Visible State mode:</strong> Best for recreating a
+              mid-game position where mine locations aren&rsquo;t yet known
+              &mdash; set opened cell mine counts
+              (<code>0</code>&ndash;<code>8</code>), unopened cells, flags,
+              walls, or exposed mines, and adjust the total mine count within
+              the solver-computed range.
+            </li>
+            <li>
+              <strong>Flags vs. mines:</strong> A flag is strictly a player mark
+              and is never treated as a mine by the solver.
+            </li>
+            <li>
+              <strong>Elements &amp; touch:</strong> Bind <strong>L</strong> /
+              <strong>R</strong> / <strong>M</strong> in the element picker,
+              click or drag to set cells, and use the mobile bar (defaults to
+              <em>Pan</em>: tap sets the <strong>Tap</strong> element, hold sets
+              the <strong>Hold</strong> element, drag pans in <em>Pan</em> or
+              fills by dragging in <em>Edit</em>).
+            </li>
+            <li>
+              <strong>Play &amp; share:</strong> Click the top-center smile
+              toggle (or <em>Builder</em> badge) to play the board, or use
+              <em>Share</em> to copy a playable or editable link. Play and mode
+              conversion are disabled when a Visible State is provably
+              <em>Invalid</em> or solver-timed-out <em>Unverified</em>.
+            </li>
+          </ul>
+          <p>
+            For the full Board Builder guide, see
+            <a href="./help.html#board-builder" class="help_full_inline_link"
+              >Full Help &amp; Board Builder Guide &rarr;</a
+            >.
+          </p>
+        </section>
+
+        <section class="help_builder_only">
+          <h3>Builder Shortcuts</h3>
+          <ul>
+            <li>
+              <code>Scroll</code> / <code>Shift+Scroll</code>: Cycle the element
+              under the cursor and update <strong>L</strong> (up increments,
+              down decrements; no <code>Shift</code> needed without scrollbars).
+              Scroll over <em>width</em> / <em>height</em> / <em>mines</em> when
+              pinned to step values.
+            </li>
+            <li>
+              <code>Ctrl/Cmd+Z</code>, <code>Ctrl/Cmd+Shift+Z</code> /
+              <code>Ctrl/Cmd+Y</code>: Undo and redo (mirrors browser
+              Back/Forward).
+            </li>
+            <li>
+              <code>Shift+Drag</code> / <code>Shift+Arrow</code> /
+              <code>Ctrl/Cmd+A</code>: Select cells for <em>Fill</em>,
+              <em>Clear</em>, <em>Invert</em> (Mine Layout only), or
+              <em>Crop</em>; <code>Esc</code> clears selection.
+            </li>
+            <li>
+              <code>0</code>&ndash;<code>8</code>, <code>F</code>,
+              <code>W</code>, <code>M</code>, <code>U</code> /
+              <code>Delete</code>: Set cell elements directly in Visible State
+              mode.
+            </li>
+            <li>
+              <code>Alt</code> (hold): Preview inferred safe cells, mines, and
+              probabilities (or toggle <em>Show probabilities</em>).
             </li>
           </ul>
         </section>
@@ -1589,7 +1673,7 @@
           type="button"
           id="builder_sel_fill"
           class="persistent_button builder_compact_btn"
-          title="Fill selection with primary (L) brush"
+          title="Fill selection with primary (L) element"
         >
           Fill
         </button>
@@ -1725,7 +1809,7 @@
         aria-expanded="false"
         aria-controls="mobile_builder_picker"
         tabindex="-1"
-        title="Choose primary (tap / drag) brush"
+        title="Choose the Tap element (applies on tap in both Pan and Edit modes, and when dragging in Edit mode)"
       ></button>
       <button
         type="button"
@@ -1734,7 +1818,7 @@
         aria-expanded="false"
         aria-controls="mobile_builder_picker"
         tabindex="-1"
-        title="Choose secondary (long-press) brush"
+        title="Choose the Hold element (applies on long-press in both Pan and Edit modes)"
       ></button>
       <button
         type="button"
@@ -1742,7 +1826,7 @@
         class="persistent_button mobile_control_btn mobile_builder_only"
         aria-pressed="false"
         tabindex="-1"
-        title="Toggle between Paint mode (tap/drag to edit cells) and Pan mode (drag to scroll)"
+        title="Toggle drag behavior: Pan scrolls the board (tap and long-press still edit cells), Edit fills cells by dragging with the Tap element"
       >
         Pan
       </button>
@@ -1855,7 +1939,7 @@
       id="mobile_builder_picker"
       class="mobile_builder_picker"
       role="dialog"
-      aria-label="Choose brush"
+      aria-label="Choose element"
       hidden
     ></div>
     <div id="builder_toast" class="builder_toast" hidden></div>

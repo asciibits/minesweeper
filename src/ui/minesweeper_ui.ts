@@ -1008,6 +1008,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const openHelp = () => {
       this.clearHintOverlays();
       this.closeDropdownOverlays();
+      const targetHref = this.builder.isActive()
+        ? './help.html#board-builder'
+        : './help.html';
+      for (const link of this.helpDialog.querySelectorAll<HTMLAnchorElement>(
+        'a.help_full_link, a.help_full_inline_link',
+      )) {
+        link.href = targetHref;
+      }
       if (!this.helpDialog.open) {
         this.helpDialog.showModal();
       }

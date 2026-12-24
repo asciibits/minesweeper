@@ -53,15 +53,19 @@ interface BrushSpec<T extends AnyBrush = AnyBrush> {
 }
 
 const BOARD_MODE_TOOLTIP =
-  'Place mines and walls, open any starting area, then optionally set a start cell.';
+  'Place mines and walls, open any starting area, then optionally set a start cell. Scroll over a cell to cycle elements (Shift+scroll when scrollbars appear). Ctrl+Z / Ctrl+Shift+Z to undo/redo.';
 const VIEW_MODE_TOOLTIP =
-  'Paint opened mine counts (0–8), flags, walls, or exposed mines. Flags are player marks, not mines. Use the mines input to set total mines.';
+  'Set opened mine counts (0–8), unopened cells, flags, walls, or exposed mines. Flags are player marks, not mines. Use the mines input to set total mines. Scroll over a cell to cycle (Shift+scroll when scrollbars appear).';
 const BOARD_MODE_NORMAL_LABEL_TOOLTIP =
-  'Edit ground-truth mines, walls, openings, and starting cell';
+  'Start from mine placement and build out: mines, walls, openings, and an optional start cell';
 const BOARD_MODE_INVALID_TOOLTIP =
-  "Board mode doesn't work with an inconsistent board.";
+  "Mine Layout mode doesn't work with an inconsistent board.";
 const BOARD_MODE_UNKNOWN_TOOLTIP =
-  'Board mode is unavailable because the solver timed out generating a matching board.';
+  'Mine Layout mode is unavailable because the solver timed out generating a matching board.';
+const MINES_BOARD_MODE_TOOLTIP =
+  'Computed automatically from placed mines in Mine Layout mode.';
+const MINES_VIEW_MODE_TOOLTIP =
+  'Total mines for this visible state (clamped to the solver-computed valid range).';
 
 function setTooltip(el: HTMLElement | null, text: string | undefined): void {
   if (!el) return;
@@ -85,10 +89,29 @@ const BOARD_BRUSHES: BrushSpec<BoardBrush>[] = [
     swatchClass: 'mine',
     group: 'structural',
     icon: './images/mine.svg',
+    tooltip: 'Place or remove a mine',
   },
-  {id: 'WALL', label: 'Wall', swatchClass: 'wall', group: 'structural'},
-  {id: 'OPEN', label: 'Open', swatchClass: 'open', group: 'play'},
-  {id: 'CLOSED', label: 'Closed', swatchClass: 'empty', group: 'play'},
+  {
+    id: 'WALL',
+    label: 'Wall',
+    swatchClass: 'wall',
+    group: 'structural',
+    tooltip: 'Place or remove a solid wall cell',
+  },
+  {
+    id: 'OPEN',
+    label: 'Open',
+    swatchClass: 'open',
+    group: 'play',
+    tooltip: 'Mark a safe cell as opened at the start',
+  },
+  {
+    id: 'CLOSED',
+    label: 'Closed',
+    swatchClass: 'empty',
+    group: 'play',
+    tooltip: 'Close an opened cell or clear a flag',
+  },
   {
     id: 'FLAG',
     label: 'Flag',
@@ -97,7 +120,14 @@ const BOARD_BRUSHES: BrushSpec<BoardBrush>[] = [
     icon: './images/flag.svg',
     tooltip: 'Player flag mark (not a mine)',
   },
-  {id: 'START', label: 'Start', swatchClass: 'start', group: 'play', text: 'S'},
+  {
+    id: 'START',
+    label: 'Start',
+    swatchClass: 'start',
+    group: 'play',
+    text: 'S',
+    tooltip: 'Set the starting cell for live difficulty analysis and sharing',
+  },
 ];
 
 const VIEW_BRUSHES: BrushSpec<ViewBrush>[] = [
@@ -114,6 +144,7 @@ const VIEW_BRUSHES: BrushSpec<ViewBrush>[] = [
     label: 'Unopened',
     swatchClass: 'empty',
     group: 'other',
+    tooltip: 'Reset a cell to unopened / unknown',
   },
   {
     id: 'FLAG',
@@ -123,7 +154,13 @@ const VIEW_BRUSHES: BrushSpec<ViewBrush>[] = [
     icon: './images/flag.svg',
     tooltip: 'Player flag mark (not a mine)',
   },
-  {id: 'WALL', label: 'Wall', swatchClass: 'wall', group: 'other'},
+  {
+    id: 'WALL',
+    label: 'Wall',
+    swatchClass: 'wall',
+    group: 'other',
+    tooltip: 'Place or remove a solid wall cell',
+  },
   {
     id: 'MINE',
     label: 'Mine',
@@ -283,6 +320,7 @@ export class BoardBuilderController {
   private readonly modeBoardLabelEl: HTMLElement | null;
   private readonly modeViewInput: HTMLInputElement;
   private readonly minesInput: HTMLInputElement;
+  private readonly minesFieldsetEl: HTMLElement | null;
   private readonly autoFloodInput: HTMLInputElement;
   private readonly showProbsInput: HTMLInputElement;
   private readonly mobileToolBtn: HTMLButtonElement;
@@ -315,6 +353,7 @@ export class BoardBuilderController {
       'builder_mode_view',
     ) as HTMLInputElement;
     this.minesInput = doc.getElementById('mines') as HTMLInputElement;
+    this.minesFieldsetEl = this.minesInput.closest('fieldset');
     this.autoFloodInput = doc.getElementById(
       'builder_auto_flood',
     ) as HTMLInputElement;
@@ -476,6 +515,7 @@ export class BoardBuilderController {
     this.minesInput.disabled = false;
     this.minesInput.min = '1';
     this.minesInput.max = '999999';
+    setTooltip(this.minesFieldsetEl, undefined);
     this.modeBoardInput.disabled = false;
     setTooltip(this.modeBoardLabelEl, BOARD_MODE_NORMAL_LABEL_TOOLTIP);
     this.callbacks.onValidityChanged?.('valid');
@@ -779,6 +819,10 @@ export class BoardBuilderController {
     );
     this.paletteEl.classList.toggle('view_mode', isView);
     this.minesInput.disabled = !isView;
+    setTooltip(
+      this.minesFieldsetEl,
+      isView ? MINES_VIEW_MODE_TOOLTIP : MINES_BOARD_MODE_TOOLTIP,
+    );
     if (!isView) {
       this.minesInput.min = '1';
       this.minesInput.max = '999999';
@@ -1150,7 +1194,7 @@ export class BoardBuilderController {
 
   private syncMobileToolbar(): void {
     this.mobileToolBtn.setAttribute('aria-pressed', String(this.touchPaint));
-    this.mobileToolBtn.textContent = this.touchPaint ? 'Paint' : 'Pan';
+    this.mobileToolBtn.textContent = this.touchPaint ? 'Edit' : 'Pan';
 
     const leftId: AnyBrush =
       this.mode === 'VIEW' ? this.viewBindings.left : this.boardBindings.left;
@@ -1165,7 +1209,7 @@ export class BoardBuilderController {
     );
     this.mobilePrimaryBtn.setAttribute(
       'aria-label',
-      `Primary brush: ${leftSpec.label}`,
+      `Tap element: ${leftSpec.label}`,
     );
     this.mobileSecondaryBtn.replaceChildren(
       this.buildSwatchElement(rightSpec),
@@ -1173,7 +1217,7 @@ export class BoardBuilderController {
     );
     this.mobileSecondaryBtn.setAttribute(
       'aria-label',
-      `Long-press brush: ${rightSpec.label}`,
+      `Hold element: ${rightSpec.label}`,
     );
 
     if (this.mobilePickerSlot !== undefined) {
