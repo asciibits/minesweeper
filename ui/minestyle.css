@@ -2699,6 +2699,7 @@ body:not(.in_progress) .share_button_wrapper {
 
 .mini_board_frame {
   display: block;
+  min-width: 0;
   width: fit-content;
   margin: 0.45rem 0 0.75rem;
   border: 0.15rem solid var(--board-open-grid-color);
