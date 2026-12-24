@@ -236,6 +236,7 @@ export class EmojiController {
       const inSettings = el.closest('#settings_menu.active') !== null;
       const inHelp = el.closest('dialog[open]') !== null;
       if (!this.win.document.hidden && (inSettings || inHelp)) {
+        anim.resize();
         anim.play();
       } else {
         anim.pause();

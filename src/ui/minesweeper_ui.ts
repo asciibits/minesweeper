@@ -91,6 +91,7 @@ export async function initUi(win: Window) {
   const startPos = parseStartParam(url.searchParams.get('start'));
   const practiceLevel = parsePracticeParam(url.searchParams.get('practice'));
   const builderMode = parseBuilderParam(url.searchParams.get('builder'));
+  const asciiSpec = url.searchParams.get('ascii') ?? undefined;
   if (boardId) {
     const viewState = url.searchParams.get('view_state') ?? undefined;
     ui = new MinesweeperUi(
@@ -113,6 +114,18 @@ export async function initUi(win: Window) {
       startPos,
       practiceLevel,
       builderMode,
+    );
+  } else if (asciiSpec !== undefined) {
+    ui = new MinesweeperUi(
+      win,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      startPos,
+      practiceLevel,
+      true,
+      asciiSpec,
     );
   } else {
     ui = new MinesweeperUi(
@@ -330,6 +343,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     private readonly initialStartPos?: Position,
     initialPracticeLevel?: number,
     initialBuilderMode = false,
+    initialAsciiSpec?: string,
   ) {
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
@@ -1533,7 +1547,33 @@ class MinesweeperUi implements EncodeBoardIdListener {
     // perform the initial game build
     if (initialBuilderMode) {
       this.setPracticeMode(initialPracticeLevel);
-      if (view && !boardId) {
+      if (initialAsciiSpec !== undefined) {
+        this.enterBuilderMode(
+          false,
+          {
+            width: 9,
+            height: 9,
+            cellData: Array.from({length: 81}, () => ({
+              isMine: false,
+              openState: 0,
+            })),
+          },
+          undefined,
+          this.activeHighlights,
+        );
+        const result = this.builder.importAsciiSpec(initialAsciiSpec, {
+          replaceUrl: true,
+        });
+        if (!result.ok) {
+          this.win.history.replaceState({}, '', this.builder.buildBuilderUrl());
+          this.builder.showPersistentError(
+            `Invalid ASCII spec: ${result.error}`,
+          );
+        }
+        void this.resourcesReady.then(() => {
+          this.minefieldBoardWrapper.classList.remove('blank');
+        });
+      } else if (view && !boardId) {
         try {
           const initialView = decodeView(view);
           this.enterBuilderViewMode(false, initialView, this.activeHighlights);

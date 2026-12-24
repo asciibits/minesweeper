@@ -520,6 +520,10 @@ input[type='checkbox']:focus-visible + .switch::after {
   transition: filter 0.25s ease;
 }
 
+#board_stats {
+  user-select: text;
+}
+
 fieldset {
   position: relative;
   display: grid;
@@ -3811,6 +3815,25 @@ body.builder-mode #minefield .cell.picker_target::after {
 
 .builder_toast[hidden] {
   display: none;
+}
+
+.builder_toast.builder_toast_error {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(92vw, 34rem);
+  border-radius: 0.5rem;
+}
+
+.builder_toast_close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.15rem;
 }
 
 .mobile_builder_brush_btn {

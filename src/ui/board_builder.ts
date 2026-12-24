@@ -588,17 +588,82 @@ export class BoardBuilderController {
   /**
    * Parses a WASM ASCII spec (`Game` with `===`, `MineField`, or `Board`) and
    * loads it into Board Builder without dropping Undo history.
+   *
+   * Preprocessing exceptions (applied before passing to WASM):
+   *
+   * - `/` is treated as a newline (`\n`).
+   * - Lowercase `f` is replaced with `.` (unopened) and restored as a flag.
+   * - `?` is replaced with `.` (unopened) and highlighted Yellow (index 2).
    */
-  importAsciiSpec(raw: string): {ok: true} | {ok: false; error: string} {
-    const trimmed = raw.trim();
-    if (!trimmed) {
+  importAsciiSpec(
+    raw: string,
+    opts?: {replaceUrl?: boolean},
+  ): {ok: true} | {ok: false; error: string} {
+    const normalized = raw.replace(/\//g, '\n').trim();
+    if (!normalized) {
       return {ok: false, error: 'Paste an ASCII board spec first.'};
     }
+    const isMineCountLine = (l: string) =>
+      /^\d+\s+mines?$/i.test(l) || /^mines?\s*:\s*\d+$/i.test(l);
+    const extractMarkers = (section: string) => {
+      const flagCoords: Array<{x: number; y: number}> = [];
+      const unknownCoords: Array<{x: number; y: number}> = [];
+      let rowIdx = 0;
+      const cleaned = section
+        .split('\n')
+        .map(line => {
+          const t = line.trim();
+          if (!t || isMineCountLine(t)) return line;
+          let out = '';
+          for (let x = 0; x < t.length; x++) {
+            const ch = t[x];
+            if (ch === 'f') {
+              flagCoords.push({x, y: rowIdx});
+              out += '.';
+            } else if (ch === '?') {
+              unknownCoords.push({x, y: rowIdx});
+              out += '.';
+            } else {
+              out += ch;
+            }
+          }
+          rowIdx++;
+          return out;
+        })
+        .join('\n');
+      return {cleaned, flagCoords, unknownCoords};
+    };
+    const applyUnknownHighlights = (
+      w: number,
+      unknownCoords: Array<{x: number; y: number}>,
+    ) => {
+      if (unknownCoords.length === 0) return;
+      for (const {x, y} of unknownCoords) {
+        this.highlightCells[y * w + x] = {primary: 2};
+      }
+      this.updateAllCells();
+    };
+    const syncUrl = () => {
+      if (opts?.replaceUrl) {
+        this.win.history.replaceState({}, '', this.buildBuilderUrl());
+      } else {
+        this.pushUrlState();
+      }
+    };
 
-    if (trimmed.includes('===')) {
+    if (normalized.includes('===')) {
+      const parts = normalized.split(/\n\s*===+\s*\n/);
+      const fieldExtracted =
+        parts.length > 1
+          ? extractMarkers(parts[1])
+          : {cleaned: '', flagCoords: [], unknownCoords: []};
+      const cleanedGameSpec =
+        parts.length > 1
+          ? `${parts[0]}\n===\n${fieldExtracted.cleaned}`
+          : normalized;
       let game: Game | undefined;
       try {
-        game = Game.from_spec(trimmed);
+        game = Game.from_spec(cleanedGameSpec);
         const dims = game.dimensions();
         const w = dims.width;
         const h = dims.height;
@@ -609,8 +674,11 @@ export class BoardBuilderController {
             ? specParts[1]
                 .split('\n')
                 .map(l => l.trim())
-                .filter(l => l.length > 0 && !/^\d+\s+mines?$/i.test(l))
+                .filter(l => l.length > 0 && !isMineCountLine(l))
             : [];
+        const flagSet = new Set(
+          fieldExtracted.flagCoords.map(c => c.y * w + c.x),
+        );
         const cellData: KnownCell[] = [];
         for (let y = 0; y < h; y++) {
           const fl = fieldLines[y] ?? '';
@@ -621,16 +689,22 @@ export class BoardBuilderController {
             p.free();
             const ch = fl[x] ?? '';
             const isOpened = !isWall && !isMine && /^[0-8]$/.test(ch);
+            const isFlag = !isWall && !isOpened && flagSet.has(y * w + x);
             cellData.push({
               isMine,
               isWall: isWall || undefined,
-              openState: isOpened ? OpenState.OPENED : OpenState.CLOSED,
+              openState: isOpened
+                ? OpenState.OPENED
+                : isFlag
+                  ? OpenState.FLAGGED
+                  : OpenState.CLOSED,
             });
           }
         }
         this.markStructuralEdit();
         this.loadFromState({width: w, height: h, cellData});
-        this.pushUrlState();
+        applyUnknownHighlights(w, fieldExtracted.unknownCoords);
+        syncUrl();
         return {ok: true};
       } catch (e) {
         return {
@@ -642,57 +716,17 @@ export class BoardBuilderController {
       }
     }
 
-    // Alternate field format: `#` = unopened, `.` = zero, `F` = flag, `1-8` = digits.
-    const lines = trimmed
-      .split('\n')
-      .map(l => l.trim())
-      .filter(l => l.length > 0 && !/^\d+\s+mines?$/i.test(l));
-    const mineCountMatch = /(\d+)\s+mines?/i.exec(trimmed);
-    const hasAltMarkers =
-      lines.length > 0 &&
-      lines.every(l => /^[#.Ff?0-8*!]+$/.test(l)) &&
-      (/[Ff?]/.test(trimmed) ||
-        (lines.some(l => l.includes('#')) &&
-          lines.some(l => /[.1-8]/.test(l)) &&
-          !/\*/.test(trimmed)));
-    if (hasAltMarkers) {
-      const h = lines.length;
-      const w = lines[0].length;
-      if (w === 0 || lines.some(l => l.length !== w)) {
-        return {ok: false, error: 'All rows must have the same width.'};
-      }
-      const cells: ViewCell[] = [];
-      for (const line of lines) {
-        for (const ch of line) {
-          if (ch === '#') {
-            cells.push({kind: 'unknown'});
-          } else if (ch === '.') {
-            cells.push({kind: 'opened', adjacentMines: 0});
-          } else if (ch === 'F' || ch === 'f') {
-            cells.push({kind: 'flag'});
-          } else if (ch === '*' || ch === '!') {
-            cells.push({kind: 'mine'});
-          } else if (ch >= '0' && ch <= '8') {
-            cells.push({kind: 'opened', adjacentMines: Number(ch)});
-          } else {
-            cells.push({kind: 'unknown'});
-          }
-        }
-      }
-      const mineCount = mineCountMatch
-        ? Number(mineCountMatch[1])
-        : this.viewMineCount;
-      this.markStructuralEdit();
-      this.loadFromViewState({width: w, height: h, mineCount, cells});
-      this.pushUrlState();
-      return {ok: true};
-    }
-
-    const looksLikeField = this.mode === 'VIEW' || /[0-8?]/.test(trimmed);
-    if (looksLikeField) {
+    const {cleaned, flagCoords, unknownCoords} = extractMarkers(normalized);
+    const hasFieldMarkers =
+      this.mode === 'VIEW' ||
+      /[0-8]/.test(cleaned) ||
+      /mines?/i.test(cleaned) ||
+      flagCoords.length > 0 ||
+      unknownCoords.length > 0;
+    if (hasFieldMarkers) {
       let field: MineField | undefined;
       try {
-        field = MineField.from_spec(trimmed);
+        field = MineField.from_spec(cleaned);
         const dims = field.dimensions();
         const w = dims.width;
         const h = dims.height;
@@ -702,7 +736,8 @@ export class BoardBuilderController {
           .to_spec()
           .split('\n')
           .map(l => l.trim())
-          .filter(l => l.length > 0 && !/^\d+\s+mines?$/i.test(l));
+          .filter(l => l.length > 0 && !isMineCountLine(l));
+        const flagSet = new Set(flagCoords.map(c => c.y * w + c.x));
         const cells: ViewCell[] = [];
         for (let y = 0; y < h; y++) {
           const line = gridLines[y] ?? '';
@@ -714,6 +749,8 @@ export class BoardBuilderController {
               cells.push({kind: 'mine'});
             } else if (ch >= '0' && ch <= '8') {
               cells.push({kind: 'opened', adjacentMines: Number(ch)});
+            } else if (flagSet.has(y * w + x)) {
+              cells.push({kind: 'flag'});
             } else {
               cells.push({kind: 'unknown'});
             }
@@ -721,15 +758,14 @@ export class BoardBuilderController {
         }
         this.markStructuralEdit();
         this.loadFromViewState({width: w, height: h, mineCount, cells});
-        this.pushUrlState();
+        applyUnknownHighlights(w, unknownCoords);
+        syncUrl();
         return {ok: true};
       } catch (e) {
-        if (this.mode === 'VIEW') {
-          return {
-            ok: false,
-            error: e instanceof Error ? e.message : String(e),
-          };
-        }
+        return {
+          ok: false,
+          error: e instanceof Error ? e.message : String(e),
+        };
       } finally {
         field?.free();
       }
@@ -737,7 +773,7 @@ export class BoardBuilderController {
 
     let board: Board | undefined;
     try {
-      board = Board.from_spec(trimmed);
+      board = Board.from_spec(cleaned);
       const dims = board.dimensions();
       const w = dims.width;
       const h = dims.height;
@@ -758,7 +794,7 @@ export class BoardBuilderController {
       }
       this.markStructuralEdit();
       this.loadFromState({width: w, height: h, cellData});
-      this.pushUrlState();
+      syncUrl();
       return {ok: true};
     } catch (e) {
       return {
@@ -1284,6 +1320,7 @@ export class BoardBuilderController {
       builderMode: false,
     });
     url.searchParams.delete('view');
+    url.searchParams.delete('ascii');
     if (!includeViewState && this.startPos) {
       url.searchParams.set('start', `${this.startPos.x},${this.startPos.y}`);
     }
@@ -1298,6 +1335,7 @@ export class BoardBuilderController {
     url.searchParams.delete('timing');
     url.searchParams.delete('start');
     url.searchParams.delete('builder');
+    url.searchParams.delete('ascii');
     url.searchParams.set('view', encodeView(this.getViewBoardState()));
     this.applyHighlightParam(url);
     syncPracticeUrlParam(url, this.callbacks.getActivePracticeLevel());
@@ -1320,6 +1358,7 @@ export class BoardBuilderController {
       startPos: this.startPos,
     });
     url.searchParams.delete('view');
+    url.searchParams.delete('ascii');
     this.applyHighlightParam(url);
     return url.toString();
   }
@@ -1335,6 +1374,7 @@ export class BoardBuilderController {
   }
 
   showToast(message: string): void {
+    this.toastEl.classList.remove('builder_toast_error');
     this.toastEl.textContent = message;
     this.toastEl.hidden = false;
     if (this.toastTimer !== undefined) {
@@ -1344,6 +1384,28 @@ export class BoardBuilderController {
       this.toastEl.hidden = true;
       this.toastTimer = undefined;
     }, 2000);
+  }
+
+  showPersistentError(message: string): void {
+    if (this.toastTimer !== undefined) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = undefined;
+    }
+    this.toastEl.innerHTML = '';
+    const text = this.win.document.createElement('span');
+    text.textContent = message;
+    const closeBtn = this.win.document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'builder_toast_close';
+    closeBtn.setAttribute('aria-label', 'Dismiss error');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', () => {
+      this.toastEl.hidden = true;
+      this.toastEl.classList.remove('builder_toast_error');
+    });
+    this.toastEl.append(text, closeBtn);
+    this.toastEl.classList.add('builder_toast_error');
+    this.toastEl.hidden = false;
   }
 
   private markStructuralEdit(): void {
