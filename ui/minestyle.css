@@ -3956,6 +3956,26 @@ body.has-highlights:not(.builder-mode) #show_highlights_row {
   display: flex;
 }
 
+/* MineScribe low-confidence OCR indicator (editor-only, separate from highlights). */
+body.builder-mode.builder-view-mode
+  .minefield
+  .cell.ocr_uncertain:not(.invalid_witness):not(.invalid_mine):not(
+    .invalid_cell
+  ) {
+  box-shadow: inset 0 0 0 2px #f59e0b;
+}
+
+#builder_clear_confidence_row {
+  display: none;
+  margin-top: 0.4rem;
+}
+
+body.builder-mode.builder-view-mode.has-ocr-confidence
+  #builder_clear_confidence_row {
+  display: flex;
+  justify-content: flex-end;
+}
+
 /* Highlight mode controls in #board_menu. */
 #builder_clear_highlights_row {
   display: none;

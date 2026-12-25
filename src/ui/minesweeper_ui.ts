@@ -74,6 +74,11 @@ import {
 import {Menu, hide, isVisible, show} from './menu.js';
 import {HintController} from './hint_controller.js';
 import {BoardCriteriaController} from './board_criteria_controller.js';
+import {
+  MineScribeBoard,
+  convertMineScribeBoard,
+  initMineScribeImport,
+} from './minescribe_import.js';
 
 const PRACTICE_WIDTH = 12;
 const PRACTICE_HEIGHT = 12;
@@ -91,7 +96,6 @@ export async function initUi(win: Window) {
   const startPos = parseStartParam(url.searchParams.get('start'));
   const practiceLevel = parsePracticeParam(url.searchParams.get('practice'));
   const builderMode = parseBuilderParam(url.searchParams.get('builder'));
-  const asciiSpec = url.searchParams.get('ascii') ?? undefined;
   if (boardId) {
     const viewState = url.searchParams.get('view_state') ?? undefined;
     ui = new MinesweeperUi(
@@ -115,18 +119,6 @@ export async function initUi(win: Window) {
       practiceLevel,
       builderMode,
     );
-  } else if (asciiSpec !== undefined) {
-    ui = new MinesweeperUi(
-      win,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      startPos,
-      practiceLevel,
-      true,
-      asciiSpec,
-    );
   } else {
     ui = new MinesweeperUi(
       win,
@@ -139,6 +131,13 @@ export async function initUi(win: Window) {
       builderMode,
     );
   }
+
+  // Register MineScribe postMessage handshake only after WASM and UI init.
+  initMineScribeImport(
+    win,
+    board => ui.handleMineScribeImport(board),
+    reason => ui.handleMineScribeInvalid(reason),
+  );
 
   // for debugging in the UI, make the board available to the console
   (win as unknown as Record<string, unknown>)['minesweeper'] = ui;
@@ -343,7 +342,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
     private readonly initialStartPos?: Position,
     initialPracticeLevel?: number,
     initialBuilderMode = false,
-    initialAsciiSpec?: string,
   ) {
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
@@ -1547,33 +1545,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     // perform the initial game build
     if (initialBuilderMode) {
       this.setPracticeMode(initialPracticeLevel);
-      if (initialAsciiSpec !== undefined) {
-        this.enterBuilderMode(
-          false,
-          {
-            width: 9,
-            height: 9,
-            cellData: Array.from({length: 81}, () => ({
-              isMine: false,
-              openState: 0,
-            })),
-          },
-          undefined,
-          this.activeHighlights,
-        );
-        const result = this.builder.importAsciiSpec(initialAsciiSpec, {
-          replaceUrl: true,
-        });
-        if (!result.ok) {
-          this.win.history.replaceState({}, '', this.builder.buildBuilderUrl());
-          this.builder.showPersistentError(
-            `Invalid ASCII spec: ${result.error}`,
-          );
-        }
-        void this.resourcesReady.then(() => {
-          this.minefieldBoardWrapper.classList.remove('blank');
-        });
-      } else if (view && !boardId) {
+      if (view && !boardId) {
         try {
           const initialView = decodeView(view);
           this.enterBuilderViewMode(false, initialView, this.activeHighlights);
@@ -2013,6 +1985,36 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.setElementTooltip(this.builderExitBtn, undefined);
       this.setElementTooltip(this.shareViewCopy, undefined);
     }
+  }
+
+  handleMineScribeImport(board: MineScribeBoard): void {
+    const converted = convertMineScribeBoard(board);
+    this.enterBuilderViewMode(false, converted.viewState);
+    this.builder.setConfidenceData(
+      converted.confidence,
+      converted.autoPickMineCount,
+    );
+    this.win.history.replaceState({}, '', this.builder.buildBuilderUrl());
+    void this.resourcesReady.then(() => {
+      this.minefieldBoardWrapper.classList.remove('blank');
+    });
+  }
+
+  handleMineScribeInvalid(reason: string): void {
+    if (!this.builder.isActive()) {
+      this.enterBuilderMode(false, {
+        width: 9,
+        height: 9,
+        cellData: Array.from({length: 81}, () => ({
+          isMine: false,
+          openState: 0,
+        })),
+      });
+      void this.resourcesReady.then(() => {
+        this.minefieldBoardWrapper.classList.remove('blank');
+      });
+    }
+    this.builder.showPersistentError(`Invalid MineScribe import: ${reason}`);
   }
 
   private enterBuilderViewMode(
@@ -4789,6 +4791,9 @@ function getDocumentElements(win: Window) {
   const builderClearHighlights = window.document.getElementById(
     'builder_clear_highlights',
   ) as HTMLButtonElement;
+  const builderClearConfidence = window.document.getElementById(
+    'builder_clear_confidence',
+  ) as HTMLButtonElement;
   const builderAutoFlood = window.document.getElementById(
     'builder_auto_flood',
   ) as HTMLInputElement;
@@ -4990,6 +4995,7 @@ function getDocumentElements(win: Window) {
     [builderAutoFlood],
     [builderShowProbs],
     [builderClearHighlights],
+    [builderClearConfidence],
   ]);
 
   const practiceConfigMenu = new Menu(practiceMenu, practiceModeBadge, [

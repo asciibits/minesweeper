@@ -31,6 +31,11 @@ import {
   AnalyzeViewResponse,
   BuilderWorker,
 } from '../minesweeper/builder_worker.js';
+import {
+  MineScribeCellEntry,
+  formatConfidenceTooltip,
+  isLowConfidenceEntry,
+} from './minescribe_import.js';
 
 export type BuilderMode = 'BOARD' | 'VIEW';
 export type ViewValidity = 'valid' | 'invalid' | 'unknown';
@@ -365,6 +370,7 @@ export class BoardBuilderController {
   private invalidCellIndices = new Set<number>();
   private invalidWitnessIndices = new Set<number>();
   private invalidMineIndices = new Set<number>();
+  private cellConfidence: (MineScribeCellEntry | undefined)[] = [];
   private autoPickImportedMineCount = false;
   private startPos?: Position;
 
@@ -417,6 +423,8 @@ export class BoardBuilderController {
     boardCells?: KnownCell[];
     viewCells?: ViewCell[];
     highlights: EditorHighlightCell[];
+    confidence?: (MineScribeCellEntry | undefined)[];
+    invalidFlags?: Array<'cell' | 'witness' | 'mine' | undefined>;
     startOffset?: Position;
   };
 
@@ -458,6 +466,7 @@ export class BoardBuilderController {
   private readonly modeViewInput: HTMLInputElement;
   private readonly modeHighlightInput: HTMLInputElement;
   private readonly clearHighlightsBtn: HTMLButtonElement | null;
+  private readonly clearConfidenceBtn: HTMLButtonElement | null;
   private readonly minesInput: HTMLInputElement;
   private readonly minesFieldsetEl: HTMLElement | null;
   private readonly autoFloodInput: HTMLInputElement;
@@ -496,6 +505,9 @@ export class BoardBuilderController {
     ) as HTMLInputElement;
     this.clearHighlightsBtn = doc.getElementById(
       'builder_clear_highlights',
+    ) as HTMLButtonElement | null;
+    this.clearConfidenceBtn = doc.getElementById(
+      'builder_clear_confidence',
     ) as HTMLButtonElement | null;
     this.minesInput = doc.getElementById('mines') as HTMLInputElement;
     this.minesFieldsetEl = this.minesInput.closest('fieldset');
@@ -878,19 +890,38 @@ export class BoardBuilderController {
       {length: newW * newH},
       () => ({}),
     );
+    const nextConf: (MineScribeCellEntry | undefined)[] = new Array(
+      newW * newH,
+    ).fill(undefined);
+    const nextInvalid = new Set<number>();
+    const nextWitness = new Set<number>();
+    const nextMine = new Set<number>();
     const startX = Math.max(0, offsetX);
     const startY = Math.max(0, offsetY);
     const copyW = Math.min(oldW - startX, newW);
     const copyH = Math.min(oldH - startY, newH);
     for (let y = 0; y < copyH; y++) {
       for (let x = 0; x < copyW; x++) {
-        const src = this.highlightCells[(y + startY) * oldW + (x + startX)];
+        const srcIdx = (y + startY) * oldW + (x + startX);
+        const dstIdx = y * newW + x;
+        const src = this.highlightCells[srcIdx];
         if (src) {
-          next[y * newW + x] = {...src};
+          next[dstIdx] = {...src};
         }
+        const conf = this.cellConfidence[srcIdx];
+        if (conf) {
+          nextConf[dstIdx] = conf;
+        }
+        if (this.invalidCellIndices.has(srcIdx)) nextInvalid.add(dstIdx);
+        if (this.invalidWitnessIndices.has(srcIdx)) nextWitness.add(dstIdx);
+        if (this.invalidMineIndices.has(srcIdx)) nextMine.add(dstIdx);
       }
     }
     this.highlightCells = next;
+    this.cellConfidence = nextConf;
+    this.invalidCellIndices = nextInvalid;
+    this.invalidWitnessIndices = nextWitness;
+    this.invalidMineIndices = nextMine;
   }
 
   clearAllHighlights(): void {
@@ -945,6 +976,8 @@ export class BoardBuilderController {
     this.showProbabilities = this.showProbsInput.checked;
     this.body.classList.add('builder-mode');
     this.gridEl.classList.toggle('paint_touch', this.touchTool !== 'pan');
+    this.cellConfidence = [];
+    this.syncConfidenceUi();
 
     this.loadViewState(viewState);
     this.loadHighlights(highlights);
@@ -987,6 +1020,8 @@ export class BoardBuilderController {
     this.builderWorker?.terminate();
     this.builderWorker = undefined;
     this.cachedProbs = undefined;
+    this.cellConfidence = [];
+    this.syncConfidenceUi();
     if (this.wheelCommitTimer !== undefined) {
       clearTimeout(this.wheelCommitTimer);
       this.wheelCommitTimer = undefined;
@@ -1171,6 +1206,8 @@ export class BoardBuilderController {
   handleReset(): void {
     this.showProbabilities = false;
     this.showProbsInput.checked = false;
+    this.cellConfidence = [];
+    this.syncConfidenceUi();
     this.highlightCells = Array.from(
       {length: this.width * this.height},
       () => ({}),
@@ -1439,6 +1476,8 @@ export class BoardBuilderController {
   private loadState(state: KnownBoardState, startPos?: Position): void {
     this.width = clampDim(state.width, 9);
     this.height = clampDim(state.height, 9);
+    this.cellConfidence = [];
+    this.syncConfidenceUi();
     this.cellData = state.cellData.map(c =>
       c.isWall
         ? {isMine: false, isWall: true, openState: OpenState.CLOSED}
@@ -1529,6 +1568,8 @@ export class BoardBuilderController {
   private loadViewState(viewState: ViewBoardState): void {
     this.width = clampDim(viewState.width, 9);
     this.height = clampDim(viewState.height, 9);
+    this.cellConfidence = [];
+    this.syncConfidenceUi();
     const size = this.width * this.height;
     this.viewCells = Array.from({length: size}, (_, i) =>
       viewState.cells[i]
@@ -1662,6 +1703,11 @@ export class BoardBuilderController {
     this.clearHighlightsBtn?.addEventListener(
       'click',
       () => this.clearAllHighlights(),
+      opts,
+    );
+    this.clearConfidenceBtn?.addEventListener(
+      'click',
+      () => this.clearConfidenceData(),
       opts,
     );
     this.autoFloodInput.addEventListener(
@@ -2803,6 +2849,10 @@ export class BoardBuilderController {
       } else {
         this.forEachSelectedIndex(i => {
           this.highlightCells[i] = {};
+          this.cellConfidence[i] = undefined;
+          this.invalidCellIndices.delete(i);
+          this.invalidWitnessIndices.delete(i);
+          this.invalidMineIndices.delete(i);
           if (this.mode === 'VIEW') {
             this.viewCells[i] = {kind: 'unknown'};
           } else {
@@ -2927,6 +2977,10 @@ export class BoardBuilderController {
         : viewBrushToCell(brush as ViewBrush);
       if (!viewCellsEqual(this.viewCells[idx], next)) {
         this.viewCells[idx] = next;
+        if (this.cellConfidence[idx]) {
+          this.cellConfidence[idx] = undefined;
+          this.syncConfidenceUi();
+        }
         if (next.kind !== 'flag') {
           this.markStructuralEdit();
         }
@@ -3352,9 +3406,31 @@ export class BoardBuilderController {
       };
     } else if (this.mode === 'VIEW') {
       const viewCells: ViewCell[] = [];
+      const confidence: (MineScribeCellEntry | undefined)[] = [];
+      const invalidFlags: Array<'cell' | 'witness' | 'mine' | undefined> = [];
       for (let y = y0; y <= y1; y++) {
         for (let x = x0; x <= x1; x++) {
-          viewCells.push(cloneViewCell(this.viewCells[y * this.width + x]));
+          const idx = y * this.width + x;
+          viewCells.push(cloneViewCell(this.viewCells[idx]));
+          const conf = this.cellConfidence[idx];
+          confidence.push(
+            conf
+              ? {
+                  cell: conf.cell,
+                  candidates: conf.candidates.map(c => ({...c})),
+                  other: conf.other,
+                }
+              : undefined,
+          );
+          if (this.invalidWitnessIndices.has(idx)) {
+            invalidFlags.push('witness');
+          } else if (this.invalidMineIndices.has(idx)) {
+            invalidFlags.push('mine');
+          } else if (this.invalidCellIndices.has(idx)) {
+            invalidFlags.push('cell');
+          } else {
+            invalidFlags.push(undefined);
+          }
         }
       }
       this.clipboard = {
@@ -3364,6 +3440,8 @@ export class BoardBuilderController {
         highlightOnly: false,
         viewCells,
         highlights,
+        confidence,
+        invalidFlags,
       };
     } else {
       const boardCells: KnownCell[] = [];
@@ -3404,6 +3482,10 @@ export class BoardBuilderController {
     }
     this.forEachSelectedIndex(idx => {
       this.highlightCells[idx] = {};
+      this.cellConfidence[idx] = undefined;
+      this.invalidCellIndices.delete(idx);
+      this.invalidWitnessIndices.delete(idx);
+      this.invalidMineIndices.delete(idx);
     });
     if (this.mode === 'BOARD' && this.startPos && this.selection) {
       const {x0, y0, x1, y1} = this.selection;
@@ -3484,12 +3566,38 @@ export class BoardBuilderController {
         if (!clip.highlightOnly) {
           if (this.mode === 'VIEW' && clip.viewCells) {
             this.viewCells[dstIdx] = cloneViewCell(clip.viewCells[srcIdx]);
+            if (clip.confidence) {
+              const conf = clip.confidence[srcIdx];
+              this.cellConfidence[dstIdx] = conf
+                ? {
+                    cell: conf.cell,
+                    candidates: conf.candidates.map(c => ({...c})),
+                    other: conf.other,
+                  }
+                : undefined;
+            }
+            if (clip.invalidFlags) {
+              this.invalidCellIndices.delete(dstIdx);
+              this.invalidWitnessIndices.delete(dstIdx);
+              this.invalidMineIndices.delete(dstIdx);
+              const inv = clip.invalidFlags[srcIdx];
+              if (inv === 'witness') {
+                this.invalidCellIndices.add(dstIdx);
+                this.invalidWitnessIndices.add(dstIdx);
+              } else if (inv === 'mine') {
+                this.invalidCellIndices.add(dstIdx);
+                this.invalidMineIndices.add(dstIdx);
+              } else if (inv === 'cell') {
+                this.invalidCellIndices.add(dstIdx);
+              }
+            }
           } else if (this.mode === 'BOARD' && clip.boardCells) {
             this.cellData[dstIdx] = {...clip.boardCells[srcIdx]};
           }
         }
       }
     }
+    this.syncConfidenceUi();
     if (!clip.highlightOnly && this.mode === 'BOARD' && clip.startOffset) {
       const sx = anchorX + clip.startOffset.x;
       const sy = anchorY + clip.startOffset.y;
@@ -3565,7 +3673,12 @@ export class BoardBuilderController {
           this.markStructuralEdit();
         }
         this.viewCells[idx] = {kind: 'unknown'};
+        this.cellConfidence[idx] = undefined;
+        this.invalidCellIndices.delete(idx);
+        this.invalidWitnessIndices.delete(idx);
+        this.invalidMineIndices.delete(idx);
       });
+      this.syncConfidenceUi();
       this.updateAllCells();
       this.pushUrlState();
       this.scheduleAnalysis();
@@ -3774,6 +3887,7 @@ export class BoardBuilderController {
           normalizeHighlightCell(this.highlightCells[i]),
         );
 
+        let baseTooltip: string | undefined;
         switch (cell.kind) {
           case 'wall':
             el.classList.add('wall');
@@ -3782,13 +3896,13 @@ export class BoardBuilderController {
             el.classList.add('open', 'mine');
             if (this.invalidWitnessIndices.has(i)) {
               el.classList.add('invalid_witness');
-              setTooltip(el, INVALID_WITNESS_TOOLTIP);
+              baseTooltip = INVALID_WITNESS_TOOLTIP;
             } else if (this.invalidMineIndices.has(i)) {
               el.classList.add('invalid_mine');
-              setTooltip(el, INVALID_MINE_TOOLTIP);
+              baseTooltip = INVALID_MINE_TOOLTIP;
             } else if (this.invalidCellIndices.has(i)) {
               el.classList.add('invalid_cell');
-              setTooltip(el, INVALID_CELL_TOOLTIP);
+              baseTooltip = INVALID_CELL_TOOLTIP;
             }
             break;
           case 'opened':
@@ -3799,10 +3913,10 @@ export class BoardBuilderController {
             }
             if (this.invalidWitnessIndices.has(i)) {
               el.classList.add('invalid_witness');
-              setTooltip(el, INVALID_WITNESS_TOOLTIP);
+              baseTooltip = INVALID_WITNESS_TOOLTIP;
             } else if (this.invalidCellIndices.has(i)) {
               el.classList.add('invalid_cell');
-              setTooltip(el, INVALID_CELL_TOOLTIP);
+              baseTooltip = INVALID_CELL_TOOLTIP;
             }
             break;
           case 'flag':
@@ -3839,6 +3953,23 @@ export class BoardBuilderController {
             }
             break;
           }
+        }
+        const conf = this.cellConfidence[i];
+        if (conf) {
+          if (isLowConfidenceEntry(conf)) {
+            el.classList.add('ocr_uncertain');
+          }
+          const confTooltip =
+            isLowConfidenceEntry(conf) || conf.candidates.length > 1
+              ? formatConfidenceTooltip(conf)
+              : undefined;
+          if (baseTooltip && confTooltip) {
+            setTooltip(el, `${baseTooltip}\n${confTooltip}`);
+          } else {
+            setTooltip(el, baseTooltip ?? confTooltip);
+          }
+        } else if (baseTooltip) {
+          setTooltip(el, baseTooltip);
         }
         if (
           this.selection &&
@@ -4178,6 +4309,29 @@ export class BoardBuilderController {
         computeProbs: this.shouldShowProbabilities(),
       });
     }
+  }
+
+  setConfidenceData(
+    confidence: (MineScribeCellEntry | undefined)[],
+    autoPickMineCount = false,
+  ): void {
+    this.cellConfidence = confidence.slice(0, this.width * this.height);
+    if (autoPickMineCount) {
+      this.autoPickImportedMineCount = true;
+    }
+    this.syncConfidenceUi();
+    this.updateAllCells();
+  }
+
+  clearConfidenceData(): void {
+    this.cellConfidence = [];
+    this.syncConfidenceUi();
+    this.updateAllCells();
+  }
+
+  private syncConfidenceUi(): void {
+    const hasAny = this.cellConfidence.some(c => c !== undefined);
+    this.body.classList.toggle('has-ocr-confidence', hasAny);
   }
 
   private scheduleAnalysis(): void {
