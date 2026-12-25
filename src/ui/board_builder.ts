@@ -2450,23 +2450,50 @@ export class BoardBuilderController {
         (curIdx + dir + VIEW_BRUSHES.length) % VIEW_BRUSHES.length;
       nextBrush = VIEW_BRUSHES[nextIdx].id;
       this.viewBindings.left = nextBrush as ViewBrush;
+      this.renderPalette();
+      const prevFlood = this.autoFloodZeros;
+      this.autoFloodZeros = false;
+      try {
+        this.applyBrushToCell(idx, nextBrush, false);
+      } finally {
+        this.autoFloodZeros = prevFlood;
+      }
     } else {
-      const curIdx = BOARD_BRUSHES.findIndex(
-        b => b.id === (current ?? this.boardBindings.left),
+      // Exclude 'START' from per-cell wheel cycling since it's a unique
+      // board-level marker (and a no-op on mine/wall cells). Replace the
+      // cell state directly so lingering `isMine` / `openState` flags never
+      // trap the wheel between MINE <-> FLAG.
+      const cycle = BOARD_BRUSHES.filter(b => b.id !== 'START');
+      const curIdx = Math.max(
+        0,
+        cycle.findIndex(b => b.id === (current ?? this.boardBindings.left)),
       );
-      const nextIdx =
-        (curIdx + dir + BOARD_BRUSHES.length) % BOARD_BRUSHES.length;
-      nextBrush = BOARD_BRUSHES[nextIdx].id;
+      const nextIdx = (curIdx + dir + cycle.length) % cycle.length;
+      nextBrush = cycle[nextIdx].id;
       this.boardBindings.left = nextBrush as BoardBrush;
-    }
-
-    this.renderPalette();
-    const prevFlood = this.autoFloodZeros;
-    this.autoFloodZeros = false;
-    try {
-      this.applyBrushToCell(idx, nextBrush, false);
-    } finally {
-      this.autoFloodZeros = prevFlood;
+      const x = idx % this.width;
+      const y = Math.floor(idx / this.width);
+      if (
+        (nextBrush === 'MINE' || nextBrush === 'WALL') &&
+        this.startPos &&
+        this.startPos.x === x &&
+        this.startPos.y === y
+      ) {
+        this.startPos = undefined;
+      }
+      this.cellData[idx] = {
+        isMine: nextBrush === 'MINE',
+        isWall: nextBrush === 'WALL' || undefined,
+        openState:
+          nextBrush === 'OPEN'
+            ? OpenState.OPENED
+            : nextBrush === 'FLAG'
+              ? OpenState.FLAGGED
+              : OpenState.CLOSED,
+      };
+      this.markStructuralEdit();
+      this.renderPalette();
+      this.updateAllCells();
     }
 
     if (this.wheelCommitTimer !== undefined) {

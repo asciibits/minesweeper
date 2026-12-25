@@ -1249,4 +1249,62 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
       server.close();
     }
   });
+
+  test('Mine Layout wheel cycling visits every element type and loops in both directions', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    const cell = builderCell(page, 0);
+    await cell.hover();
+
+    const readCellKind = async () => {
+      const cls = (await cell.getAttribute('class')) ?? '';
+      if (/\bwall\b/.test(cls)) return 'WALL';
+      if (/\bmine\b/.test(cls)) return 'MINE';
+      if (/\bflagged\b/.test(cls)) return 'FLAG';
+      if (/\bopen\b/.test(cls)) return 'OPEN';
+      return 'CLOSED';
+    };
+
+    // Start at CLOSED (empty board).
+    expect(await readCellKind()).toBe('CLOSED');
+
+    // Scroll UP (deltaY < 0, dir = +1): CLOSED -> FLAG -> MINE -> WALL -> OPEN -> CLOSED.
+    const upStates: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      await page.mouse.wheel(0, -100);
+      upStates.push(await readCellKind());
+    }
+    expect(upStates).toEqual(['FLAG', 'MINE', 'WALL', 'OPEN', 'CLOSED']);
+
+    // Scroll DOWN (deltaY > 0, dir = -1): CLOSED -> OPEN -> WALL -> MINE -> FLAG -> CLOSED.
+    const downStates: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      await page.mouse.wheel(0, 100);
+      downStates.push(await readCellKind());
+    }
+    expect(downStates).toEqual(['OPEN', 'WALL', 'MINE', 'FLAG', 'CLOSED']);
+
+    // Palette wheel visits all 6 palette items including START and loops back.
+    await page.locator('#builder_palette').hover();
+    const readActiveBrush = async () =>
+      await page
+        .locator('#builder_palette .builder_brush:has(.builder_badge.left)')
+        .getAttribute('data-brush');
+    const first = await readActiveBrush();
+    const paletteSeen: (string | null)[] = [];
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.wheel(0, 100);
+      paletteSeen.push(await readActiveBrush());
+    }
+    expect(new Set(paletteSeen)).toEqual(
+      new Set(['MINE', 'WALL', 'OPEN', 'CLOSED', 'FLAG', 'START']),
+    );
+    expect(paletteSeen[5]).toBe(first);
+
+    expect(errors).toEqual([]);
+  });
 });

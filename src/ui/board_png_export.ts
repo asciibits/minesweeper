@@ -393,34 +393,42 @@ export async function exportBoardToPngBlob(
       }
 
       // 4. User highlight overlay (ignored only when hidden or Alt-peeking).
+      // Stay inside the beveled border on closed cells to match the live board.
       const hlKind =
         !hideHighlights && !altProbsActive ? el.dataset['hl'] : undefined;
-      if (hlKind === 'single') {
-        const p = resolveHlColor(el.style.getPropertyValue('--hl-p'));
-        if (p) {
-          ctx.fillStyle = p;
-          ctx.fillRect(cx, cy, cellSize, cellSize);
-        }
-      } else if (hlKind === 'dual') {
-        const p = resolveHlColor(el.style.getPropertyValue('--hl-p'));
-        const s = resolveHlColor(el.style.getPropertyValue('--hl-s'));
-        if (p) {
-          ctx.fillStyle = p;
-          ctx.beginPath();
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(cx + cellSize, cy);
-          ctx.lineTo(cx, cy + cellSize);
-          ctx.closePath();
-          ctx.fill();
-        }
-        if (s) {
-          ctx.fillStyle = s;
-          ctx.beginPath();
-          ctx.moveTo(cx + cellSize, cy);
-          ctx.lineTo(cx + cellSize, cy + cellSize);
-          ctx.lineTo(cx, cy + cellSize);
-          ctx.closePath();
-          ctx.fill();
+      if (hlKind === 'single' || hlKind === 'dual') {
+        const inset = isOpen ? 0 : cellBevel;
+        const hx = cx + inset;
+        const hy = cy + inset;
+        const hw = cellSize - inset * 2;
+        const hh = cellSize - inset * 2;
+        if (hlKind === 'single') {
+          const p = resolveHlColor(el.style.getPropertyValue('--hl-p'));
+          if (p) {
+            ctx.fillStyle = p;
+            ctx.fillRect(hx, hy, hw, hh);
+          }
+        } else {
+          const p = resolveHlColor(el.style.getPropertyValue('--hl-p'));
+          const s = resolveHlColor(el.style.getPropertyValue('--hl-s'));
+          if (p) {
+            ctx.fillStyle = p;
+            ctx.beginPath();
+            ctx.moveTo(hx, hy);
+            ctx.lineTo(hx + hw, hy);
+            ctx.lineTo(hx, hy + hh);
+            ctx.closePath();
+            ctx.fill();
+          }
+          if (s) {
+            ctx.fillStyle = s;
+            ctx.beginPath();
+            ctx.moveTo(hx + hw, hy);
+            ctx.lineTo(hx + hw, hy + hh);
+            ctx.lineTo(hx, hy + hh);
+            ctx.closePath();
+            ctx.fill();
+          }
         }
       }
 

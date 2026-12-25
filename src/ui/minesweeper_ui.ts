@@ -322,6 +322,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private mobileFlagMode = false;
   private undoDepth = 0;
   private boardZoom = 1;
+  private overScrollPadX = 0;
+  private overScrollPadY = 0;
   private activePracticeLevel?: number;
   private lastPracticeLevel = 2;
   private previousActiveCell?: HTMLButtonElement;
@@ -1687,7 +1689,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case BoardEventType.TIME_ELAPSED:
         this.updateTimer();
         break;
-      case BoardEventType.RESET:
+      case BoardEventType.RESET: {
+        const sameDims =
+          this.boardWidth === this.game.getWidth() &&
+          this.cellElements.length ===
+            this.game.getWidth() * this.game.getHeight();
+        const isDecoding = Boolean(e.attributes?.['DECODING']);
+        const prevScrollLeft = this.minefieldScrollElement.scrollLeft;
+        const prevScrollTop = this.minefieldScrollElement.scrollTop;
         this.invalidatePlaySolverCache();
         this.updateMinesRemaining();
         this.updateTimer();
@@ -1695,7 +1704,13 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.updateResetFace();
         this.resetBoard();
         this.syncMobileHintOverlays();
-        this.syncOverScroll(true);
+        if (isDecoding && sameDims) {
+          this.syncOverScroll(false);
+          this.minefieldScrollElement.scrollLeft = prevScrollLeft;
+          this.minefieldScrollElement.scrollTop = prevScrollTop;
+        } else {
+          this.syncOverScroll(true);
+        }
         if (this.activePracticeLevel === undefined) {
           this.widthElement.value = String(this.game.getWidth());
           this.heightElement.value = String(this.game.getHeight());
@@ -1718,6 +1733,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.minefieldBoardWrapper.classList.remove('blank');
         });
         break;
+      }
       case BoardEventType.FIRST_MOVE:
         this.clearStartHint();
         this.bodyElement.classList.add('in_progress');
@@ -3914,24 +3930,21 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const el = this.minefieldScrollElement;
     const wasX = el.classList.contains('over_scroll_x');
     const wasY = el.classList.contains('over_scroll_y');
+    const oldPadLeft = wasX ? this.overScrollPadX : 0;
+    const oldPadTop = wasY ? this.overScrollPadY : 0;
     if (
       !this.mobileControlsElement.checked ||
       !this.overScrollElement.checked
     ) {
       if (wasX || wasY) {
-        const style = this.win.getComputedStyle(el);
-        const padLeft = wasX ? parseFloat(style.paddingLeft) || 0 : 0;
-        const padTop = wasY ? parseFloat(style.paddingTop) || 0 : 0;
         el.classList.remove('over_scroll_x', 'over_scroll_y');
-        if (wasX) el.scrollLeft = Math.max(0, el.scrollLeft - padLeft);
-        if (wasY) el.scrollTop = Math.max(0, el.scrollTop - padTop);
+        this.overScrollPadX = 0;
+        this.overScrollPadY = 0;
+        if (wasX) el.scrollLeft = Math.max(0, el.scrollLeft - oldPadLeft);
+        if (wasY) el.scrollTop = Math.max(0, el.scrollTop - oldPadTop);
       }
       return;
     }
-
-    const style = this.win.getComputedStyle(el);
-    const oldPadLeft = wasX ? parseFloat(style.paddingLeft) || 0 : 0;
-    const oldPadTop = wasY ? parseFloat(style.paddingTop) || 0 : 0;
 
     // Measure from .board_container (minus .header_row) rather than
     // .minefield_scroll so adding overscroll padding doesn't feed back into
@@ -3949,6 +3962,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const newPadX = Math.max(0, Math.round(availW / 2));
     const newPadY = Math.max(0, Math.round(availH / 2));
 
+    this.overScrollPadX = newPadX;
+    this.overScrollPadY = newPadY;
     el.style.setProperty('--overscroll-x', `${newPadX}px`);
     el.style.setProperty('--overscroll-y', `${newPadY}px`);
     el.classList.add('over_scroll_x', 'over_scroll_y');
