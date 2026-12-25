@@ -4190,14 +4190,35 @@ export class BoardBuilderController {
   }
 
   private applyViewWorkerResponse(msg: AnalyzeViewResponse): void {
-    this.invalidCellIndices = new Set(msg.invalidIndices);
+    const conflicts = msg.conflicts ?? [];
+    const invalidSet = new Set<number>();
     const witnessSet = new Set<number>();
     const mineSet = new Set<number>();
-    const conflicts = msg.conflicts ?? [];
-    for (const conflict of conflicts) {
-      for (const idx of conflict.witnesses) witnessSet.add(idx);
-      for (const idx of conflict.suspectMines) mineSet.add(idx);
+    let suppressedUnshrunk = false;
+    if (conflicts.length > 0) {
+      for (const conflict of conflicts) {
+        for (const idx of conflict.witnesses) {
+          witnessSet.add(idx);
+          invalidSet.add(idx);
+        }
+        for (const idx of conflict.suspectMines) {
+          mineSet.add(idx);
+          invalidSet.add(idx);
+        }
+        if (!conflict.isMinimal && conflict.witnesses.length > 0) {
+          // Don't flood the board with an unshrunk component when QuickXplain
+          // timed out and we already have exact propagation witness cell(s).
+          suppressedUnshrunk = true;
+        } else {
+          for (const idx of conflict.cells) {
+            invalidSet.add(idx);
+          }
+        }
+      }
+    } else {
+      for (const idx of msg.invalidIndices) invalidSet.add(idx);
     }
+    this.invalidCellIndices = invalidSet;
     this.invalidWitnessIndices = witnessSet;
     this.invalidMineIndices = mineSet;
 
@@ -4252,10 +4273,20 @@ export class BoardBuilderController {
       const anyNonMinimal = conflicts.some(c => !c.isMinimal);
       const moreNote = hasMore ? ' · more conflicts remain' : '';
       if (anyNonMinimal) {
-        const minNote = msg.needsPhase2 ? ' (minimizing…)' : ' (partial)';
-        this.boardStatsEl.textContent =
-          `Invalid · Conflict subset of ${totalCells} cell${totalCells === 1 ? '' : 's'}${minNote}${moreNote}` +
-          suffix;
+        if (suppressedUnshrunk) {
+          const wCount = this.invalidWitnessIndices.size;
+          const minNote = msg.needsPhase2
+            ? ' (minimizing…)'
+            : ' (minimization timed out)';
+          this.boardStatsEl.textContent =
+            `Invalid · Conflict at ${wCount} bold cell${wCount === 1 ? '' : 's'} — verify ${wCount === 1 ? 'it' : 'them'} first${minNote}${moreNote}` +
+            suffix;
+        } else {
+          const minNote = msg.needsPhase2 ? ' (minimizing…)' : ' (partial)';
+          this.boardStatsEl.textContent =
+            `Invalid · Conflict subset of ${totalCells} cell${totalCells === 1 ? '' : 's'}${minNote}${moreNote}` +
+            suffix;
+        }
       } else if (conflicts.length === 1) {
         this.boardStatsEl.textContent = hasWitness
           ? `Invalid · Conflict culminates at bold cell (${totalCells} cell${totalCells === 1 ? '' : 's'} total) — check it first, then the dashed cells${moreNote}` +
