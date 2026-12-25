@@ -365,6 +365,7 @@ export class BoardBuilderController {
   private invalidCellIndices = new Set<number>();
   private invalidWitnessIndices = new Set<number>();
   private invalidMineIndices = new Set<number>();
+  private autoPickImportedMineCount = false;
   private startPos?: Position;
 
   private autoFloodZeros = true;
@@ -739,7 +740,9 @@ export class BoardBuilderController {
         const w = dims.width;
         const h = dims.height;
         dims.free();
-        const mineCount = field.mine_count() ?? 0;
+        const parsedMineCount = field.mine_count();
+        const mineCount = parsedMineCount ?? 0;
+        this.autoPickImportedMineCount = parsedMineCount === undefined;
         const gridLines = field
           .to_spec()
           .split('\n')
@@ -4076,7 +4079,24 @@ export class BoardBuilderController {
 
     const prevMines = this.viewMineCount;
     this.viewMineCount = msg.clampedMineCount;
-    const clampedChanged = this.viewMineCount !== prevMines;
+    let clampedChanged = this.viewMineCount !== prevMines;
+
+    if (
+      this.autoPickImportedMineCount &&
+      msg.boundsExact &&
+      msg.minFound <= msg.maxFound
+    ) {
+      this.autoPickImportedMineCount = false;
+      const midpoint = Math.round((msg.minFound + msg.maxFound) / 2);
+      if (midpoint !== this.viewMineCount) {
+        this.viewMineCount = midpoint;
+        this.minesInput.value = String(midpoint);
+        clampedChanged = true;
+        this.replaceUrlState();
+        this.runViewAnalysis();
+        return;
+      }
+    }
 
     if (msg.probs !== undefined) {
       this.cachedProbs = msg.probs;
