@@ -199,7 +199,14 @@ describe('MineScribe import', () => {
   it('flags low confidence entries and formats tooltips', () => {
     const board = sampleBoard();
     expect(isLowConfidenceEntry(board.cells[0])).toBeFalse();
-    expect(isLowConfidenceEntry(board.cells[1])).toBeTrue();
+    expect(isLowConfidenceEntry(board.cells[1])).toBeFalse();
+    expect(
+      isLowConfidenceEntry({
+        cell: '3',
+        candidates: [{cell: '3', p: 0.69}],
+        other: 0.31,
+      }),
+    ).toBeTrue();
     expect(
       isLowConfidenceEntry({
         cell: '?',

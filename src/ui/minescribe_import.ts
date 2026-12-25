@@ -29,7 +29,7 @@ export interface ConvertedMineScribeBoard {
 }
 
 export const MAX_MINESCRIBE_DIM = 100;
-export const LOW_CONFIDENCE_THRESHOLD = 0.85;
+export const LOW_CONFIDENCE_THRESHOLD = 0.7;
 const VALID_CELL_CHAR = /^[.0-8f*?]$/;
 
 function formatCellLabel(ch: MineScribeCellChar): string {
