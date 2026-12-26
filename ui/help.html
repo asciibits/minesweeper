@@ -1128,10 +1128,13 @@
 
           <h3>Highlight Mode</h3>
           <p>
-            <strong>Highlight</strong> is a non-destructive overlay editor that
-            sits on top of either <em>Mine Layout</em> or
-            <em>Visible State</em>. Switching into or out of Highlight mode
-            never alters or converts the underlying board.
+            <strong>Highlight</strong> is a non-destructive toggle button next
+            to <em>Mine Layout | Visible State</em> that sits on top of either
+            mode. Switching into or out of Highlight never alters or converts
+            the underlying board, and switching from <em>Mine Layout</em> to
+            <em>Visible State</em> and back preserves your exact original mines
+            unless you edit (after an edit, returning to
+            <em>Mine Layout</em> generates a random matching layout).
           </p>
           <ul>
             <li>
@@ -1261,13 +1264,15 @@
           <h3>Selection &amp; Bulk Actions</h3>
           <ul>
             <li>
-              <strong>Select a region:</strong> <code>Shift+Drag</code>, Switch
-              to the <strong>Select</strong> tool (or use
-              <code>Shift+Drag</code>, <code>Shift+Click</code> — clicking an
-              already selected 1&times;1 cell clears it —
-              <code>Shift+Arrow</code>, or <code>Ctrl/Cmd+A</code> to select
-              all). Press <code>Escape</code> to cancel placement, close the
-              quick menu, or clear the selection.
+              <strong>Select a region:</strong> Toggle the
+              <strong>Select</strong> button (or use <code>Shift+Drag</code>,
+              <code>Shift+Click</code> &mdash; clicking an already selected
+              1&times;1 cell clears it &mdash; <code>Shift+Arrow</code>, or
+              <code>Ctrl/Cmd+A</code> to select all). Press
+              <code>Escape</code> to cancel paste preview, close the quick menu,
+              or clear the selection. The <strong>Select</strong> toggle turns
+              off automatically when you clear the selection, switch modes, or
+              click an element.
             </li>
             <li>
               <strong>Toolbar actions:</strong> <em>Fill</em> (two swatch
@@ -1307,10 +1312,12 @@
             <li>
               <strong>Undo / Redo:</strong> Use <code>Ctrl/Cmd+Z</code>,
               <code>Ctrl/Cmd+Shift+Z</code> / <code>Ctrl/Cmd+Y</code>, or the
-              browser's Back/Forward buttons. All state lives in the URL (<code
-                >board_id</code
-              >
-              / <code>view_state</code> / <code>start</code> in
+              browser's Back/Forward buttons. <code>Ctrl/Cmd+Z</code> stops at
+              the start of your Builder session so it won't unexpectedly exit
+              back to Play mode (use the browser's Back button to leave), and
+              undoing a dragged selection puts the selection box back where it
+              started. All state lives in the URL (<code>board_id</code> /
+              <code>view_state</code> / <code>start</code> in
               <em>Mine Layout</em> mode, or <code>view</code> in
               <em>Visible State</em> mode, plus <code>builder=1</code>).
             </li>

@@ -2222,8 +2222,18 @@ export class BoardBuilderController {
   private setDesktopTool(tool: 'edit' | 'select'): void {
     this.desktopTool = tool;
     this.cancelPasteMode();
-    this.toolSelectBtn?.setAttribute('aria-pressed', String(tool === 'select'));
-    this.body.classList.toggle('builder-select-tool', tool === 'select');
+    const isSelect = tool === 'select';
+    this.toolSelectBtn?.setAttribute('aria-pressed', String(isSelect));
+    this.body.classList.toggle('builder-select-tool', isSelect);
+    if (isSelect && this.touchTool !== 'select') {
+      this.touchTool = 'select';
+      this.gridEl.classList.add('paint_touch');
+      this.syncMobileToolbar();
+    } else if (!isSelect && this.touchTool === 'select') {
+      this.touchTool = 'pan';
+      this.gridEl.classList.remove('paint_touch');
+      this.syncMobileToolbar();
+    }
   }
 
   private syncClipboardUi(): void {
@@ -2375,6 +2385,13 @@ export class BoardBuilderController {
 
   private setTouchTool(tool: 'pan' | 'edit' | 'select'): void {
     this.touchTool = tool;
+    const isSelect = tool === 'select';
+    if (isSelect) {
+      this.cancelPasteMode();
+    }
+    this.desktopTool = isSelect ? 'select' : 'edit';
+    this.toolSelectBtn?.setAttribute('aria-pressed', String(isSelect));
+    this.body.classList.toggle('builder-select-tool', isSelect);
     this.gridEl.classList.toggle('paint_touch', tool !== 'pan');
     this.syncMobileToolbar();
   }
@@ -3280,7 +3297,7 @@ export class BoardBuilderController {
     const insideExistingSelection = this.isIndexInsideSelection(idx);
     if (
       isShiftSelect ||
-      isTouchSelect ||
+      (isTouchSelect && !insideExistingSelection) ||
       (isDesktopSelectTool && !insideExistingSelection)
     ) {
       const x = idx % this.width;

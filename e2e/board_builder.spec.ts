@@ -343,6 +343,31 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(builderCell(page, 0)).toHaveClass(/\bwall\b/);
     await page.locator('#builder_sel_clear').click();
     await expect(builderCell(page, 0)).not.toHaveClass(/\bwall\b/);
+    // Clearing a selection that contains Start removes the Start cell marker.
+    await page.keyboard.press('Escape');
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="START"]')
+      .click();
+    await builderCell(page, 0).click();
+    await expect(builderCell(page, 0)).toHaveClass(/\bstart_hint\b/);
+    await builderCell(page, 0).click({modifiers: ['Shift']});
+    await page.locator('#builder_sel_clear').click();
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bstart_hint\b/);
+    await page.keyboard.press('Escape');
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="MINE"]')
+      .click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="WALL"]')
+      .click({button: 'right'});
+    await page.keyboard.down('Shift');
+    await page.mouse.move(c0.x + c0.width / 2, c0.y + c0.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(c10.x + c10.width / 2, c10.y + c10.height / 2, {
+      steps: 4,
+    });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
 
     // Primary Fill (L = Mine) places 4 closed mines; Secondary Fill (R = Wall) replaces them with walls.
     await page.locator('#builder_sel_fill').click();
@@ -549,6 +574,36 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
       '2\u00d71',
     );
 
+    // Clear selection first, then verify right-click cancels Paste mode without modifying
+    // an empty cell or opening the context menu.
+    await page.keyboard.press('Escape');
+    const cancelCell = builderCell(page, 2 * 9 + 5);
+    const cBox = (await cancelCell.boundingBox())!;
+    await page.locator('#builder_panel_paste').click();
+    await page.mouse.move(cBox.x + cBox.width / 2, cBox.y + cBox.height / 2);
+    await expect(page.locator('.builder_paste_ghost')).toBeVisible();
+    await page.mouse.click(cBox.x + cBox.width / 2, cBox.y + cBox.height / 2, {
+      button: 'right',
+    });
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bbuilder-paste-mode\b/,
+    );
+    await expect(page.locator('#builder_selection_menu')).toBeHidden();
+    await expect(cancelCell).not.toHaveClass(/\bmine\b/);
+
+    // Hovering right edge shows expands_board indicator and expands board when pasted.
+    await page.locator('#builder_panel_paste').click();
+    const edgeCell = builderCell(page, 8);
+    const eBox = (await edgeCell.boundingBox())!;
+    await page.mouse.move(eBox.x + eBox.width / 2, eBox.y + eBox.height / 2);
+    await expect(page.locator('.builder_paste_ghost')).toHaveClass(
+      /\bexpands_board\b/,
+    );
+    await page.mouse.click(eBox.x + eBox.width / 2, eBox.y + eBox.height / 2);
+    await expect(page.locator('#minefield .cell')).toHaveCount(10 * 9);
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('#minefield .cell')).toHaveCount(81);
+
     // Clear selection, hover (4,1), press Ctrl+V to paste directly under cursor.
     await page.keyboard.press('Escape');
     const hoverTarget = builderCell(page, 4 * 9 + 1);
@@ -601,6 +656,17 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await page.locator('label[for="builder_mode_board"]').click();
     await expect(page.locator('#builder_mode_board')).toBeChecked();
     await expect(page.locator('#builder_toast')).toContainText(/Generated/i);
+
+    // Flagging a cell in Visible State also clears the stash so returning samples.
+    await builderCell(page, 80).click();
+    await page.locator('label[for="builder_mode_view"]').click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="FLAG"]')
+      .click();
+    await builderCell(page, 0).click();
+    await expect(
+      page.locator('label[for="builder_mode_board"]'),
+    ).toHaveAttribute('data-tooltip', /random/i);
 
     expect(errors).toEqual([]);
   });
@@ -874,16 +940,47 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('#touch_controls_section')).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // Touch toolbar defaults to Pan mode, shows Tap element picker, and omits Hold.
+    // Side-menu Select toggle stays visible on mobile and stays in sync with the touch toolbar.
+    await page.locator('#board_menu_pulldown').click();
+    await expect(page.locator('#builder_tool_select')).toBeVisible();
+    await expect(page.locator('#builder_tool_select')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await page.locator('#builder_tool_select').click();
+    await expect(page.locator('#builder_tool_select')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.locator('#mobile_builder_tool')).toHaveText('Select');
+    await page.locator('#builder_tool_select').click();
+    await expect(page.locator('#builder_tool_select')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(page.locator('#mobile_builder_tool')).toHaveText('Pan');
+    await page.keyboard.press('Escape');
+
+    // Touch toolbar defaults to Pan mode, keeps constant button width, shows Tap picker, omits Hold.
     await expect(page.locator('#mobile_controls_bar')).toBeVisible();
     await expect(page.locator('#mobile_builder_secondary')).toHaveCount(0);
     await expect(page.locator('#mobile_builder_tool')).toHaveText('Pan');
+    const panWidth = (await page.locator('#mobile_builder_tool').boundingBox())!
+      .width;
     await expect(page.locator('#minefield')).not.toHaveClass(/\bpaint_touch\b/);
     await page.locator('#mobile_builder_tool').click();
     await expect(page.locator('#mobile_builder_tool')).toHaveText('Edit');
+    const editWidth = (await page
+      .locator('#mobile_builder_tool')
+      .boundingBox())!.width;
     await expect(page.locator('#minefield')).toHaveClass(/\bpaint_touch\b/);
     await page.locator('#mobile_builder_tool').click();
     await expect(page.locator('#mobile_builder_tool')).toHaveText('Select');
+    const selectWidth = (await page
+      .locator('#mobile_builder_tool')
+      .boundingBox())!.width;
+    expect(editWidth).toBe(panWidth);
+    expect(selectWidth).toBe(panWidth);
     await expect(page.locator('#minefield')).toHaveClass(/\bpaint_touch\b/);
     await page.locator('#mobile_builder_tool').click();
     await expect(page.locator('#mobile_builder_tool')).toHaveText('Pan');
@@ -977,6 +1074,36 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await cell2.tap();
     await expect(page.locator('#mobile_builder_picker')).toBeHidden();
     await expect(cell2).not.toHaveClass(/\bmine\b/);
+
+    // Long-press inside a live selection while in Select tool opens the quick menu
+    // and hides secondary Fill on mobile touch viewports.
+    await page.locator('#mobile_builder_tool').click(); // Pan -> Edit
+    await page.locator('#mobile_builder_tool').click(); // Edit -> Select
+    await expect(page.locator('#mobile_builder_tool')).toHaveText('Select');
+    await cell0.dispatchEvent('pointerdown', {
+      pointerType: 'touch',
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    await cell0.dispatchEvent('pointerup', {pointerType: 'touch', button: 0});
+    await expect(page.locator('#builder_selection_bar')).toBeVisible();
+    await expect(page.locator('#builder_sel_fill_secondary')).toBeHidden();
+    await cell0.dispatchEvent('pointerdown', {
+      pointerType: 'touch',
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    await expect(page.locator('#builder_selection_menu')).toBeVisible();
+    await expect(page.locator('#builder_sel_menu_fill_secondary')).toBeHidden();
+    await cell0.dispatchEvent('pointerup', {pointerType: 'touch', button: 0});
+    // Two-step Escape closes menu first, then clears selection.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#builder_selection_menu')).toBeHidden();
+    await expect(page.locator('#builder_selection_bar')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#builder_selection_bar')).toBeHidden();
 
     expect(errors).toEqual([]);
     await context.close();

@@ -3578,10 +3578,6 @@ body.builder-mode #minefield_board {
   gap: 0.4rem;
 }
 
-body.mobile_controls #builder_tool_select {
-  display: none;
-}
-
 #builder_panel_paste {
   display: none;
   margin-left: auto;
@@ -3669,8 +3665,29 @@ body.builder-mode.has-builder-clipboard #builder_panel_paste {
   border-color: #111;
 }
 
+.builder_brush_swatch.empty {
+  box-sizing: border-box;
+  border: 2px solid;
+  border-top-color: var(--board-border-light);
+  border-left-color: var(--board-border-light);
+  border-right-color: var(--board-border-dark);
+  border-bottom-color: var(--board-border-dark);
+  border-radius: 0;
+  background: var(--board-background-color);
+}
+
 .builder_brush_swatch.open {
+  box-sizing: border-box;
+  border: 1px solid var(--board-open-grid-color);
+  border-radius: 0;
   background: var(--board-open-cell-color);
+  box-shadow: inset 1px 1px 0
+    color-mix(in srgb, var(--board-open-grid-color) 65%, transparent);
+}
+
+.builder_sel_btn .builder_brush_swatch.empty,
+.builder_sel_menu_item .builder_brush_swatch.empty {
+  border-width: 2px;
 }
 
 .builder_brush_swatch.start {
@@ -4197,6 +4214,11 @@ body.mobile_controls #builder_sel_menu_fill_secondary {
   mask-size: contain;
   mask-repeat: no-repeat;
   mask-position: center;
+}
+
+#mobile_builder_tool {
+  min-width: 4.5rem;
+  text-align: center;
 }
 
 .mobile_builder_brush_btn {
