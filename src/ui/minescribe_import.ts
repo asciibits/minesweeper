@@ -28,7 +28,7 @@ export interface ConvertedMineScribeBoard {
   autoPickMineCount: boolean;
 }
 
-export const MAX_MINESCRIBE_DIM = 100;
+export const MAX_MINESCRIBE_DIM = 200;
 export const LOW_CONFIDENCE_THRESHOLD = 0.7;
 const VALID_CELL_CHAR = /^[.0-8f*?]$/;
 
@@ -47,44 +47,37 @@ function formatCellLabel(ch: MineScribeCellChar): string {
   }
 }
 
-export function isValidMineScribeBoard(
+export function validateMineScribeBoard(
   board: unknown,
   maxDim = MAX_MINESCRIBE_DIM,
-): board is MineScribeBoard {
-  if (!board || typeof board !== 'object') return false;
+): string | undefined {
+  if (!board || typeof board !== 'object') return 'Malformed board payload.';
   const b = board as Record<string, unknown>;
   const width = b['width'];
   const height = b['height'];
   const mineCount = b['mine_count'];
   const cells = b['cells'];
 
-  if (
-    typeof width !== 'number' ||
-    !Number.isInteger(width) ||
-    width <= 0 ||
-    width > maxDim
-  ) {
-    return false;
+  if (typeof width !== 'number' || !Number.isInteger(width) || width <= 0) {
+    return 'Invalid board width.';
   }
-  if (
-    typeof height !== 'number' ||
-    !Number.isInteger(height) ||
-    height <= 0 ||
-    height > maxDim
-  ) {
-    return false;
+  if (typeof height !== 'number' || !Number.isInteger(height) || height <= 0) {
+    return 'Invalid board height.';
+  }
+  if (width > maxDim || height > maxDim) {
+    return `Board size ${width}×${height} exceeds maximum of ${maxDim}×${maxDim}.`;
   }
   if (
     mineCount !== null &&
     mineCount !== undefined &&
     (typeof mineCount !== 'number' || !Number.isInteger(mineCount))
   ) {
-    return false;
+    return 'Malformed board payload.';
   }
   if (!Array.isArray(cells) || cells.length !== width * height) {
-    return false;
+    return 'Malformed board payload.';
   }
-  return cells.every(entry => {
+  const allValid = cells.every(entry => {
     if (!entry || typeof entry !== 'object') return false;
     const e = entry as Record<string, unknown>;
     if (typeof e['cell'] !== 'string' || !VALID_CELL_CHAR.test(e['cell'])) {
@@ -113,6 +106,14 @@ export function isValidMineScribeBoard(
       other <= 1
     );
   });
+  return allValid ? undefined : 'Malformed board payload.';
+}
+
+export function isValidMineScribeBoard(
+  board: unknown,
+  maxDim = MAX_MINESCRIBE_DIM,
+): board is MineScribeBoard {
+  return validateMineScribeBoard(board, maxDim) === undefined;
 }
 
 export function isLowConfidenceEntry(
@@ -228,12 +229,13 @@ export function initMineScribeImport(
     ) {
       return;
     }
-    if (!isValidMineScribeBoard(msg['board'])) {
-      onInvalid?.('Malformed board payload.');
+    const error = validateMineScribeBoard(msg['board']);
+    if (error !== undefined) {
+      onInvalid?.(error);
       return;
     }
     handled = true;
-    onImport(msg['board']);
+    onImport(msg['board'] as MineScribeBoard);
   };
 
   win.addEventListener('message', onMessage);

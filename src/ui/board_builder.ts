@@ -273,7 +273,7 @@ export function applyHighlightCellStyle(
 
 const HIGHLIGHT_MODE_TOOLTIP =
   'Annotate cells with 8 highlight colors or None to clear a slot. Left/Middle toggle Primary, Right toggles Secondary. Scroll over a cell to rotate Primary (Shift+scroll when scrollbars appear). Use Clear all highlights below to remove all highlights.';
-const MAX_DIM = 100;
+const MAX_DIM = 200;
 const ANALYSIS_DEBOUNCE_MS = 120;
 
 type ProbEntry = {probability: number; isEstimated: boolean} | undefined;

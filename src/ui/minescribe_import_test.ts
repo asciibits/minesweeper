@@ -160,7 +160,7 @@ describe('MineScribe import', () => {
     const badBoards: unknown[] = [
       null,
       sampleBoard({width: 0}),
-      sampleBoard({width: 101}),
+      sampleBoard({width: 201}),
       sampleBoard({height: 1.5}),
       sampleBoard({cells: []}),
       sampleBoard({
@@ -194,6 +194,23 @@ describe('MineScribe import', () => {
 
     expect(received.length).toBe(0);
     expect(invalid.length).toBe(badBoards.length);
+    expect(invalid[2]).toBe('Board size 201×2 exceeds maximum of 200×200.');
+  });
+
+  it('accepts boards up to 200x200 including 102x100', () => {
+    const cell = {
+      cell: '.' as const,
+      candidates: [{cell: '.' as const, p: 1}],
+      other: 0,
+    };
+    const bigBoard: MineScribeBoard = {
+      width: 102,
+      height: 100,
+      style: 'classic-light',
+      mine_count: null,
+      cells: Array.from({length: 10200}, () => cell),
+    };
+    expect(isValidMineScribeBoard(bigBoard)).toBeTrue();
   });
 
   it('flags low confidence entries and formats tooltips', () => {
