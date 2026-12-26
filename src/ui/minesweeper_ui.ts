@@ -1776,10 +1776,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
         if (cell.value < 0) {
           elem.classList.add('mine');
         } else {
-          if (!this.game.isExploded()) {
-            elem.textContent = cell.value.toString();
-            elem.classList.add('n' + cell.value);
-          }
+          elem.textContent = cell.value.toString();
+          elem.classList.add('n' + cell.value);
         }
         break;
       case CellEventType.CLOSE:
@@ -2934,7 +2932,6 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private syncDomCellsFromGame(): void {
     const w = this.game.getWidth();
     const h = this.game.getHeight();
-    const exploded = this.game.isExploded();
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const cell = this.game.getCellState({x, y});
@@ -2947,7 +2944,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
           elem.classList.add('open');
           if (cell.value < 0) {
             elem.classList.add('mine');
-          } else if (!exploded) {
+          } else {
             elem.textContent = cell.value.toString();
             elem.classList.add('n' + cell.value);
           }

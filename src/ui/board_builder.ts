@@ -124,7 +124,7 @@ const BOARD_BRUSHES: BrushSpec<BoardBrush>[] = [
     label: 'Open',
     swatchClass: 'open',
     group: 'play',
-    tooltip: 'Open a safe cell (flags it if placed on a mine)',
+    tooltip: 'Open a safe cell (on a mine, cycles Closed → Flagged → Exposed)',
   },
   {
     id: 'CLOSED',
@@ -3448,7 +3448,7 @@ export class BoardBuilderController {
       this.mode === 'VIEW' ? this.viewBindings[slot] : this.boardBindings[slot];
     const erase = this.isBrushActiveOnCell(brush, idx);
     this.dragState = {slot, brush, erase, changed: false, lastIndex: -1};
-    this.applyBrushToCell(idx, brush, erase);
+    this.applyBrushToCell(idx, brush, erase, false, true);
     this.dragState.lastIndex = idx;
     this.setFocusedIndex(idx);
   }
@@ -3715,7 +3715,7 @@ export class BoardBuilderController {
               ? this.viewBindings.left
               : this.boardBindings.left;
           const erase = this.isBrushActiveOnCell(brush, idx);
-          this.applyBrushToCell(idx, brush, erase);
+          this.applyBrushToCell(idx, brush, erase, false, true);
           this.pushUrlState();
           if (this.mode === 'VIEW') {
             this.runViewAnalysis();
@@ -3755,11 +3755,7 @@ export class BoardBuilderController {
       case 'WALL':
         return !!cell.isWall;
       case 'OPEN':
-        return (
-          !cell.isWall &&
-          (cell.openState === OpenState.OPENED ||
-            (cell.isMine && cell.openState === OpenState.FLAGGED))
-        );
+        return !cell.isWall && cell.openState === OpenState.OPENED;
       case 'FLAG':
         return !cell.isWall && cell.openState === OpenState.FLAGGED;
       case 'START':
@@ -3778,6 +3774,7 @@ export class BoardBuilderController {
     brush: AnyBrush,
     erase: boolean,
     deferRender = false,
+    allowExposeMine = false,
   ): void {
     if (this.mode === 'VIEW') {
       const next: ViewCell = erase
@@ -3867,8 +3864,14 @@ export class BoardBuilderController {
           }
         } else if (!cell.isWall) {
           if (cell.isMine) {
-            if (cell.openState !== OpenState.FLAGGED) {
+            if (cell.openState === OpenState.CLOSED) {
               cell.openState = OpenState.FLAGGED;
+              changed = true;
+            } else if (
+              cell.openState === OpenState.FLAGGED &&
+              allowExposeMine
+            ) {
+              cell.openState = OpenState.OPENED;
               changed = true;
             }
           } else {
@@ -4021,7 +4024,7 @@ export class BoardBuilderController {
             ? this.viewBindings.left
             : this.boardBindings.left;
         const erase = this.isBrushActiveOnCell(brush, idx);
-        this.applyBrushToCell(idx, brush, erase);
+        this.applyBrushToCell(idx, brush, erase, false, true);
         this.pushUrlState();
         this.scheduleAnalysis();
         return;
@@ -4881,9 +4884,11 @@ export class BoardBuilderController {
           el.classList.add('start_hint');
         }
         const adj = cell.isMine ? 0 : this.countAdjacentMines(x, y);
-        if (cell.openState === OpenState.OPENED && !cell.isMine) {
+        if (cell.openState === OpenState.OPENED) {
           el.classList.add('open');
-          if (adj > 0) {
+          if (cell.isMine) {
+            el.classList.add('mine');
+          } else if (adj > 0) {
             el.classList.add(`n${adj}`);
             el.textContent = String(adj);
           }

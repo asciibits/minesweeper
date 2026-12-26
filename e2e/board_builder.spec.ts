@@ -1857,4 +1857,68 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     expect(sizes.statsW).toBeLessThanOrEqual(sizes.frameW + 1);
     expect(errors).toEqual([]);
   });
+
+  test('lost game round-trip through Board Builder preserves opened numbers', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    // Place a single mine at (0,0), switch to Play, open (1,0) -> "1", then hit (0,0) -> explode.
+    await builderCell(page, 0).click();
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
+
+    await page.locator('#minefield .cell[x="1"][y="0"]').click();
+    await expect(page.locator('#minefield .cell[x="1"][y="0"]')).toHaveText(
+      '1',
+    );
+    await page.locator('#minefield .cell[x="0"][y="0"]').click();
+    await expect(page.locator('body')).toHaveClass(/\bexplode\b/);
+    await expect(page.locator('#minefield .cell[x="0"][y="0"]')).toHaveClass(
+      /\bmine\b/,
+    );
+
+    // Enable Builder entry point, inspect lost game in Builder.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#show_builder_mode_row .switch').click();
+    await page.keyboard.press('Escape');
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
+    // Exposed mine must render as .open.mine in Builder (not closed/greyed out).
+    await expect(builderCell(page, 0)).toHaveClass(/\bopen\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bclosed\b/);
+
+    // Return to Play: lost game preserves exploded state and opened numbers.
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
+    await expect(page.locator('body')).toHaveClass(/\bexplode\b/);
+    await expect(page.locator('#minefield .cell[x="0"][y="0"]')).toHaveClass(
+      /\bmine\b/,
+    );
+    await expect(page.locator('#minefield .cell[x="1"][y="0"]')).toHaveText(
+      '1',
+    );
+    await expect(page.locator('#minefield .cell[x="1"][y="0"]')).toHaveClass(
+      /\bn1\b/,
+    );
+
+    // Back in Builder, clicking Open on a mine cycles Exposed -> Closed -> Flagged -> Exposed.
+    await page.locator('#builder_toggle_btn').click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="OPEN"]')
+      .click();
+    await builderCell(page, 0).click();
+    await expect(builderCell(page, 0)).toHaveClass(/\bclosed\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bflagged\b/);
+    await builderCell(page, 0).click();
+    await expect(builderCell(page, 0)).toHaveClass(/\bclosed\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bflagged\b/);
+    await builderCell(page, 0).click();
+    await expect(builderCell(page, 0)).toHaveClass(/\bopen\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    expect(errors).toEqual([]);
+  });
 });
