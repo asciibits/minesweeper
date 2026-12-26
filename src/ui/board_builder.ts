@@ -1089,6 +1089,7 @@ export class BoardBuilderController {
     this.invalidCellIndices = nextInvalid;
     this.invalidWitnessIndices = nextWitness;
     this.invalidMineIndices = nextMine;
+    this.syncConfidenceUi();
   }
 
   clearAllHighlights(): void {
@@ -5233,7 +5234,7 @@ export class BoardBuilderController {
   }
 
   private syncConfidenceUi(): void {
-    const hasAny = this.cellConfidence.some(c => c !== undefined);
+    const hasAny = this.cellConfidence.some(c => isLowConfidenceEntry(c));
     this.body.classList.toggle('has-ocr-confidence', hasAny);
   }
 

@@ -1792,11 +1792,19 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('body')).toHaveClass(/\bhas-ocr-confidence\b/);
     await expect(page.locator('#mines')).toHaveValue('1');
     await expect(builderCell(page, 0)).toHaveClass(/\bocr_uncertain\b/);
+    await expect(builderCell(page, 0)).toHaveCSS(
+      'box-shadow',
+      /rgb\(245,\s*158,\s*11\)/,
+    );
     await expect(builderCell(page, 0)).toHaveAttribute(
       'data-tooltip',
       /OCR: 1 \(60%\)/,
     );
     await expect(builderCell(page, 2)).toHaveClass(/\bocr_uncertain\b/);
+    await expect(builderCell(page, 2)).toHaveCSS(
+      'box-shadow',
+      /rgb\(245,\s*158,\s*11\)/,
+    );
 
     // Copy (0,0) and paste at (2,1) — verify OCR confidence travels with paste.
     await builderCell(page, 0).click({modifiers: ['Shift']});
@@ -1804,17 +1812,221 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await builderCell(page, 5).click({modifiers: ['Shift']});
     await page.locator('#builder_sel_paste').click();
     await expect(builderCell(page, 5)).toHaveClass(/\bocr_uncertain\b/);
+    await expect(builderCell(page, 5)).toHaveCSS(
+      'box-shadow',
+      /rgb\(245,\s*158,\s*11\)/,
+    );
     await expect(builderCell(page, 5)).toHaveAttribute(
       'data-tooltip',
       /OCR: 1 \(60%\)/,
     );
 
-    // Clear confidence hints removes amber borders and hides button.
+    // Clear OCR warnings removes amber borders and hides button.
     await page.locator('#builder_clear_confidence').click();
     await expect(page.locator('body')).not.toHaveClass(
       /\bhas-ocr-confidence\b/,
     );
     await expect(page.locator('#minefield .cell.ocr_uncertain')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('OCR amber ring stays visible on invalid cells and probs-over-highlights, and crop syncs button', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoGame(page);
+
+    // 1. Invalid board: low-confidence witness, mine, and conflict cells keep amber ring.
+    await page.evaluate(() => {
+      const board = {
+        width: 4,
+        height: 2,
+        style: 'classic-light',
+        mine_count: 1,
+        cells: [
+          {
+            cell: '1',
+            candidates: [
+              {cell: '1', p: 0.6},
+              {cell: '2', p: 0.3},
+            ],
+            other: 0.1,
+          },
+          {cell: '?', candidates: [{cell: '?', p: 0.9}], other: 0.1},
+          {
+            cell: '0',
+            candidates: [
+              {cell: '0', p: 0.55},
+              {cell: '1', p: 0.45},
+            ],
+            other: 0,
+          },
+          {
+            cell: '*',
+            candidates: [
+              {cell: '*', p: 0.6},
+              {cell: 'f', p: 0.4},
+            ],
+            other: 0,
+          },
+          {
+            cell: '.',
+            candidates: [
+              {cell: '.', p: 0.5},
+              {cell: '1', p: 0.4},
+            ],
+            other: 0.1,
+          },
+          {cell: '.', candidates: [{cell: '.', p: 0.95}], other: 0.05},
+          {
+            cell: '3',
+            candidates: [
+              {cell: '3', p: 0.55},
+              {cell: '2', p: 0.4},
+            ],
+            other: 0.05,
+          },
+          {cell: '.', candidates: [{cell: '.', p: 0.95}], other: 0.05},
+        ],
+      };
+      window.postMessage(
+        {
+          type: 'minescribe:import',
+          version: 1,
+          source: 'minescribe',
+          board,
+        },
+        location.origin,
+      );
+    });
+
+    await expect(builderCell(page, 2)).toHaveClass(/\binvalid_witness\b/);
+    await expect(builderCell(page, 2)).toHaveClass(/\bocr_uncertain\b/);
+    await expect(builderCell(page, 2)).toHaveCSS(
+      'box-shadow',
+      /rgb\(245,\s*158,\s*11\)/,
+    );
+    await expect(builderCell(page, 3)).toHaveClass(/\binvalid_mine\b/);
+    await expect(builderCell(page, 3)).toHaveClass(/\bocr_uncertain\b/);
+    await expect(builderCell(page, 3)).toHaveCSS(
+      'box-shadow',
+      /rgb\(245,\s*158,\s*11\)/,
+    );
+
+    // 2. Also verify probs-over-highlights preserves amber ring on hint_safe and hint_mine.
+    await gotoGame(page);
+    await page.evaluate(() => {
+      const board = {
+        width: 4,
+        height: 2,
+        style: 'classic-light',
+        mine_count: 1,
+        cells: [
+          {
+            cell: '1',
+            candidates: [
+              {cell: '1', p: 0.6},
+              {cell: '2', p: 0.3},
+            ],
+            other: 0.1,
+          },
+          {cell: '?', candidates: [{cell: '?', p: 0.9}], other: 0.1},
+          {cell: '0', candidates: [{cell: '0', p: 0.99}], other: 0.01},
+          {cell: '0', candidates: [{cell: '0', p: 0.99}], other: 0.01},
+          {
+            cell: '.',
+            candidates: [
+              {cell: '.', p: 0.5},
+              {cell: '1', p: 0.4},
+            ],
+            other: 0.1,
+          },
+          {cell: '.', candidates: [{cell: '.', p: 0.95}], other: 0.05},
+          {cell: '.', candidates: [{cell: '.', p: 0.95}], other: 0.05},
+          {cell: '.', candidates: [{cell: '.', p: 0.95}], other: 0.05},
+        ],
+      };
+      window.postMessage(
+        {
+          type: 'minescribe:import',
+          version: 1,
+          source: 'minescribe',
+          board,
+        },
+        location.origin,
+      );
+    });
+
+    await expect(page.locator('body')).toHaveClass(/\bhas-ocr-confidence\b/);
+    await page.locator('#builder_mode_highlight').click();
+    await page.locator('#builder_palette .builder_brush').first().click();
+    await builderCell(page, 1).click();
+    await builderCell(page, 4).click();
+    await page.locator('#builder_mode_highlight').click();
+    await page.locator('#builder_show_probs_row > .switch').click();
+
+    await expect(page.locator('body')).toHaveClass(
+      /\bbuilder-probs-over-highlights\b/,
+    );
+    await expect(builderCell(page, 1)).toHaveClass(/\bhint_safe\b/);
+    await expect(builderCell(page, 1)).toHaveCSS(
+      'box-shadow',
+      /rgb\(46,\s*160,\s*67\).*rgb\(245,\s*158,\s*11\)/,
+    );
+    await expect(builderCell(page, 4)).toHaveClass(/\bhint_mine\b/);
+    await expect(builderCell(page, 4)).toHaveCSS(
+      'box-shadow',
+      /rgb\(248,\s*81,\s*73\).*rgb\(245,\s*158,\s*11\)/,
+    );
+
+    // 3. Cropping away all amber OCR cells hides the clear button.
+    await builderCell(page, 2).click({modifiers: ['Shift']});
+    await page.locator('#builder_sel_crop').click();
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bhas-ocr-confidence\b/,
+    );
+    await expect(page.locator('#builder_clear_confidence_row')).toBeHidden();
+
+    // 4. Multi-candidate cells >= 70% keep passive hover tooltips without showing the clear button.
+    await gotoGame(page);
+    await page.evaluate(() => {
+      window.postMessage(
+        {
+          type: 'minescribe:import',
+          version: 1,
+          source: 'minescribe',
+          board: {
+            width: 2,
+            height: 1,
+            style: 'classic-light',
+            mine_count: 1,
+            cells: [
+              {
+                cell: '1',
+                candidates: [
+                  {cell: '1', p: 0.8},
+                  {cell: '2', p: 0.2},
+                ],
+                other: 0,
+              },
+              {cell: '.', candidates: [{cell: '.', p: 0.99}], other: 0.01},
+            ],
+          },
+        },
+        location.origin,
+      );
+    });
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bocr_uncertain\b/);
+    await expect(builderCell(page, 0)).toHaveAttribute(
+      'data-tooltip',
+      /OCR: 1 \(80%\)/,
+    );
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bhas-ocr-confidence\b/,
+    );
+    await expect(page.locator('#builder_clear_confidence_row')).toBeHidden();
     expect(errors).toEqual([]);
   });
 

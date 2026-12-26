@@ -4326,12 +4326,50 @@ body.has-highlights:not(.builder-mode) #show_highlights_row {
 }
 
 /* MineScribe low-confidence OCR indicator (editor-only, separate from highlights). */
+body.builder-mode.builder-view-mode .minefield .cell.ocr_uncertain {
+  box-shadow: inset 0 0 0 2px #f59e0b;
+}
+
+/* Keep the amber OCR ring visible alongside solver conflict borders. */
 body.builder-mode.builder-view-mode
   .minefield
-  .cell.ocr_uncertain:not(.invalid_witness):not(.invalid_mine):not(
-    .invalid_cell
-  ) {
-  box-shadow: inset 0 0 0 2px #f59e0b;
+  .cell.ocr_uncertain.invalid_cell {
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, #d93025 8%, var(--board-open-cell-color)),
+    inset 0 0 0 4px #f59e0b;
+}
+
+body.builder-mode.builder-view-mode
+  .minefield
+  .cell.ocr_uncertain.invalid_mine {
+  box-shadow:
+    inset 0 0 0 2px #d93025,
+    inset 0 0 0 4px #f59e0b;
+}
+
+body.builder-mode.builder-view-mode
+  .minefield
+  .cell.ocr_uncertain.invalid_witness {
+  box-shadow:
+    inset 0 0 0 2px #b31412,
+    inset 0 0 0 4px #f59e0b;
+}
+
+/* Keep the amber OCR ring visible alongside probability-over-highlight borders. */
+body.builder-probs-over-highlights.builder-mode.builder-view-mode
+  #minefield
+  .cell.hint_safe.ocr_uncertain {
+  box-shadow:
+    inset 0 0 0 calc(0.14rem * var(--board-zoom, 1)) #2ea043,
+    inset 0 0 0 calc(0.14rem * var(--board-zoom, 1) + 2px) #f59e0b;
+}
+
+body.builder-probs-over-highlights.builder-mode.builder-view-mode
+  #minefield
+  .cell.hint_mine.ocr_uncertain {
+  box-shadow:
+    inset 0 0 0 calc(0.14rem * var(--board-zoom, 1)) #f85149,
+    inset 0 0 0 calc(0.14rem * var(--board-zoom, 1) + 2px) #f59e0b;
 }
 
 #builder_clear_confidence_row {
