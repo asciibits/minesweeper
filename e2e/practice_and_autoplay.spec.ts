@@ -76,6 +76,10 @@ test.describe('Practice Mode & Auto Play', () => {
       .locator('#auto_play_flag_level option[value="NO_FLAGS"]')
       .evaluate(el => (el as HTMLOptionElement).disabled);
     expect(noFlagsDisabled).toBe(true);
+    // Only NO_FLAGS is disabled; the Flag Level row itself must remain visually enabled.
+    await expect(
+      page.locator('.touch_delay_row', {hasText: 'Flag Level'}),
+    ).toHaveCSS('opacity', '1');
     await page.locator('#auto_play_chord_strategy').selectOption('NONE');
 
     // Set 0ms move delay for deterministic instant completion.

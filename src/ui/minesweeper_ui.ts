@@ -648,6 +648,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }
       },
       onValidityChanged: valid => this.syncBuilderValidity(valid),
+      onHistoryStateChanged: () => this.syncMobileUndoButton(),
       getLongPressMs: () => this.getLongPressDelayMs(),
       hasOpenOverlay: () => this.hasOpenOverlay(),
       getActivePracticeLevel: () => this.activePracticeLevel,
@@ -866,7 +867,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.mobileUndoButton.addEventListener('click', () => {
       if (this.builder.isActive()) {
         if (this.allowUndoElement.checked) {
-          this.win.history.back();
+          this.builder.undo();
         }
         return;
       }
@@ -2046,11 +2047,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.stopAutoPlay(true);
     this.terminatePlaySolverWorker();
     this.clearHintOverlays();
+    this.pausedByOverlay = false;
     this.closeDropdownOverlays();
     if (this.helpDialog.open) {
       this.helpDialog.close();
     }
-    this.pausedByOverlay = false;
     this.bodyElement.classList.remove('paused');
     this.game.pause();
 
@@ -2071,6 +2072,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (pushHistory) {
       this.win.history.pushState({}, '', this.builder.buildBuilderUrl());
     }
+    this.builder.initHistorySession();
   }
 
   private enterBuilderMode(
@@ -2093,11 +2095,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.stopAutoPlay(true);
     this.terminatePlaySolverWorker();
     this.clearHintOverlays();
+    this.pausedByOverlay = false;
     this.closeDropdownOverlays();
     if (this.helpDialog.open) {
       this.helpDialog.close();
     }
-    this.pausedByOverlay = false;
     this.bodyElement.classList.remove('paused');
     this.game.pause();
 
@@ -2127,6 +2129,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (pushHistory) {
       this.win.history.pushState({}, '', this.builder.buildBuilderUrl());
     }
+    this.builder.initHistorySession();
   }
 
   private exitBuilderMode(pushHistory: boolean): void {
@@ -3015,6 +3018,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   /** Update the URL parameters for a new board id */
   private updateBoardId(state?: EncodedBoardState) {
+    if (this.builder.isActive()) {
+      return;
+    }
     const {url, changed, initialSearch} = buildBoardUrl({
       href: location.href,
       state,
@@ -3846,7 +3852,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.mobileControlsElement.checked && this.allowUndoElement.checked;
     this.mobileUndoButton.hidden = !visible;
     this.mobileUndoButton.disabled = this.builder.isActive()
-      ? !visible
+      ? !visible || !this.builder.canUndo()
       : !visible || this.undoDepth <= 0 || !this.game.isStarted();
   }
 
@@ -4361,7 +4367,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private initBoardIdWorker() {
     const boardIdWorker = new BoardIdWorker();
 
-    this.win.addEventListener('popstate', () => {
+    this.win.addEventListener('popstate', e => {
       this.undoDepth = Math.max(0, this.undoDepth - 1);
       this.syncMobileUndoButton();
       this.stopAutoPlay(true);
@@ -4385,11 +4391,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
             const nextView = decodeView(view);
             if (this.builder.isActive()) {
               this.builder.loadFromViewState(nextView, this.activeHighlights);
+              this.builder.syncHistoryFromPopstate(e.state);
             } else {
               this.enterBuilderViewMode(false, nextView, this.activeHighlights);
             }
-          } catch (e) {
-            console.error('Failed to decode view for Builder:', e);
+          } catch (err) {
+            console.error('Failed to decode view for Builder:', err);
           }
           return;
         }
@@ -4397,8 +4404,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
         if (boardId) {
           try {
             decodedState = decodeBoardState({boardId, viewState});
-          } catch (e) {
-            console.error('Failed to decode board for Builder:', e);
+          } catch (err) {
+            console.error('Failed to decode board for Builder:', err);
           }
         }
         const nextState: KnownBoardState = decodedState ?? {
@@ -4415,6 +4422,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
             startParam,
             this.activeHighlights,
           );
+          this.builder.syncHistoryFromPopstate(e.state);
         } else {
           this.enterBuilderMode(
             false,
@@ -4488,7 +4496,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private logError(e: unknown) {
-    console.log(e);
+    console.error(e);
     const message = e instanceof Error ? e.message : JSON.stringify(e);
     this.debugElement.textContent += message + '\n';
   }

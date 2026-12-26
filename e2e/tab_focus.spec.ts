@@ -184,7 +184,7 @@ test.describe('Keyboard Tab & menu close focus indicators', () => {
         () => document.activeElement?.classList.contains('cell') ?? false,
       );
       if (menu.container === 'settings_menu') {
-        expect(prevId).toBe('help_button');
+        expect(prevId).toBe('settings_menu_pulldown');
       } else {
         expect(inMinefield).toBe(false);
       }

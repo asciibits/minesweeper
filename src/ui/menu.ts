@@ -186,6 +186,7 @@ export class Menu {
           } else {
             this.close();
             this.menuButton.focus();
+            e.preventDefault();
           }
         } else {
           if (currentIndex < tabbable.length - 1) {

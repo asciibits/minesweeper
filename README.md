@@ -35,8 +35,18 @@ Play online: <https://asciibits.github.io/minesweeper/>
 - **Pause & Help:**
   - **Pause mode:** Pause button and `P` hotkey (auto-pauses when a menu or Help is open; `Escape` or clicking the board resumes), hiding cell states and stopping the timer.
   - **Help & Sharing:** Quick Help popup (`?` / `F1`), full Help page (`help.html`) with visual Solve Level mini-boards, and a Share menu to copy links from the start or current state.
+- **Board Builder & Highlight Mode:**
+  - Switch between **Play** and **Board Builder** to create or edit boards in **Mine Layout** mode (place mines, walls, openings, flags, and a starting cell) or **Visible State** mode (enter a board you are partway through without knowing where all mines are).
+  - **Conflict feedback:** In **Visible State** mode, invalid boards highlight where numbers disagree (bold red outline for the main conflict spot, lighter dashed outline for the other cells involved) or show the allowed mine-count range directly below the board.
+  - **Selection tools:** Select regions by dragging with `Shift` or arrow keys, then **Fill**, **Cut**, **Copy**, **Paste** (`Ctrl/Cmd+X/C/V`), **Clear**, **Invert**, **Crop**, or drag the selected area to move it. The board grows automatically if you paste past an edge.
+  - **Highlight Mode:** Add single- or dual-color highlights on top of any board without changing the underlying game, share them in links, and toggle them in Play mode.
+- **Sharing, Exports & Imports:**
+  - Copy links from the start, current state, visible state, or editable Board Builder view.
+  - Export a crisp **PNG image** (Copy or Save) with desktop framing, the full header, and active theme colors.
+  - Copy or import a plain text (**ASCII**) board from the Share menu, or open boards directly from the **MineScribe** browser extension with amber outlines and hover tooltips on cells the image reader was less sure about.
 - **Play Style & Controls:**
-  - Configurable **Back-button undo**, **Single-click chord**, **Right-click chord**, **Open on press**, and **Mobile / Touch Controls** (auto-enabled on mobile devices with manual override: bottom bar for Normal/Flag mode + tap-and-hold, persistent Hints toggle, and board zoom).
+  - Configurable **Back-button undo**, **Single-click chord**, **Right-click chord**, **Open on press**, and **Mobile / Touch Controls** (auto-enabled on mobile devices with manual override: bottom bar for Normal/Flag mode or Builder tools, persistent Hints toggle, board zoom, and **Over-scroll** that lets you pan past board edges while keeping your place on zoom and undo).
+  - Remaining mines are flagged automatically whenever you win a game.
   - Full keyboard navigation (arrow keys + `Space`/`Enter` to open/chord, `F` to flag, `P` to pause, `?`/`F1` for Help).
   - **Color Palette:** System, Light, and Dark themes.
   - **Shareable URLs:** Share games from the start, current state, or visible state via URL.

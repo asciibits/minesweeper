@@ -25,6 +25,10 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
     await expect(page.locator('body')).toHaveClass(/\bmobile_controls\b/);
     await expect(page.locator('#mobile_controls_bar')).toBeVisible();
 
+    // Zoom and Over-scroll live under Settings -> Mobile / Touch Controls.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+
     const zoomBefore = await page
       .locator('#minefield')
       .evaluate(el =>
@@ -39,8 +43,6 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
     expect(zoomAfter).toBeGreaterThan(zoomBefore);
 
     // Enable over-scroll and verify even a Beginner board allows scrolling.
-    await page.locator('#settings_menu_pulldown').click();
-    await page.locator('#touch_controls_toggle').click();
     await page.locator('label[for="over_scroll"].switch').click();
     await page.keyboard.press('Escape');
     await selectBeginnerPreset(page);
@@ -230,6 +232,57 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
     await expect(page.locator('body')).not.toHaveClass(/\bmobile_controls\b/);
     await expect(page.locator('#open_on_press')).toBeEnabled();
     await expect(page.locator('#open_on_press')).toBeChecked();
+    expect(errors).toEqual([]);
+  });
+
+  test('overscroll preserves horizontal scroll on zoom and undo', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 390, height: 844});
+    await gotoGame(page);
+
+    // Enable mobile controls and overscroll via Settings.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    const mobileToggle = page.locator('#mobile_controls');
+    if (!(await mobileToggle.isChecked())) {
+      await page.locator('label[for="mobile_controls"].switch').click();
+    }
+    const overScrollToggle = page.locator('#over_scroll');
+    if (!(await overScrollToggle.isChecked())) {
+      await page.locator('label[for="over_scroll"].switch').click();
+    }
+    await page.keyboard.press('Escape');
+
+    // Start an Expert game and pan right into the board.
+    await startGameAt(page, 2, 2);
+    const beforeScroll = await page.evaluate(() => {
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      sc.scrollLeft += 120;
+      return sc.scrollLeft;
+    });
+    expect(beforeScroll).toBeGreaterThan(100);
+
+    // Changing zoom must not jump scrollLeft by ~availW/2 (the old oldPadLeft=0 bug).
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#mobile_zoom_in').click();
+    const afterZoom = await page.evaluate(
+      () =>
+        (document.querySelector('.minefield_scroll') as HTMLElement).scrollLeft,
+    );
+    expect(Math.abs(afterZoom - beforeScroll)).toBeLessThan(15);
+    await page.keyboard.press('Escape');
+
+    // Clicking Undo must preserve scrollLeft instead of resetting to the left edge.
+    await page.locator('#mobile_undo').click();
+    await page.waitForTimeout(200);
+    const afterUndo = await page.evaluate(
+      () =>
+        (document.querySelector('.minefield_scroll') as HTMLElement).scrollLeft,
+    );
+    expect(Math.abs(afterUndo - afterZoom)).toBeLessThan(15);
+
     expect(errors).toEqual([]);
   });
 });

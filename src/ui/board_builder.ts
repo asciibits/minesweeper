@@ -322,11 +322,19 @@ function clampDim(value: number, fallback: number): number {
   return Math.min(Math.max(Math.trunc(value), 1), MAX_DIM);
 }
 
+interface SelectionRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 export interface BoardBuilderCallbacks {
   onMineCountChanged: (mineCount: number) => void;
   onDimensionsChanged: (width: number, height: number) => void;
   onStructuralEdit: () => void;
   onValidityChanged?: (status: ViewValidity) => void;
+  onHistoryStateChanged?: () => void;
   getLongPressMs?: () => number;
   hasOpenOverlay: () => boolean;
   getActivePracticeLevel: () => number | undefined;
@@ -445,7 +453,12 @@ export class BoardBuilderController {
     startY: number;
     timer: ReturnType<typeof setTimeout>;
     longPressFired: boolean;
+    isSelectionMenu?: boolean;
   };
+  private selectionMenuOpen = false;
+  private historySessionId = 0;
+  private historyStep = 0;
+  private historyMaxStep = 0;
 
   private analysisTimer?: ReturnType<typeof setTimeout>;
   private analyzingTimer?: ReturnType<typeof setTimeout>;
@@ -476,7 +489,16 @@ export class BoardBuilderController {
   private readonly mobilePickerEl: HTMLElement;
   private readonly selectionBar: HTMLElement;
   private readonly selectionLabel: HTMLElement;
+  private readonly selectionFillBtn: HTMLButtonElement | null;
+  private readonly selectionFillSecondaryBtn: HTMLButtonElement | null;
+  private readonly selectionClearBtn: HTMLButtonElement | null;
   private readonly selectionPasteBtn: HTMLButtonElement | null;
+  private readonly selectionMenuEl: HTMLElement | null;
+  private readonly selectionMenuHeaderEl: HTMLElement | null;
+  private readonly selectionMenuFillBtn: HTMLButtonElement | null;
+  private readonly selectionMenuFillSecondaryBtn: HTMLButtonElement | null;
+  private readonly selectionMenuClearBtn: HTMLButtonElement | null;
+  private readonly selectionMenuPasteBtn: HTMLButtonElement | null;
   private readonly toastEl: HTMLElement;
 
   constructor(
@@ -532,10 +554,137 @@ export class BoardBuilderController {
     this.selectionLabel = doc.getElementById(
       'builder_selection_label',
     ) as HTMLElement;
+    this.selectionFillBtn = doc.getElementById(
+      'builder_sel_fill',
+    ) as HTMLButtonElement | null;
+    this.selectionFillSecondaryBtn = doc.getElementById(
+      'builder_sel_fill_secondary',
+    ) as HTMLButtonElement | null;
+    this.selectionClearBtn = doc.getElementById(
+      'builder_sel_clear',
+    ) as HTMLButtonElement | null;
     this.selectionPasteBtn = doc.getElementById(
       'builder_sel_paste',
     ) as HTMLButtonElement | null;
+    this.selectionMenuEl = doc.getElementById('builder_selection_menu');
+    this.selectionMenuHeaderEl = doc.getElementById('builder_sel_menu_header');
+    this.selectionMenuFillBtn = doc.getElementById(
+      'builder_sel_menu_fill',
+    ) as HTMLButtonElement | null;
+    this.selectionMenuFillSecondaryBtn = doc.getElementById(
+      'builder_sel_menu_fill_secondary',
+    ) as HTMLButtonElement | null;
+    this.selectionMenuClearBtn = doc.getElementById(
+      'builder_sel_menu_clear',
+    ) as HTMLButtonElement | null;
+    this.selectionMenuPasteBtn = doc.getElementById(
+      'builder_sel_menu_paste',
+    ) as HTMLButtonElement | null;
+    if (this.selectionMenuEl) {
+      const isMac = /mac|iphone|ipad|ipod/i.test(
+        win.navigator?.platform || win.navigator?.userAgent || '',
+      );
+      const prefix = isMac ? '\u2318' : 'Ctrl+';
+      for (const el of this.selectionMenuEl.querySelectorAll<HTMLElement>(
+        '[data-shortcut]',
+      )) {
+        const key = el.dataset['shortcut'];
+        if (key) el.textContent = `${prefix}${key}`;
+      }
+    }
     this.toastEl = doc.getElementById('builder_toast') as HTMLElement;
+  }
+
+  private getCurrentHistoryState(): Record<string, unknown> {
+    const s = this.win.history.state;
+    return s && typeof s === 'object'
+      ? {...(s as Record<string, unknown>)}
+      : {};
+  }
+
+  private clampSelection(raw: unknown): SelectionRect | undefined {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const r = raw as Partial<SelectionRect>;
+    if (
+      typeof r.x0 !== 'number' ||
+      typeof r.y0 !== 'number' ||
+      typeof r.x1 !== 'number' ||
+      typeof r.y1 !== 'number' ||
+      !Number.isFinite(r.x0) ||
+      !Number.isFinite(r.y0) ||
+      !Number.isFinite(r.x1) ||
+      !Number.isFinite(r.y1)
+    ) {
+      return undefined;
+    }
+    const maxX = Math.max(0, this.width - 1);
+    const maxY = Math.max(0, this.height - 1);
+    const x0 = Math.min(Math.max(Math.trunc(r.x0), 0), maxX);
+    const y0 = Math.min(Math.max(Math.trunc(r.y0), 0), maxY);
+    const x1 = Math.min(Math.max(Math.trunc(r.x1), x0), maxX);
+    const y1 = Math.min(Math.max(Math.trunc(r.y1), y0), maxY);
+    return {x0, y0, x1, y1};
+  }
+
+  initHistorySession(): void {
+    this.historySessionId += 1;
+    this.historyStep = 0;
+    this.historyMaxStep = 0;
+    const state = this.getCurrentHistoryState();
+    delete state['builderSelection'];
+    state['builderSession'] = this.historySessionId;
+    state['builderStep'] = 0;
+    this.win.history.replaceState(state, '', this.win.location.href);
+    this.callbacks.onHistoryStateChanged?.();
+  }
+
+  canUndo(): boolean {
+    return this.historyStep > 0;
+  }
+
+  undo(): boolean {
+    if (this.historyStep <= 0) return false;
+    this.win.history.back();
+    return true;
+  }
+
+  redo(): boolean {
+    if (this.historyStep >= this.historyMaxStep) return false;
+    this.win.history.forward();
+    return true;
+  }
+
+  syncHistoryFromPopstate(rawState: unknown): void {
+    const state =
+      rawState && typeof rawState === 'object'
+        ? (rawState as Record<string, unknown>)
+        : undefined;
+    if (
+      state &&
+      state['builderSession'] === this.historySessionId &&
+      typeof state['builderStep'] === 'number' &&
+      Number.isInteger(state['builderStep'])
+    ) {
+      this.historyStep = Math.max(0, state['builderStep']);
+      if (this.historyStep > this.historyMaxStep) {
+        this.historyMaxStep = this.historyStep;
+      }
+    }
+    const sel = this.clampSelection(state?.['builderSelection']);
+    if (sel) {
+      this.setSelection(sel);
+    }
+    this.callbacks.onHistoryStateChanged?.();
+  }
+
+  private stampHistorySelection(sel?: SelectionRect): void {
+    const state = this.getCurrentHistoryState();
+    if (sel) {
+      state['builderSelection'] = {...sel};
+    } else {
+      delete state['builderSelection'];
+    }
+    this.win.history.replaceState(state, '', this.win.location.href);
   }
 
   isActive(): boolean {
@@ -1043,6 +1192,7 @@ export class BoardBuilderController {
     this.invalidWitnessIndices.clear();
     this.invalidMineIndices.clear();
     this.selectionBar.hidden = true;
+    this.closeSelectionMenu();
     this.toastEl.hidden = true;
     this.gridEl.classList.remove('paint_touch');
     this.body.classList.remove(
@@ -1051,6 +1201,9 @@ export class BoardBuilderController {
       'builder-highlight-mode',
       'builder-alt-probs',
       'builder-probs-over-highlights',
+      'builder-shift-held',
+      'builder-selecting',
+      'builder-selection-dragging',
     );
     this.highlightModeActive = false;
     this.minesInput.disabled = false;
@@ -1378,7 +1531,6 @@ export class BoardBuilderController {
       builderMode: false,
     });
     url.searchParams.delete('view');
-    url.searchParams.delete('ascii');
     if (!includeViewState && this.startPos) {
       url.searchParams.set('start', `${this.startPos.x},${this.startPos.y}`);
     }
@@ -1393,7 +1545,6 @@ export class BoardBuilderController {
     url.searchParams.delete('timing');
     url.searchParams.delete('start');
     url.searchParams.delete('builder');
-    url.searchParams.delete('ascii');
     url.searchParams.set('view', encodeView(this.getViewBoardState()));
     this.applyHighlightParam(url);
     syncPracticeUrlParam(url, this.callbacks.getActivePracticeLevel());
@@ -1416,7 +1567,6 @@ export class BoardBuilderController {
       startPos: this.startPos,
     });
     url.searchParams.delete('view');
-    url.searchParams.delete('ascii');
     this.applyHighlightParam(url);
     return url.toString();
   }
@@ -1456,7 +1606,6 @@ export class BoardBuilderController {
     closeBtn.type = 'button';
     closeBtn.className = 'builder_toast_close';
     closeBtn.setAttribute('aria-label', 'Dismiss error');
-    closeBtn.textContent = '×';
     closeBtn.addEventListener('click', () => {
       this.toastEl.hidden = true;
       this.toastEl.classList.remove('builder_toast_error');
@@ -1808,7 +1957,10 @@ export class BoardBuilderController {
 
     doc
       .getElementById('builder_sel_fill')
-      ?.addEventListener('click', () => this.fillSelection(), opts);
+      ?.addEventListener('click', () => this.fillSelection('primary'), opts);
+    doc
+      .getElementById('builder_sel_fill_secondary')
+      ?.addEventListener('click', () => this.fillSelection('secondary'), opts);
     doc
       .getElementById('builder_sel_cut')
       ?.addEventListener('click', () => this.cutSelection(), opts);
@@ -1822,14 +1974,53 @@ export class BoardBuilderController {
       .getElementById('builder_sel_clear')
       ?.addEventListener('click', () => this.clearSelectionCells(), opts);
     doc
-      .getElementById('builder_sel_invert')
-      ?.addEventListener('click', () => this.invertSelectionMines(), opts);
-    doc
       .getElementById('builder_sel_crop')
       ?.addEventListener('click', () => this.cropToSelection(), opts);
     doc
       .getElementById('builder_sel_deselect')
       ?.addEventListener('click', () => this.setSelection(undefined), opts);
+
+    const bindMenuAction = (id: string, action: () => void) => {
+      doc.getElementById(id)?.addEventListener(
+        'click',
+        () => {
+          this.closeSelectionMenu();
+          action();
+        },
+        opts,
+      );
+    };
+    bindMenuAction('builder_sel_menu_fill', () =>
+      this.fillSelection('primary'),
+    );
+    bindMenuAction('builder_sel_menu_fill_secondary', () =>
+      this.fillSelection('secondary'),
+    );
+    bindMenuAction('builder_sel_menu_clear', () => this.clearSelectionCells());
+    bindMenuAction('builder_sel_menu_cut', () => this.cutSelection());
+    bindMenuAction('builder_sel_menu_copy', () => this.copySelection());
+    bindMenuAction('builder_sel_menu_paste', () => this.pasteClipboard());
+    bindMenuAction('builder_sel_menu_crop', () => this.cropToSelection());
+    bindMenuAction('builder_sel_menu_deselect', () =>
+      this.setSelection(undefined),
+    );
+    doc.addEventListener(
+      'pointerdown',
+      e => {
+        if (!this.selectionMenuOpen) return;
+        const target = e.target as Node | null;
+        if (target && this.selectionMenuEl?.contains(target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeSelectionMenu();
+      },
+      {capture: true, signal: ac.signal},
+    );
+    this.win.addEventListener('resize', () => this.closeSelectionMenu(), opts);
+    this.win.addEventListener('scroll', () => this.closeSelectionMenu(), {
+      capture: true,
+      signal: ac.signal,
+    });
 
     this.gridEl.addEventListener(
       'pointerdown',
@@ -1856,6 +2047,11 @@ export class BoardBuilderController {
         if (this.touchPressState || this.isTouchControlsActive()) {
           e.preventDefault();
         }
+        const idx = this.getCellIndexFromTarget(e.target);
+        if (idx >= 0 && this.isIndexInsideSelection(idx)) {
+          e.preventDefault();
+          this.openSelectionMenuAt(e.clientX, e.clientY);
+        }
       },
       opts,
     );
@@ -1866,12 +2062,20 @@ export class BoardBuilderController {
     );
     this.win.addEventListener(
       'keydown',
-      e => this.handleGlobalKeyDown(e),
+      e => {
+        if (e.key === 'Shift') {
+          this.body.classList.add('builder-shift-held');
+        }
+        this.handleGlobalKeyDown(e);
+      },
       opts,
     );
     this.win.addEventListener(
       'keyup',
       e => {
+        if (e.key === 'Shift') {
+          this.body.classList.remove('builder-shift-held');
+        }
         if (e.key === 'Alt' && this.altProbabilitiesActive) {
           this.setAltProbabilitiesActive(false);
         }
@@ -1882,6 +2086,8 @@ export class BoardBuilderController {
       'blur',
       () => {
         this.finishDrag();
+        this.closeSelectionMenu();
+        this.body.classList.remove('builder-shift-held');
         if (this.altProbabilitiesActive) {
           this.setAltProbabilitiesActive(false);
         }
@@ -2025,6 +2231,139 @@ export class BoardBuilderController {
 
     if (this.mobilePickerOpen) {
       this.renderMobilePicker();
+    }
+    this.syncSelectionBar();
+  }
+
+  private syncSelectionBar(): void {
+    const doc = this.win.document;
+    const makeFillLabel = (text = 'Fill') => {
+      const span = doc.createElement('span');
+      span.className = 'builder_sel_label';
+      span.textContent = text;
+      return span;
+    };
+    const makeMenuText = (text: string) => {
+      const span = doc.createElement('span');
+      span.className = 'builder_sel_menu_text';
+      span.textContent = text;
+      return span;
+    };
+
+    if (this.highlightModeActive) {
+      const primaryColor = this.isTouchControlsActive()
+        ? this.touchHlStamp.primary
+        : this.hlBindings.left;
+      const secondaryColor = this.hlBindings.right;
+      const primaryCell: HighlightCell =
+        primaryColor !== undefined
+          ? {kind: 'single', color: primaryColor}
+          : {kind: 'none'};
+      const secondaryCell: HighlightCell =
+        secondaryColor !== undefined
+          ? {kind: 'single', color: secondaryColor}
+          : {kind: 'none'};
+      const primaryNorm = this.isTouchControlsActive()
+        ? normalizeHighlightCell(this.touchHlStamp)
+        : primaryCell;
+      const primaryMenuText = this.isTouchControlsActive()
+        ? `Fill (${this.formatHighlightLabel(primaryNorm)})`
+        : primaryColor !== undefined
+          ? `Fill with ${HIGHLIGHT_COLORS[primaryColor].name}`
+          : 'Clear primary highlight';
+      if (this.selectionFillBtn) {
+        const label = this.isTouchControlsActive()
+          ? `Fill selection with highlight: ${this.formatHighlightLabel(primaryNorm)}`
+          : primaryColor !== undefined
+            ? `Fill selection with primary highlight: ${HIGHLIGHT_COLORS[primaryColor].name}`
+            : 'Clear primary highlight in selection';
+        this.selectionFillBtn.replaceChildren(
+          this.buildHighlightSwatchElement(primaryNorm),
+          makeFillLabel(),
+        );
+        setTooltip(this.selectionFillBtn, label);
+        this.selectionFillBtn.setAttribute('aria-label', label);
+      }
+      if (this.selectionMenuFillBtn) {
+        this.selectionMenuFillBtn.replaceChildren(
+          this.buildHighlightSwatchElement(primaryNorm),
+          makeMenuText(primaryMenuText),
+        );
+      }
+      const secondaryMenuText =
+        secondaryColor !== undefined
+          ? `Fill with ${HIGHLIGHT_COLORS[secondaryColor].name}`
+          : 'Clear secondary highlight';
+      if (this.selectionFillSecondaryBtn) {
+        const label =
+          secondaryColor !== undefined
+            ? `Fill selection with secondary highlight: ${HIGHLIGHT_COLORS[secondaryColor].name}`
+            : 'Clear secondary highlight in selection';
+        this.selectionFillSecondaryBtn.replaceChildren(
+          this.buildHighlightSwatchElement(secondaryCell),
+          makeFillLabel(),
+        );
+        setTooltip(this.selectionFillSecondaryBtn, label);
+        this.selectionFillSecondaryBtn.setAttribute('aria-label', label);
+      }
+      if (this.selectionMenuFillSecondaryBtn) {
+        this.selectionMenuFillSecondaryBtn.replaceChildren(
+          this.buildHighlightSwatchElement(secondaryCell),
+          makeMenuText(secondaryMenuText),
+        );
+      }
+    } else {
+      const bindings =
+        this.mode === 'VIEW' ? this.viewBindings : this.boardBindings;
+      const leftSpec = this.getBrushSpec(bindings.left);
+      const rightSpec = this.getBrushSpec(bindings.right);
+      if (this.selectionFillBtn) {
+        const leftLabel = this.isTouchControlsActive()
+          ? `Fill selection with tap element: ${leftSpec.label}`
+          : `Fill selection with left element: ${leftSpec.label}`;
+        this.selectionFillBtn.replaceChildren(
+          this.buildSwatchElement(leftSpec),
+          makeFillLabel(),
+        );
+        setTooltip(this.selectionFillBtn, leftLabel);
+        this.selectionFillBtn.setAttribute('aria-label', leftLabel);
+      }
+      if (this.selectionMenuFillBtn) {
+        this.selectionMenuFillBtn.replaceChildren(
+          this.buildSwatchElement(leftSpec),
+          makeMenuText(`Fill with ${leftSpec.label}`),
+        );
+      }
+      if (this.selectionFillSecondaryBtn) {
+        const rightLabel = `Fill selection with right element: ${rightSpec.label}`;
+        this.selectionFillSecondaryBtn.replaceChildren(
+          this.buildSwatchElement(rightSpec),
+          makeFillLabel(),
+        );
+        setTooltip(this.selectionFillSecondaryBtn, rightLabel);
+        this.selectionFillSecondaryBtn.setAttribute('aria-label', rightLabel);
+      }
+      if (this.selectionMenuFillSecondaryBtn) {
+        this.selectionMenuFillSecondaryBtn.replaceChildren(
+          this.buildSwatchElement(rightSpec),
+          makeMenuText(`Fill with ${rightSpec.label}`),
+        );
+      }
+    }
+
+    const clearTip = this.highlightModeActive
+      ? 'Clear highlights from selected cells'
+      : this.mode === 'VIEW'
+        ? 'Reset selected cells to unopened'
+        : 'Reset selected cells to blank (removes mines, walls, flags, start, and opened numbers)';
+    if (this.selectionClearBtn) {
+      setTooltip(this.selectionClearBtn, clearTip);
+    }
+    if (this.selectionMenuClearBtn) {
+      setTooltip(this.selectionMenuClearBtn, clearTip);
+    }
+    if (this.selectionMenuPasteBtn) {
+      this.selectionMenuPasteBtn.disabled = !this.clipboard;
     }
   }
 
@@ -2576,6 +2915,51 @@ export class BoardBuilderController {
     return changed;
   }
 
+  private isIndexInsideSelection(idx: number): boolean {
+    if (!this.selection) return false;
+    const x = idx % this.width;
+    const y = Math.floor(idx / this.width);
+    return (
+      x >= this.selection.x0 &&
+      x <= this.selection.x1 &&
+      y >= this.selection.y0 &&
+      y <= this.selection.y1
+    );
+  }
+
+  private openSelectionMenuAt(clientX: number, clientY: number): void {
+    if (!this.selection || !this.selectionMenuEl) return;
+    this.closeMobilePicker();
+    this.syncSelectionBar();
+    const w = this.selection.x1 - this.selection.x0 + 1;
+    const h = this.selection.y1 - this.selection.y0 + 1;
+    const count = w * h;
+    if (this.selectionMenuHeaderEl) {
+      this.selectionMenuHeaderEl.textContent = `${w}\u00d7${h} \u00b7 ${count} cell${count === 1 ? '' : 's'}`;
+    }
+    this.selectionMenuOpen = true;
+    this.selectionMenuEl.hidden = false;
+    const rect = this.selectionMenuEl.getBoundingClientRect();
+    const margin = 8;
+    const left = Math.min(
+      Math.max(clientX, margin),
+      Math.max(margin, this.win.innerWidth - rect.width - margin),
+    );
+    const top = Math.min(
+      Math.max(clientY, margin),
+      Math.max(margin, this.win.innerHeight - rect.height - margin),
+    );
+    this.selectionMenuEl.style.left = `${left}px`;
+    this.selectionMenuEl.style.top = `${top}px`;
+  }
+
+  private closeSelectionMenu(): void {
+    this.selectionMenuOpen = false;
+    if (this.selectionMenuEl) {
+      this.selectionMenuEl.hidden = true;
+    }
+  }
+
   private handleGridPointerDown(e: PointerEvent): void {
     const touchMode = e.pointerType === 'touch' || this.isTouchControlsActive();
     const idx = this.getCellIndexFromTarget(e.target);
@@ -2609,6 +2993,7 @@ export class BoardBuilderController {
       }
       this.selectionDrag = {anchorX: x, anchorY: y};
       this.selectionAnchor = {x, y};
+      this.body.classList.add('builder-selecting');
       this.setSelection({x0: x, y0: y, x1: x, y1: y});
       this.setFocusedIndex(idx);
       return;
@@ -2621,12 +3006,40 @@ export class BoardBuilderController {
         x <= this.selection.x1 &&
         y >= this.selection.y0 &&
         y <= this.selection.y1;
+      if (
+        insideSelection &&
+        (e.button === 2 || (e.button === 0 && e.ctrlKey))
+      ) {
+        // Defer to contextmenu event so right-click / Ctrl+click opens the selection menu.
+        return;
+      }
       const allowMove =
         e.button === 0 &&
         !e.shiftKey &&
         insideSelection &&
         (!touchMode || this.touchTool === 'select');
       if (allowMove) {
+        if (touchMode) {
+          // On touch in Select tool: hold opens the selection menu; moving > 8px moves the selection.
+          this.clearTouchPressState();
+          const delay = this.callbacks.getLongPressMs?.() ?? 300;
+          const timer = setTimeout(() => {
+            if (!this.touchPressState) return;
+            this.touchPressState.longPressFired = true;
+            this.win.navigator?.vibrate?.(10);
+            this.openSelectionMenuAt(e.clientX, e.clientY);
+          }, delay);
+          this.touchPressState = {
+            idx,
+            startX: e.clientX,
+            startY: e.clientY,
+            timer,
+            longPressFired: false,
+            isSelectionMenu: true,
+          };
+          this.setFocusedIndex(idx);
+          return;
+        }
         this.selectionMoveDrag = {
           startX: x,
           startY: y,
@@ -2763,7 +3176,21 @@ export class BoardBuilderController {
       const dy = e.clientY - this.touchPressState.startY;
       if (Math.hypot(dx, dy) > 8) {
         const startIdx = this.touchPressState.idx;
+        const wasSelectionMenu = !!this.touchPressState.isSelectionMenu;
         this.clearTouchPressState();
+        if (wasSelectionMenu && this.selection) {
+          const sx = startIdx % this.width;
+          const sy = Math.floor(startIdx / this.width);
+          this.selectionMoveDrag = {
+            startX: sx,
+            startY: sy,
+            origSel: {...this.selection},
+            curDx: 0,
+            curDy: 0,
+            moved: false,
+          };
+          return;
+        }
         if (this.touchTool !== 'edit') {
           // Pan mode: dragging scrolls/pans instead of editing.
           return;
@@ -2853,6 +3280,7 @@ export class BoardBuilderController {
 
   private finishDrag(): void {
     this.selectionDrag = undefined;
+    this.body.classList.remove('builder-selecting');
     if (this.selectionMoveDrag) {
       const md = this.selectionMoveDrag;
       this.selectionMoveDrag = undefined;
@@ -2905,23 +3333,43 @@ export class BoardBuilderController {
         x1: Math.min(md.origSel.x1 + md.curDx, MAX_DIM - 1),
         y1: Math.min(md.origSel.y1 + md.curDy, MAX_DIM - 1),
       };
+      const prevHistoryStep = this.historyStep;
+      const prevHistorySel = this.clampSelection(
+        this.getCurrentHistoryState()['builderSelection'],
+      );
+      this.stampHistorySelection(md.origSel);
       this.clipboard = movedClip;
       this.pasteClipboard();
       this.clipboard = prevClip;
       if (prevSel && this.selectionPasteBtn) {
         this.selectionPasteBtn.disabled = !prevClip;
       }
-      this.setSelection({
+      if (prevSel && this.selectionMenuPasteBtn) {
+        this.selectionMenuPasteBtn.disabled = !prevClip;
+      }
+      const destSel: SelectionRect = {
         x0: destX0,
         y0: destY0,
         x1: Math.min(md.origSel.x1 + md.curDx, this.width - 1),
         y1: Math.min(md.origSel.y1 + md.curDy, this.height - 1),
-      });
+      };
+      if (this.historyStep > prevHistoryStep) {
+        this.stampHistorySelection(destSel);
+      } else {
+        this.stampHistorySelection(prevHistorySel);
+      }
+      this.setSelection(destSel);
       return;
     }
     if (this.touchPressState) {
-      const {idx, longPressFired} = this.touchPressState;
+      const {idx, longPressFired, isSelectionMenu} = this.touchPressState;
       this.clearTouchPressState();
+      if (isSelectionMenu) {
+        if (!longPressFired && !this.selectionMenuOpen) {
+          this.setSelection(undefined);
+        }
+        return;
+      }
       if (!longPressFired && !this.dragState) {
         if (this.highlightModeActive) {
           if (this.applyTouchHighlightStamp(idx)) {
@@ -3315,6 +3763,15 @@ export class BoardBuilderController {
     }
     if (
       e.key === 'Escape' &&
+      this.selectionMenuOpen &&
+      !this.callbacks.hasOpenOverlay()
+    ) {
+      e.preventDefault();
+      this.closeSelectionMenu();
+      return;
+    }
+    if (
+      e.key === 'Escape' &&
       this.mobilePickerOpen &&
       !this.callbacks.hasOpenOverlay()
     ) {
@@ -3361,12 +3818,12 @@ export class BoardBuilderController {
       }
       if (key === 'z' && !e.shiftKey) {
         e.preventDefault();
-        this.win.history.back();
+        this.undo();
         return;
       }
       if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
         e.preventDefault();
-        this.win.history.forward();
+        this.redo();
         return;
       }
     }
@@ -3375,6 +3832,7 @@ export class BoardBuilderController {
   private clearSelectionState(): void {
     this.clearTouchPressState();
     this.closeMobilePicker();
+    this.closeSelectionMenu();
     this.selection = undefined;
     this.selectionAnchor = undefined;
     this.selectionBar.hidden = true;
@@ -3395,7 +3853,13 @@ export class BoardBuilderController {
     } else {
       const w = sel.x1 - sel.x0 + 1;
       const h = sel.y1 - sel.y0 + 1;
-      this.selectionLabel.textContent = `${w}\u00d7${h} (${w * h})`;
+      const count = w * h;
+      this.selectionLabel.textContent = `${w}\u00d7${h}`;
+      setTooltip(
+        this.selectionLabel,
+        `${count} cell${count === 1 ? '' : 's'} selected`,
+      );
+      this.syncSelectionBar();
       this.selectionBar.hidden = false;
     }
     this.updateAllCells();
@@ -3497,6 +3961,9 @@ export class BoardBuilderController {
     }
     if (this.selectionPasteBtn) {
       this.selectionPasteBtn.disabled = false;
+    }
+    if (this.selectionMenuPasteBtn) {
+      this.selectionMenuPasteBtn.disabled = false;
     }
   }
 
@@ -3650,13 +4117,18 @@ export class BoardBuilderController {
     }
   }
 
-  private fillSelection(): void {
+  private fillSelection(slot: 'primary' | 'secondary' = 'primary'): void {
     if (!this.selection) return;
     if (this.highlightModeActive) {
       const useTouchStamp = this.isTouchControlsActive();
       this.forEachSelectedIndex(idx => {
         if (useTouchStamp) {
           this.highlightCells[idx] = {...this.touchHlStamp};
+        } else if (slot === 'secondary') {
+          this.highlightCells[idx] = {
+            ...this.highlightCells[idx],
+            secondary: this.hlBindings.right,
+          };
         } else {
           this.highlightCells[idx] = {
             ...this.highlightCells[idx],
@@ -3668,8 +4140,10 @@ export class BoardBuilderController {
       this.pushUrlState();
       return;
     }
+    const bindings =
+      this.mode === 'VIEW' ? this.viewBindings : this.boardBindings;
     const brush: AnyBrush =
-      this.mode === 'VIEW' ? this.viewBindings.left : this.boardBindings.left;
+      slot === 'secondary' ? bindings.right : bindings.left;
     const prevFlood = this.autoFloodZeros;
     this.autoFloodZeros = false;
     try {
@@ -3711,28 +4185,23 @@ export class BoardBuilderController {
       this.scheduleAnalysis();
       return;
     }
+    const {x0, y0, x1, y1} = this.selection;
+    if (
+      this.startPos &&
+      this.startPos.x >= x0 &&
+      this.startPos.x <= x1 &&
+      this.startPos.y >= y0 &&
+      this.startPos.y <= y1
+    ) {
+      this.startPos = undefined;
+      this.markStructuralEdit();
+    }
     this.forEachSelectedIndex(idx => {
       const cell = this.cellData[idx];
       if (cell.isMine || cell.isWall) this.markStructuralEdit();
       cell.isMine = false;
       cell.isWall = false;
       cell.openState = OpenState.CLOSED;
-    });
-    this.updateAllCells();
-    this.pushUrlState();
-    this.scheduleAnalysis();
-  }
-
-  private invertSelectionMines(): void {
-    if (!this.selection || this.mode === 'VIEW') return;
-    this.forEachSelectedIndex(idx => {
-      const cell = this.cellData[idx];
-      if (cell.isWall) return;
-      cell.isMine = !cell.isMine;
-      this.markStructuralEdit();
-      if (cell.isMine && cell.openState === OpenState.OPENED) {
-        cell.openState = OpenState.CLOSED;
-      }
     });
     this.updateAllCells();
     this.pushUrlState();
@@ -4118,14 +4587,21 @@ export class BoardBuilderController {
   private replaceUrlState(): void {
     const nextUrl = this.buildBuilderUrl();
     if (new URL(nextUrl).search !== this.win.location.search) {
-      this.win.history.replaceState(null, '', nextUrl);
+      this.win.history.replaceState(this.getCurrentHistoryState(), '', nextUrl);
     }
   }
 
   private pushUrlState(): void {
     const nextUrl = this.buildBuilderUrl();
     if (new URL(nextUrl).search !== this.win.location.search) {
-      this.win.history.pushState(null, '', nextUrl);
+      this.historyStep += 1;
+      this.historyMaxStep = this.historyStep;
+      const state = this.getCurrentHistoryState();
+      delete state['builderSelection'];
+      state['builderSession'] = this.historySessionId;
+      state['builderStep'] = this.historyStep;
+      this.win.history.pushState(state, '', nextUrl);
+      this.callbacks.onHistoryStateChanged?.();
     }
   }
 

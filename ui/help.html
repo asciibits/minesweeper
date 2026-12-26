@@ -1232,7 +1232,10 @@
               update <strong>L</strong> (scroll up increments, e.g.
               <code>1</code> &rarr; <code>2</code>; scroll down decrements).
               When the board fits without scrollbars, you can scroll directly
-              without holding <code>Shift</code>. Wheel bursts debounce into a
+              without holding <code>Shift</code>. In <em>Mine Layout</em> mode,
+              scrolling a cell cycles through <em>Mine</em>, <em>Wall</em>,
+              <em>Open</em>, <em>Closed</em>, and <em>Flag</em> (use the element
+              picker to select <em>Start</em>). Wheel bursts debounce into a
               single undo step.
             </li>
             <li>
@@ -1265,12 +1268,23 @@
               clear the selection.
             </li>
             <li>
-              <strong>Toolbar actions:</strong> <em>Fill</em> (apply the
-              <strong>L</strong> element, or active highlight color/stamp),
-              <em>Clear</em> (reset to closed / unopened, or clear only
-              highlights in Highlight mode), <em>Invert</em> (flip mines on
-              non-wall cells; <em>Mine Layout</em> mode only), and <em>Crop</em>
-              (trim both the board and highlights to the selection).
+              <strong>Toolbar actions:</strong> <em>Fill</em> (two swatch
+              buttons to apply the <strong>L</strong> or
+              <strong>R</strong> bound element, or active highlight color/stamp;
+              on touch screens only the Tap swatch is shown),
+              <em>Clear</em> (reset to blank in <em>Mine Layout</em>, unopened
+              in <em>Visible State</em>, or clear only highlights in
+              <em>Highlight Mode</em>), <em>Cut</em> / <em>Copy</em> /
+              <em>Paste</em> (also <code>Ctrl/Cmd+X</code>, <code>C</code>,
+              <code>V</code>; the board grows automatically if a paste extends
+              past the bottom or right edge), and <em>Crop</em> (trim both the
+              board and highlights to the selection). You can also right-click
+              inside a selected area (or press and hold while using the
+              <em>Select</em> tool on touch screens) to open a quick menu with
+              the same actions, or hover over a selected area and
+              <strong>drag it</strong> to move it to another spot. Colored
+              markers, conflict outlines, and review hints move along with the
+              cells.
             </li>
           </ul>
 
@@ -1307,6 +1321,28 @@
               theme, include any visible highlights and probability badges, and
               always use desktop framing even when mobile mode or over-scroll is
               enabled.
+            </li>
+            <li>
+              <strong>Text (ASCII) import &amp; export:</strong> In Board
+              Builder, open the <em>Share</em> menu to copy or paste a simple
+              text version of the board (<code>.</code> = unopened,
+              <code>#</code> = wall, <code>*</code> = mine,
+              <code>0</code>&ndash;<code>8</code> = opened numbers). When
+              importing, you can use <code>/</code> instead of line breaks,
+              lowercase <code>f</code> for flags, and <code>?</code> for cells
+              that could not be read (highlighted yellow). If an imported
+              <em>Visible State</em> board leaves out the mine count, the editor
+              automatically picks the middle of the allowed range; you can still
+              type any valid number directly into <strong>Mines</strong>.
+            </li>
+            <li>
+              <strong>Importing from MineScribe:</strong> Opening a board from
+              the MineScribe browser extension opens <em>Visible State</em> mode
+              automatically. Cells the reader was less sure about (or marked
+              <code>?</code>) get an amber outline. Hover over those cells to
+              see the other likely values, edit them as needed, or click
+              <strong>Clear confidence hints</strong> in the Board menu once you
+              have finished reviewing.
             </li>
             <li>
               <strong>Reset:</strong> Click the

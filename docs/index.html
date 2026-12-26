@@ -67,9 +67,7 @@
               class="help_close_button menu_close_button"
               aria-label="Close Board menu"
               tabindex="-1"
-            >
-              &times;
-            </button>
+            ></button>
             <button
               type="button"
               id="board_menu_pin"
@@ -659,9 +657,7 @@
             class="help_close_button menu_close_button"
             aria-label="Close Practice menu"
             tabindex="-1"
-          >
-            &times;
-          </button>
+          ></button>
         </div>
         <fieldset class="practice_config">
           <legend
@@ -778,9 +774,7 @@
             class="help_close_button menu_close_button"
             aria-label="Close Builder menu"
             tabindex="-1"
-          >
-            &times;
-          </button>
+          ></button>
         </div>
         <div class="builder_badge_menu_body">
           <button
@@ -837,9 +831,7 @@
             class="help_close_button menu_close_button"
             aria-label="Close Share menu"
             tabindex="-1"
-          >
-            &times;
-          </button>
+          ></button>
         </div>
         <div
           class="share_row share_not_view_mode"
@@ -939,7 +931,7 @@
         </div>
         <div
           class="share_row share_builder_only"
-          title="Copy or import an ASCII board spec (* = mine, # = wall, 0–8 = opened count; no flags, start, or highlights)"
+          title="Copy or import a text board (. = unopened, # = wall, * = mine, 0–8 = numbers; import also accepts f = flag, ? = unknown, / = new line)"
         >
           <span>ASCII spec</span>
           <div class="share_png_actions">
@@ -976,17 +968,16 @@
           id="ascii_close_button"
           class="help_close_button"
           aria-label="Close ASCII import"
-        >
-          &times;
-        </button>
+        ></button>
       </div>
       <div class="help_dialog_body">
         <p class="ascii_note">
-          Paste a <code>Board</code>, <code>MineField</code>, or two-part
-          (<code>===</code>) <code>Game</code> spec. Also accepts the alternate
-          visible-state format: <code>#</code> / <code>?</code> = unopened,
-          <code>.</code> = zero, <code>F</code> = flag,
-          <code>1</code>&ndash;<code>8</code> = opened mine counts.
+          Paste a text board using <code>.</code> for unopened cells,
+          <code>#</code> for walls, <code>*</code> for mines, and
+          <code>0</code>&ndash;<code>8</code> for opened numbers. You can also
+          use <code>/</code> instead of line breaks, lowercase
+          <code>f</code> for flags, and <code>?</code> for cells that could not
+          be read (highlighted in yellow so you can review them).
         </p>
         <textarea
           id="ascii_input"
@@ -1027,9 +1018,7 @@
             id="help_close_button"
             class="help_close_button"
             aria-label="Close help"
-          >
-            &times;
-          </button>
+          ></button>
         </div>
       </div>
       <div class="help_dialog_body">
@@ -1167,9 +1156,11 @@
             </li>
             <li>
               <code>Shift+Drag</code> / <code>Shift+Arrow</code> /
-              <code>Ctrl/Cmd+A</code>: Select cells for <em>Fill</em>,
-              <em>Clear</em>, <em>Invert</em> (Mine Layout only), or
-              <em>Crop</em>; <code>Esc</code> clears selection.
+              <code>Ctrl/Cmd+A</code>: Select cells for <em>Fill</em> (left or
+              right element), <em>Clear</em>, <em>Cut</em> / <em>Copy</em> /
+              <em>Paste</em>, or <em>Crop</em>; right-click (or hold in Select
+              tool on touch) inside a selection for a quick menu;
+              <code>Esc</code> closes the menu or clears selection.
             </li>
             <li>
               <code>0</code>&ndash;<code>8</code>, <code>F</code>,
@@ -1216,9 +1207,7 @@
             class="help_close_button menu_close_button"
             aria-label="Close Settings menu"
             tabindex="-1"
-          >
-            &times;
-          </button>
+          ></button>
         </div>
         <fieldset class="color_palette radio_group">
           <legend
@@ -1824,73 +1813,216 @@
         hidden
       >
         <span id="builder_selection_label" class="builder_selection_label"
-          >0 cells</span
+          >0&times;0</span
         >
+        <span class="builder_sel_divider" aria-hidden="true"></span>
         <button
           type="button"
           id="builder_sel_fill"
-          class="persistent_button builder_compact_btn"
-          title="Fill selection with primary (L) element"
+          class="persistent_button builder_compact_btn builder_sel_btn"
+          title="Fill selection with left element"
+          aria-label="Fill selection with left element"
         >
-          Fill
+          <span class="builder_sel_label">Fill</span>
         </button>
         <button
           type="button"
-          id="builder_sel_cut"
-          class="persistent_button builder_compact_btn"
-          title="Cut selection (Ctrl/Cmd+X)"
+          id="builder_sel_fill_secondary"
+          class="persistent_button builder_compact_btn builder_sel_btn"
+          title="Fill selection with right element"
+          aria-label="Fill selection with right element"
         >
-          Cut
-        </button>
-        <button
-          type="button"
-          id="builder_sel_copy"
-          class="persistent_button builder_compact_btn"
-          title="Copy selection (Ctrl/Cmd+C)"
-        >
-          Copy
-        </button>
-        <button
-          type="button"
-          id="builder_sel_paste"
-          class="persistent_button builder_compact_btn"
-          title="Paste at selection top-left or focused cell (Ctrl/Cmd+V)"
-          disabled
-        >
-          Paste
+          <span class="builder_sel_label">Fill</span>
         </button>
         <button
           type="button"
           id="builder_sel_clear"
-          class="persistent_button builder_compact_btn"
-          title="Clear selected cells"
+          class="persistent_button builder_compact_btn builder_sel_btn"
+          title="Reset selected cells to blank"
+          aria-label="Clear selected cells"
         >
-          Clear
+          <span
+            class="builder_sel_icon builder_sel_icon_eraser"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_label">Clear</span>
+        </button>
+        <span class="builder_sel_divider" aria-hidden="true"></span>
+        <button
+          type="button"
+          id="builder_sel_cut"
+          class="persistent_button builder_compact_btn builder_sel_btn"
+          title="Cut selection (Ctrl/Cmd+X)"
+          aria-label="Cut selection"
+        >
+          <span
+            class="builder_sel_icon builder_sel_icon_cut"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_label">Cut</span>
         </button>
         <button
           type="button"
-          id="builder_sel_invert"
-          class="persistent_button builder_compact_btn"
-          title="Invert mines on non-wall cells in selection"
+          id="builder_sel_copy"
+          class="persistent_button builder_compact_btn builder_sel_btn"
+          title="Copy selection (Ctrl/Cmd+C)"
+          aria-label="Copy selection"
         >
-          Invert
+          <span
+            class="builder_sel_icon builder_sel_icon_copy"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_label">Copy</span>
         </button>
+        <button
+          type="button"
+          id="builder_sel_paste"
+          class="persistent_button builder_compact_btn builder_sel_btn"
+          title="Paste at selection top-left or focused cell (Ctrl/Cmd+V)"
+          aria-label="Paste"
+          disabled
+        >
+          <span
+            class="builder_sel_icon builder_sel_icon_paste"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_label">Paste</span>
+        </button>
+        <span class="builder_sel_divider" aria-hidden="true"></span>
         <button
           type="button"
           id="builder_sel_crop"
-          class="persistent_button builder_compact_btn"
+          class="persistent_button builder_compact_btn builder_sel_btn builder_sel_crop"
           title="Crop board to selection"
+          aria-label="Crop board to selection"
         >
-          Crop
+          <span
+            class="builder_sel_icon builder_sel_icon_crop"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_label">Crop</span>
         </button>
+        <span class="builder_sel_divider" aria-hidden="true"></span>
         <button
           type="button"
           id="builder_sel_deselect"
-          class="persistent_button builder_compact_btn"
+          class="persistent_button builder_compact_btn builder_sel_btn builder_sel_close"
           title="Clear selection (Esc)"
           aria-label="Clear selection"
         >
-          &times;
+          <span
+            class="builder_sel_icon builder_sel_icon_x"
+            aria-hidden="true"
+          ></span>
+        </button>
+      </div>
+      <div
+        id="builder_selection_menu"
+        class="builder_selection_menu"
+        role="menu"
+        aria-label="Selection actions"
+        hidden
+      >
+        <div
+          id="builder_sel_menu_header"
+          class="builder_sel_menu_header"
+          aria-hidden="true"
+        ></div>
+        <button
+          type="button"
+          id="builder_sel_menu_fill"
+          class="builder_sel_menu_item"
+          role="menuitem"
+        >
+          <span class="builder_sel_menu_text">Fill</span>
+        </button>
+        <button
+          type="button"
+          id="builder_sel_menu_fill_secondary"
+          class="builder_sel_menu_item"
+          role="menuitem"
+        >
+          <span class="builder_sel_menu_text">Fill</span>
+        </button>
+        <button
+          type="button"
+          id="builder_sel_menu_clear"
+          class="builder_sel_menu_item"
+          role="menuitem"
+        >
+          <span
+            class="builder_sel_icon builder_sel_icon_eraser"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_menu_text">Clear</span>
+        </button>
+        <div class="builder_sel_menu_divider" role="separator"></div>
+        <button
+          type="button"
+          id="builder_sel_menu_cut"
+          class="builder_sel_menu_item"
+          role="menuitem"
+        >
+          <span
+            class="builder_sel_icon builder_sel_icon_cut"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_menu_text">Cut</span>
+          <span class="builder_sel_menu_shortcut" data-shortcut="X"></span>
+        </button>
+        <button
+          type="button"
+          id="builder_sel_menu_copy"
+          class="builder_sel_menu_item"
+          role="menuitem"
+        >
+          <span
+            class="builder_sel_icon builder_sel_icon_copy"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_menu_text">Copy</span>
+          <span class="builder_sel_menu_shortcut" data-shortcut="C"></span>
+        </button>
+        <button
+          type="button"
+          id="builder_sel_menu_paste"
+          class="builder_sel_menu_item"
+          role="menuitem"
+          disabled
+        >
+          <span
+            class="builder_sel_icon builder_sel_icon_paste"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_menu_text">Paste</span>
+          <span class="builder_sel_menu_shortcut" data-shortcut="V"></span>
+        </button>
+        <div class="builder_sel_menu_divider" role="separator"></div>
+        <button
+          type="button"
+          id="builder_sel_menu_crop"
+          class="builder_sel_menu_item builder_sel_menu_crop"
+          role="menuitem"
+        >
+          <span
+            class="builder_sel_icon builder_sel_icon_crop"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_menu_text">Crop</span>
+        </button>
+        <div class="builder_sel_menu_divider" role="separator"></div>
+        <button
+          type="button"
+          id="builder_sel_menu_deselect"
+          class="builder_sel_menu_item"
+          role="menuitem"
+        >
+          <span
+            class="builder_sel_icon builder_sel_icon_x"
+            aria-hidden="true"
+          ></span>
+          <span class="builder_sel_menu_text">Deselect</span>
+          <span class="builder_sel_menu_shortcut">Esc</span>
         </button>
       </div>
       <div

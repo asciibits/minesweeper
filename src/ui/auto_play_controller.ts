@@ -179,9 +179,6 @@ export class AutoPlayController {
       this.elements.autoPlayFlagLevelSelect.value === 'NO_FLAGS';
     this.elements.autoPlayIncludeMinesElement.disabled =
       !autoPlayEnabled || isNoFlags;
-    this.elements.autoPlayIncludeMinesElement
-      .closest('.no_guess_row')
-      ?.classList.toggle('disabled', isNoFlags);
     this.callbacks.onEnsureSettingsMenuState();
   }
 

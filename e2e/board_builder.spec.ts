@@ -2,7 +2,12 @@ import {createReadStream, existsSync, statSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {extname, join, resolve} from 'node:path';
 import {expect, Page, test} from '@playwright/test';
-import {gotoGame, startGameAt, trackPageErrors} from './helpers';
+import {
+  gotoGame,
+  selectBeginnerPreset,
+  startGameAt,
+  trackPageErrors,
+} from './helpers';
 
 async function gotoBuilder(page: Page, path = '/?builder=1') {
   const response = await page.goto(path);
@@ -279,14 +284,18 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await page.keyboard.press('Control+y');
     await expectMineCount(page, 3);
 
-    // Clear with #reset, then test Ctrl+A / Shift+Drag / Fill / Invert / Clear / Crop.
+    // Clear with #reset, then test Ctrl+A / Shift+Drag / Fill (L & R) / Clear / Crop.
     await page.locator('#reset').click();
     await expectMineCount(page, 0);
 
     await builderCell(page, 0).focus();
     await page.keyboard.press('Control+a');
     await expect(page.locator('#builder_selection_label')).toHaveText(
-      '9\u00d79 (81)',
+      '9\u00d79',
+    );
+    await expect(page.locator('#builder_selection_label')).toHaveAttribute(
+      'data-tooltip',
+      '81 cells selected',
     );
     await page.keyboard.press('Escape');
     await expect(page.locator('#builder_selection_bar')).toBeHidden();
@@ -294,32 +303,141 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     const c0 = (await builderCell(page, 0).boundingBox())!;
     const c10 = (await builderCell(page, 10).boundingBox())!;
     await page.keyboard.down('Shift');
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-shift-held\b/);
+    await expect(builderCell(page, 0)).toHaveCSS('cursor', 'cell');
     await page.mouse.move(c0.x + c0.width / 2, c0.y + c0.height / 2);
     await page.mouse.down();
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-selecting\b/);
+    await expect(builderCell(page, 0)).toHaveCSS('cursor', 'cell');
     await page.mouse.move(c10.x + c10.width / 2, c10.y + c10.height / 2, {
       steps: 4,
     });
     await page.mouse.up();
     await page.keyboard.up('Shift');
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-selecting\b/);
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bbuilder-shift-held\b/,
+    );
+    await expect(builderCell(page, 0)).toHaveCSS('cursor', 'grab');
     await expect(page.locator('#builder_selection_label')).toHaveText(
-      '2\u00d72 (4)',
+      '2\u00d72',
     );
 
+    // Right-click inside selection opens quick menu without dismissing or painting.
+    await builderCell(page, 0).click({button: 'right'});
+    await expect(page.locator('#builder_selection_menu')).toBeVisible();
+    await expect(page.locator('#builder_selection_bar')).toBeVisible();
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bwall\b/);
+    // Two-step Escape: first closes menu, keeps selection.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#builder_selection_menu')).toBeHidden();
+    await expect(page.locator('#builder_selection_bar')).toBeVisible();
+    // Re-open menu and trigger Fill (R = Wall) from the menu.
+    await builderCell(page, 0).click({button: 'right'});
+    await expect(page.locator('#builder_selection_menu')).toBeVisible();
+    await expect(
+      page.locator('#builder_sel_menu_fill_secondary'),
+    ).toContainText('Fill with Wall');
+    await page.locator('#builder_sel_menu_fill_secondary').click();
+    await expect(page.locator('#builder_selection_menu')).toBeHidden();
+    await expect(builderCell(page, 0)).toHaveClass(/\bwall\b/);
+    await page.locator('#builder_sel_clear').click();
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bwall\b/);
+
+    // Primary Fill (L = Mine) places 4 closed mines; Secondary Fill (R = Wall) replaces them with walls.
     await page.locator('#builder_sel_fill').click();
     await expectMineCount(page, 4);
     await expect(builderCell(page, 0)).toHaveClass(/\bclosed\b/);
     await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
-    await page.locator('#builder_sel_invert').click();
+    await page.locator('#builder_sel_fill_secondary').click();
     await expectMineCount(page, 0);
-    await page.locator('#builder_sel_fill').click();
-    await expectMineCount(page, 4);
+    await expect(builderCell(page, 0)).toHaveClass(/\bwall\b/);
     await page.locator('#builder_sel_clear').click();
     await expectMineCount(page, 0);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bwall\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bmine\b/);
 
     await page.locator('#builder_sel_crop').click();
     await expect(page.locator('#minefield .cell')).toHaveCount(4);
     await page.goBack();
     await expect(page.locator('#minefield .cell')).toHaveCount(81);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('grab/move undo restores selection position and Ctrl+Z never exits Builder', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoGame(page);
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#show_builder_mode_row .switch').click();
+    await page.keyboard.press('Escape');
+    await selectBeginnerPreset(page);
+    await startGameAt(page, 4, 4);
+
+    // Open in Board Builder from Play mode via Share menu (pushes a Builder history entry).
+    await page.locator('#share_button').click();
+    await page.locator('#open_in_builder_link').click();
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
+
+    // Ctrl+Z with no Builder edits must NOT exit back to Play mode.
+    await builderCell(page, 0).focus();
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
+
+    // Explicit Back button DOES exit back to Play mode; Forward re-enters Builder.
+    await page.goBack();
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
+    await page.goForward();
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
+
+    // Reset to a clean board, place a mine at (0,0), select it, drag to (2,1), then undo/redo.
+    await page.locator('#reset').click();
+    await builderCell(page, 0).click();
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+
+    await builderCell(page, 0).click({modifiers: ['Shift']});
+    await expect(builderCell(page, 0)).toHaveClass(/\bselected\b/);
+    const srcBox = (await builderCell(page, 0).boundingBox())!;
+    const dstCell = builderCell(page, 1 * 9 + 2);
+    const dstBox = (await dstCell.boundingBox())!;
+    await page.mouse.move(
+      srcBox.x + srcBox.width / 2,
+      srcBox.y + srcBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      dstBox.x + dstBox.width / 2,
+      dstBox.y + dstBox.height / 2,
+      {steps: 5},
+    );
+    await page.mouse.up();
+
+    await expect(dstCell).toHaveClass(/\bmine\b/);
+    await expect(dstCell).toHaveClass(/\bselected\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bmine\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bselected\b/);
+
+    // Undo restores both the mine AND the selection box back to (0,0).
+    await page.keyboard.press('Control+z');
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bselected\b/);
+    await expect(dstCell).not.toHaveClass(/\bmine\b/);
+    await expect(dstCell).not.toHaveClass(/\bselected\b/);
+
+    // Redo moves both the mine AND the selection box back to (2,1).
+    await page.keyboard.press('Control+Shift+z');
+    await expect(dstCell).toHaveClass(/\bmine\b/);
+    await expect(dstCell).toHaveClass(/\bselected\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bselected\b/);
+
+    // Multiple extra Ctrl+Z presses stop at Builder entry and stay in Builder mode.
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('Control+z');
+    }
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
 
     expect(errors).toEqual([]);
   });
@@ -693,7 +811,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(
       page.locator('#mobile_builder_picker .builder_brush', {hasText: 'Mine'}),
     ).toHaveAttribute('aria-pressed', 'true');
-    await cell2.click();
+    await cell2.tap();
     await expect(page.locator('#mobile_builder_picker')).toBeHidden();
     await expect(cell2).not.toHaveClass(/\bmine\b/);
 
@@ -1305,6 +1423,148 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     );
     expect(paletteSeen[5]).toBe(first);
 
+    expect(errors).toEqual([]);
+  });
+
+  test('ASCII dialog imports /, f, ? and clears blur with no toast; auto-picks midpoint mine count', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    await page.locator('#share_button').click();
+    await page.locator('#share_ascii_import').click();
+    await expect(page.locator('#ascii_dialog')).toHaveAttribute('open', '');
+    // 3x3 Visible State with '/' row separators, 'f' flag at (2,0), '?' at (2,2), no mines header.
+    await page.locator('#ascii_input').fill('01f/01./00?');
+    await page.locator('#ascii_load_button').click();
+
+    await expect(page.locator('#ascii_dialog')).not.toHaveAttribute('open', '');
+    await expect(page.locator('body')).not.toHaveClass(/\bpaused\b/);
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
+    await expect(page.locator('#minefield .cell')).toHaveCount(9);
+    // Flag restored at (2,0), '?' highlighted yellow (hl-2) at (2,2).
+    await expect(builderCell(page, 2)).toHaveClass(/\bflagged\b/);
+    await expect(builderCell(page, 8)).toHaveAttribute('data-hl', 'single');
+    await expect(builderCell(page, 8)).toHaveAttribute(
+      'style',
+      /--hl-p:\s*var\(--hl-2\)/,
+    );
+    // No success toast shown after import.
+    await expect(page.locator('.builder_toast')).toBeHidden();
+    // Auto-picked valid mine count between min and max (1..2 -> 1 or 2).
+    await expect(page.locator('#board_stats')).toContainText('Valid');
+    expect(errors).toEqual([]);
+  });
+
+  test('MineScribe import sets remaining+flag mine count, OCR borders/tooltips, moves on paste, and clears hints', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoGame(page);
+
+    await page.evaluate(() => {
+      const board = {
+        width: 3,
+        height: 2,
+        style: 'classic-light',
+        mine_count: 0, // 0 remaining + 1 flag = 1 total mine
+        cells: [
+          {
+            cell: '1',
+            candidates: [
+              {cell: '1', p: 0.6},
+              {cell: '2', p: 0.3},
+            ],
+            other: 0.1,
+          },
+          {cell: 'f', candidates: [{cell: 'f', p: 0.96}], other: 0.04},
+          {cell: '?', candidates: [{cell: '?', p: 0.9}], other: 0.1},
+          {cell: '0', candidates: [{cell: '0', p: 0.99}], other: 0.01},
+          {cell: '.', candidates: [{cell: '.', p: 0.95}], other: 0.05},
+          {cell: '.', candidates: [{cell: '.', p: 0.95}], other: 0.05},
+        ],
+      };
+      window.postMessage(
+        {
+          type: 'minescribe:import',
+          version: 1,
+          source: 'minescribe',
+          board,
+        },
+        location.origin,
+      );
+    });
+
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
+    await expect(page.locator('body')).toHaveClass(/\bhas-ocr-confidence\b/);
+    await expect(page.locator('#mines')).toHaveValue('1');
+    await expect(builderCell(page, 0)).toHaveClass(/\bocr_uncertain\b/);
+    await expect(builderCell(page, 0)).toHaveAttribute(
+      'data-tooltip',
+      /OCR: 1 \(60%\)/,
+    );
+    await expect(builderCell(page, 2)).toHaveClass(/\bocr_uncertain\b/);
+
+    // Copy (0,0) and paste at (2,1) — verify OCR confidence travels with paste.
+    await builderCell(page, 0).click({modifiers: ['Shift']});
+    await page.locator('#builder_sel_copy').click();
+    await builderCell(page, 5).click({modifiers: ['Shift']});
+    await page.locator('#builder_sel_paste').click();
+    await expect(builderCell(page, 5)).toHaveClass(/\bocr_uncertain\b/);
+    await expect(builderCell(page, 5)).toHaveAttribute(
+      'data-tooltip',
+      /OCR: 1 \(60%\)/,
+    );
+
+    // Clear confidence hints removes amber borders and hides button.
+    await page.locator('#builder_clear_confidence').click();
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bhas-ocr-confidence\b/,
+    );
+    await expect(page.locator('#minefield .cell.ocr_uncertain')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('Visible State invalid attribution distinguishes witness and supporting cells and wraps status line', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    await page.locator('#share_button').click();
+    await page.locator('#share_ascii_import').click();
+    await page.locator('#ascii_input').fill('mines: 1/01./02./000');
+    await page.locator('#ascii_load_button').click();
+
+    // (1,0)=1 vs (1,1)=2 sharing only (2,0) and (2,1) or local witness on (1,0)/(1,1).
+    await expect(page.locator('#board_stats')).toContainText('Invalid');
+    await expect(
+      page.locator('#minefield .cell.invalid_witness'),
+    ).not.toHaveCount(0);
+    const witnessTooltip = await page
+      .locator('#minefield .cell.invalid_witness')
+      .first()
+      .getAttribute('data-tooltip');
+    expect(witnessTooltip).toContain('Conflict point');
+
+    // Status line should not widen the board frame beyond its natural width.
+    const sizes = await page.evaluate(() => {
+      const frame = document
+        .querySelector('.minefield_frame')
+        ?.getBoundingClientRect();
+      const stats = document
+        .querySelector('#board_stats')
+        ?.getBoundingClientRect();
+      return {
+        frameW: frame?.width ?? 0,
+        statsW: stats?.width ?? 0,
+      };
+    });
+    expect(sizes.statsW).toBeLessThanOrEqual(sizes.frameW + 1);
     expect(errors).toEqual([]);
   });
 });
