@@ -742,7 +742,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
       navigator.clipboard.readText(),
     );
     expect(builderUrl).toContain('builder=1');
-    expect(builderUrl).toContain('board_id=');
+    expect(builderUrl).toContain('b=');
     await page.keyboard.press('Escape');
 
     // Toggle straight to Play mode via header button: walls stay, focus skips walls, start cell completes board.
@@ -793,12 +793,13 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(builderCell(page, 1)).toHaveClass(/\bwall\b/);
     await expect(builderCell(page, 80)).toHaveClass(/\bstart_hint\b/);
 
-    // Turning the start cell into a mine or wall still preserves start= across transitions.
+    // Turning the start cell into a mine or wall still preserves startPos inside s= across transitions.
     await page
       .locator('#builder_palette .builder_brush[data-brush="MINE"]')
       .click();
     await builderCell(page, 80).click();
-    await expect(page).toHaveURL(/start=8%2C8|start=8,8/);
+    await expect(page).toHaveURL(/[?&]s=/);
+    await expect(page).not.toHaveURL(/[?&]start=/);
     await expect(page.locator('#board_stats')).toContainText(
       /Invalid start cell/i,
     );
@@ -806,12 +807,14 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
       .locator('#builder_palette .builder_brush[data-brush="WALL"]')
       .click();
     await builderCell(page, 80).click();
-    await expect(page).toHaveURL(/start=8%2C8|start=8,8/);
+    await expect(page).toHaveURL(/[?&]s=/);
+    await expect(page).not.toHaveURL(/[?&]start=/);
     await page.locator('#builder_toggle_btn').click();
     await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
     await page.locator('#builder_toggle_btn').click();
     await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
-    await expect(page).toHaveURL(/start=8%2C8|start=8,8/);
+    await expect(page).toHaveURL(/[?&]s=/);
+    await expect(page).not.toHaveURL(/[?&]start=/);
     await expect(page.locator('#board_stats')).toContainText(
       /Invalid start cell/i,
     );
@@ -907,7 +910,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
       .locator('#open_in_builder_link')
       .getAttribute('href');
     expect(href).toContain('builder=1');
-    expect(href).toContain('board_id=');
+    expect(href).toContain('b=');
 
     await page.locator('#open_in_builder_link').click();
     await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
@@ -1219,7 +1222,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('#board_stats')).toContainText(
       'Invalid · 0 mines requested · Valid range: 1–8',
     );
-    expect(new URL(page.url()).searchParams.get('view')).toBeTruthy();
+    expect(new URL(page.url()).searchParams.get('v')).toBeTruthy();
 
     // Entering out-of-range mine count stays editable and reports GlobalMineCount.
     await page.locator('#mines').fill('15');
@@ -1293,7 +1296,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('#share_builder_copy')).toBeEnabled();
     await page.locator('#share_menu_close').click();
 
-    // Reloading an invalid ?view=...&builder=1 URL preserves View Mode and invalid highlights.
+    // Reloading an invalid ?v=...&builder=1 URL preserves View Mode and invalid highlights.
     const invalidUrl = page.url();
     await page.goto(invalidUrl);
     await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
@@ -1319,7 +1322,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('#share_view_copy')).toBeEnabled();
     await page.locator('#share_menu_close').click();
 
-    // Transition to Play mode via header toggle -> loads ?view=... without builder=1.
+    // Transition to Play mode via header toggle -> loads ?v=... without builder=1.
     await page.evaluate(() => {
       localStorage.setItem('settings', JSON.stringify({showBuilderMode: true}));
     });
@@ -1328,7 +1331,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
     const playUrl = new URL(page.url());
     expect(playUrl.searchParams.get('builder')).toBeNull();
-    expect(playUrl.searchParams.get('view')).toBeTruthy();
+    expect(playUrl.searchParams.get('v')).toBeTruthy();
     await expect(page.locator('#minefield .cell[x="1"][y="1"]')).toHaveClass(
       /\bopen\b/,
     );
@@ -1336,7 +1339,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
       /\bflagged\b/,
     );
 
-    // Clicking header toggle on a ?view=... play link returns directly to View Mode.
+    // Clicking header toggle on a ?v=... play link returns directly to View Mode.
     await page.locator('#builder_toggle_btn').click();
     await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
     await expect(builderCell(page, 5)).toHaveText('1');
@@ -1383,9 +1386,9 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await builderCell(page, 1).click({button: 'right'});
     await expect(builderCell(page, 1)).toHaveAttribute('data-hl', 'dual');
 
-    // URL includes `hl=` parameter.
+    // URL includes `h=` parameter.
     await expect
-      .poll(() => new URL(page.url()).searchParams.has('hl'))
+      .poll(() => new URL(page.url()).searchParams.has('h'))
       .toBe(true);
 
     // Right click again removes Secondary -> back to single.
@@ -1442,7 +1445,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(builderCell(page, 1)).not.toHaveAttribute('data-hl');
     await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
     await expect
-      .poll(() => new URL(page.url()).searchParams.has('hl'))
+      .poll(() => new URL(page.url()).searchParams.has('h'))
       .toBe(false);
 
     expect(errors).toEqual([]);
@@ -1913,6 +1916,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
       'box-shadow',
       /rgb\(245,\s*158,\s*11\)/,
     );
+    await expect(page.locator('#board_stats')).toContainText(/suspect mine/);
 
     // 2. Also verify probs-over-highlights preserves amber ring on hint_safe and hint_mine.
     await gotoGame(page);
@@ -2131,6 +2135,114 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await builderCell(page, 0).click();
     await expect(builderCell(page, 0)).toHaveClass(/\bopen\b/);
     await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    expect(errors).toEqual([]);
+  });
+
+  test('keyboard navigation wraps unadorned arrows, clamps Shift/Ctrl/Home/End/PageUp/PageDown, and skips runs', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    const focusedIdx = () =>
+      page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        return el?.classList.contains('cell')
+          ? Number(el.dataset['index'])
+          : -1;
+      });
+
+    // Initial ArrowLeft from body jumps onto the board and wraps from (0,0) to (8,0).
+    await page.keyboard.press('ArrowLeft');
+    expect(await focusedIdx()).toBe(8);
+
+    // Place mines at (3,0) and (4,0), then Ctrl+ArrowRight from (0,0) stops at (3,0).
+    await builderCell(page, 3).click();
+    await builderCell(page, 4).click();
+    await builderCell(page, 0).focus();
+    await page.keyboard.press('Control+ArrowRight');
+    expect(await focusedIdx()).toBe(3);
+
+    // Ctrl+ArrowRight again skips the mine run (3,0..4,0) and lands at (5,0).
+    await page.keyboard.press('Control+ArrowRight');
+    expect(await focusedIdx()).toBe(5);
+
+    // Ctrl+ArrowRight from (5,0) clamps at right edge (8,0) without wrapping.
+    await page.keyboard.press('Control+ArrowRight');
+    expect(await focusedIdx()).toBe(8);
+
+    // Shift+ArrowRight at right edge clamps instead of wrapping.
+    await page.keyboard.press('Shift+ArrowRight');
+    expect(await focusedIdx()).toBe(8);
+
+    // Ctrl+Shift+ArrowLeft extends selection across the run.
+    await page.keyboard.press('Control+Shift+ArrowLeft');
+    expect(await focusedIdx()).toBe(4);
+    await expect(page.locator('#builder_selection_bar')).toBeVisible();
+
+    // Home / End / Ctrl+Home / Ctrl+End / PageDown / PageUp.
+    await page.keyboard.press('Home');
+    expect(await focusedIdx()).toBe(0);
+    await page.keyboard.press('Control+End');
+    expect(await focusedIdx()).toBe(80);
+    await page.keyboard.press('PageUp');
+    expect(await focusedIdx()).toBe(8);
+    await page.keyboard.press('PageDown');
+    expect(await focusedIdx()).toBe(80);
+    expect(errors).toEqual([]);
+  });
+
+  test('mouse drag selection auto-scrolls past the visible viewport edge', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1000, height: 600});
+    await gotoBuilder(page);
+
+    // Resize to an oversized 60x30 board so horizontal/vertical scrollbars appear.
+    await page.locator('#width').fill('60');
+    await page.locator('#height').fill('30');
+    await page.locator('#height').press('Enter');
+    await expect(page.locator('#minefield .cell')).toHaveCount(1800);
+
+    const scrollMetrics = () =>
+      page.evaluate(() => {
+        const s = document.querySelector('.minefield_scroll') as HTMLElement;
+        return {
+          left: s.scrollLeft,
+          top: s.scrollTop,
+          clientW: s.clientWidth,
+          scrollW: s.scrollWidth,
+          rect: s.getBoundingClientRect().toJSON(),
+        };
+      });
+    const before = await scrollMetrics();
+    expect(before.scrollW).toBeGreaterThan(before.clientW);
+
+    const startCell = builderCell(page, 2);
+    const startBox = (await startCell.boundingBox())!;
+    await page.mouse.move(
+      startBox.x + startBox.width / 2,
+      startBox.y + startBox.height / 2,
+    );
+    await page.keyboard.down('Shift');
+    await page.mouse.down();
+    // Drag past the right and bottom edges of the scroll container to trigger auto-scroll.
+    await page.mouse.move(before.rect.right - 2, before.rect.bottom - 2, {
+      steps: 6,
+    });
+    await expect
+      .poll(async () => (await scrollMetrics()).left)
+      .toBeGreaterThan(before.left + 20);
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+
+    // Selection width should extend well beyond the initial visible column count.
+    const label = await page.locator('#builder_selection_label').textContent();
+    const match = /^(\d+)×(\d+)$/.exec(label?.trim() ?? '');
+    expect(match).not.toBeNull();
+    expect(Number(match![1])).toBeGreaterThan(15);
     expect(errors).toEqual([]);
   });
 });

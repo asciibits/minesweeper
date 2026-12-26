@@ -766,21 +766,24 @@
 
           <h3>Hints</h3>
           <p>
-            Enable any hint and hold its modifier hotkey to preview deductions
-            without interrupting your game:
+            Enable any hint and press its key to toggle it on or off (turning on
+            one hint automatically turns off the others). Switch on
+            <strong>Hold to preview</strong> in Settings if you prefer
+            hold-to-preview hotkeys instead. Toggled hints stay visible when you
+            open the Share menu, so exported PNG images capture them.
           </p>
           <ul>
             <li>
-              <strong>Single hint</strong> (<code>Shift</code>): Highlights the
+              <strong>Single hint</strong> (<code>H</code>): Highlights the
               easiest logical move (or best guess) in green.
             </li>
             <li>
-              <strong>All inferences</strong> (<code>Ctrl</code>): Highlights
-              all logically deduced safe cells (green), mines (red), and
-              incorrect flags.
+              <strong>All inferences</strong> (<code>I</code>): Highlights all
+              logically deduced safe cells (green), mines (red), and incorrect
+              flags.
             </li>
             <li>
-              <strong>Probabilities</strong> (<code>Alt</code>): Shows mine
+              <strong>Probabilities</strong> (<code>B</code>): Shows mine
               percentages (<code>&lt;1</code> to <code>&gt;99</code>) in
               unopened cells, with guaranteed safe/mine cells highlighted and
               incorrect flags flagged. A <code>?</code> suffix indicates an
@@ -792,6 +795,11 @@
               <strong>Auto flag</strong> (<code>G</code>): Instantly flags all
               obvious mines directly deduced from open numbers (Basic logic
               only).
+            </li>
+            <li>
+              <strong>Hold to preview:</strong> When enabled, hold
+              <code>H</code>, <code>I</code>, or <code>B</code> to preview a
+              hint instead of toggling it on and off.
             </li>
           </ul>
 
@@ -1192,7 +1200,7 @@
               <em>Clear all highlights</em> in the Board menu to remove only
               highlights (undoable with Back / <code>Ctrl+Z</code>); the header
               <em>Reset</em> button still clears the entire board. Highlights
-              are stored in the shareable <code>hl=</code> URL parameter
+              are stored in the shareable <code>h=</code> URL parameter
               (single-color cells are always encoded as single colors, so
               Primary/Secondary distinction for single colors is only temporary
               while editing).
@@ -1316,8 +1324,8 @@
               the start of your Builder session so it won't unexpectedly exit
               back to Play mode (use the browser's Back button to leave), and
               undoing a dragged selection puts the selection box back where it
-              started. All state lives in the URL (<code>board_id</code> /
-              <code>view_state</code> / <code>start</code> in
+              started. All state lives in the URL (<code>board</code> /
+              <code>state</code> / <code>start</code> in
               <em>Mine Layout</em> mode, or <code>view</code> in
               <em>Visible State</em> mode, plus <code>builder=1</code>).
             </li>
@@ -1406,9 +1414,8 @@
             <li>
               <strong>Play ↔ Build:</strong> Click the header toggle (or the
               top-center <em>Builder</em> badge) to play your board immediately.
-              Playing a <code>?view=</code> link cleanly transitions the URL to
-              <code>board_id</code> / <code>view_state</code> /
-              <code>timing</code> once play begins.
+              Playing a <code>?v=</code> link cleanly transitions the URL to
+              <code>b</code> / <code>s</code> / <code>t</code> once play begins.
             </li>
             <li>
               <strong>Practice interaction:</strong> Opening a Practice board in
@@ -1440,7 +1447,27 @@
             </li>
             <li>
               Arrow keys + <code>Space</code> / <code>Enter</code> /
-              <code>F</code>: Navigate cells, open/chord, and toggle flags.
+              <code>F</code>: Navigate cells (unadorned arrows wrap at board
+              edges), open/chord, and toggle flags. When focus is on the page,
+              pressing any navigation key jumps straight onto the board.
+            </li>
+            <li>
+              <code>Ctrl+Arrow</code>: Skip repeated values (like skipping words
+              in a text editor) and stop at board edges. Add
+              <code>Shift</code> in Board Builder to extend a selection.
+            </li>
+            <li>
+              <code>Home</code> / <code>End</code>, <code>Ctrl+Home</code> /
+              <code>Ctrl+End</code>, and <code>PageUp</code> /
+              <code>PageDown</code>: Jump to row ends, board corners, or one
+              full screen of rows up/down (scrolling the focused cell into
+              view).
+            </li>
+            <li>
+              <code>H</code> / <code>I</code> / <code>B</code> / <code>G</code>:
+              Toggle Single hint, All inferences, or Probabilities (one at a
+              time; optional <em>Hold to preview</em> mode in Settings), or
+              auto-flag obvious mines.
             </li>
             <li>
               <code>Ctrl/Cmd+Z</code>, <code>Ctrl/Cmd+Shift+Z</code> /

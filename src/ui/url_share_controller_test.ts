@@ -1,13 +1,22 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import {initSync} from 'minesweeper_solver_wasm';
 import {
   buildBoardUrl,
   buildShareUrl,
   formatPracticeParam,
   parsePracticeParam,
-  parseStartParam,
   syncPracticeUrlParam,
 } from './url_share_controller.js';
 
 describe('url_share_controller', () => {
+  beforeAll(() => {
+    const wasmPath = path.resolve(
+      'node_modules/minesweeper_solver_wasm/minesweeper_solver_wasm_bg.wasm',
+    );
+    initSync({module: fs.readFileSync(wasmPath)});
+  });
+
   it('parses and formats practice URL params across slugs, hyphens, and numbers', () => {
     expect(parsePracticeParam('basic')).toBe(1);
     expect(parsePracticeParam('Simple-Mine-Count')).toBe(3);
@@ -23,17 +32,8 @@ describe('url_share_controller', () => {
     expect(formatPracticeParam(8)).toBe('complex');
   });
 
-  it('parses valid start coordinates and rejects malformed inputs', () => {
-    expect(parseStartParam('4,7')).toEqual({x: 4, y: 7});
-    expect(parseStartParam(' 0,12 ')).toEqual({x: 0, y: 12});
-    expect(parseStartParam('-1,2')).toBeUndefined();
-    expect(parseStartParam('4')).toBeUndefined();
-    expect(parseStartParam('a,b')).toBeUndefined();
-    expect(parseStartParam(null)).toBeUndefined();
-  });
-
   it('syncs practice param cleanly', () => {
-    const url = new URL('https://example.com/?board_id=abc');
+    const url = new URL('https://example.com/?b=abc');
     syncPracticeUrlParam(url, 2);
     expect(url.searchParams.get('practice')).toBe('pair');
     syncPracticeUrlParam(url, undefined);
@@ -48,9 +48,9 @@ describe('url_share_controller', () => {
       activePracticeLevel: 4,
     });
     expect(res.changed).toBe(true);
-    expect(res.url.searchParams.get('board_id')).toBe('BID');
-    expect(res.url.searchParams.get('view_state')).toBe('VS');
-    expect(res.url.searchParams.get('timing')).toBeTruthy();
+    expect(res.url.searchParams.get('b')).toBe('BID');
+    expect(res.url.searchParams.get('s')).toBe('VS');
+    expect(res.url.searchParams.get('t')).toBeTruthy();
     expect(res.url.searchParams.get('practice')).toBe('triple_linear');
     expect(res.url.searchParams.get('start')).toBeNull();
     expect(res.url.searchParams.get('elapsed_time')).toBeNull();
@@ -61,50 +61,60 @@ describe('url_share_controller', () => {
       accumulatedElapsedTime: 0,
     });
     expect(cleared.changed).toBe(true);
-    expect(cleared.url.searchParams.get('board_id')).toBeNull();
-    expect(cleared.url.searchParams.get('view_state')).toBeNull();
-    expect(cleared.url.searchParams.get('timing')).toBeNull();
+    expect(cleared.url.searchParams.get('b')).toBeNull();
+    expect(cleared.url.searchParams.get('s')).toBeNull();
+    expect(cleared.url.searchParams.get('t')).toBeNull();
     expect(cleared.url.searchParams.get('practice')).toBeNull();
   });
 
   it('builds share URLs for board, state, and view modes', () => {
     const boardHref = buildShareUrl({
-      href: 'https://example.com/?board_id=B1&view_state=V1&timing=T1',
+      href: 'https://example.com/?b=B1&s=V1&t=T1',
       mode: 'board',
-      startPos: {x: 3, y: 5},
+      startViewState: 'START_S',
       includeTiming: false,
       activePracticeLevel: 2,
     });
     const boardUrl = new URL(boardHref);
-    expect(boardUrl.searchParams.get('board_id')).toBe('B1');
-    expect(boardUrl.searchParams.get('view_state')).toBeNull();
-    expect(boardUrl.searchParams.get('timing')).toBeNull();
-    expect(boardUrl.searchParams.get('start')).toBe('3,5');
+    expect(boardUrl.searchParams.get('b')).toBe('B1');
+    expect(boardUrl.searchParams.get('s')).toBe('START_S');
+    expect(boardUrl.searchParams.get('t')).toBeNull();
+    expect(boardUrl.searchParams.get('start')).toBeNull();
     expect(boardUrl.searchParams.get('practice')).toBe('pair');
+
+    const boardNoStartUrl = new URL(
+      buildShareUrl({
+        href: 'https://example.com/?b=B1&s=V1&t=T1',
+        mode: 'board',
+        includeTiming: false,
+      }),
+    );
+    expect(boardNoStartUrl.searchParams.get('s')).toBeNull();
+    expect(boardNoStartUrl.searchParams.get('start')).toBeNull();
 
     const activeStateUrl = new URL(
       buildShareUrl({
-        href: 'https://example.com/?board_id=B1&view_state=V1&timing=T1&start=3,5',
+        href: 'https://example.com/?b=B1&s=V1&t=T1&start=3,5',
         mode: 'state',
         includeTiming: false,
       }),
     );
-    expect(activeStateUrl.searchParams.get('timing')).toBeNull();
+    expect(activeStateUrl.searchParams.get('t')).toBeNull();
     expect(activeStateUrl.searchParams.get('start')).toBeNull();
 
     const finishedStateUrl = new URL(
       buildShareUrl({
-        href: 'https://example.com/?board_id=B1&view_state=V1&timing=T1&start=3,5',
+        href: 'https://example.com/?b=B1&s=V1&t=T1&start=3,5',
         mode: 'state',
         includeTiming: true,
       }),
     );
-    expect(finishedStateUrl.searchParams.get('timing')).toBe('T1');
+    expect(finishedStateUrl.searchParams.get('t')).toBe('T1');
     expect(finishedStateUrl.searchParams.get('start')).toBeNull();
 
     const viewUrl = new URL(
       buildShareUrl({
-        href: 'https://example.com/?board_id=B1&view_state=V1&timing=T1&start=3,5',
+        href: 'https://example.com/?b=B1&s=V1&t=T1&start=3,5',
         mode: 'view',
         includeTiming: false,
         buildVisibleView: () => ({
@@ -115,10 +125,10 @@ describe('url_share_controller', () => {
         }),
       }),
     );
-    expect(viewUrl.searchParams.get('view')).toBeTruthy();
-    expect(viewUrl.searchParams.get('board_id')).toBeNull();
-    expect(viewUrl.searchParams.get('view_state')).toBeNull();
-    expect(viewUrl.searchParams.get('timing')).toBeNull();
+    expect(viewUrl.searchParams.get('v')).toBeTruthy();
+    expect(viewUrl.searchParams.get('b')).toBeNull();
+    expect(viewUrl.searchParams.get('s')).toBeNull();
+    expect(viewUrl.searchParams.get('t')).toBeNull();
     expect(viewUrl.searchParams.get('start')).toBeNull();
   });
 });

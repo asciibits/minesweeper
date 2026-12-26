@@ -5,7 +5,7 @@ import {
   Position,
 } from '../minesweeper/game_engine.js';
 
-export type HintModifierKey = 'Shift' | 'Control' | 'Alt' | 'Meta';
+export type HintType = 'single' | 'inferences' | 'probabilities';
 
 /** Formats a mine probability in `[0, 1]` for `[data-prob]` badges. */
 export function formatProbabilityLabel(
@@ -22,6 +22,7 @@ export interface HintElements {
   enableSingleHintElement: HTMLInputElement;
   enableInferencesElement: HTMLInputElement;
   enableProbabilitiesElement: HTMLInputElement;
+  hintHoldModeElement: HTMLInputElement;
   mobileControlsElement: HTMLInputElement;
   mobileHintToggleButton: HTMLButtonElement;
 }
@@ -41,13 +42,19 @@ export interface HintCallbacks {
 }
 
 /**
- * Manages visual solver hint overlays (Single hint, All inferences,
- * Probabilities), the mobile Hints toggle, Auto flag (`G`), and the shared
- * `start=` green opening-cell highlight.
+ * Manages visual solver hint overlays (Single hint `H`, All inferences `I`,
+ * Probabilities `B`), the mobile Hints toggle, Auto flag (`G`), and the shared
+ * start-cell green opening highlight (encoded in `s=`).
+ *
+ * Defaults to **toggle** mode (pressing a hint key toggles it on/off, and
+ * engaging any hint disengages the others). When `hintHoldModeElement` is
+ * checked, hints act as hold-to-preview hot-keys instead.
  */
 export class HintController {
   mobileHintsActive = false;
   startHintPos?: Position;
+  private activeToggledHint?: HintType;
+  private activeHoldHint?: HintType;
   private overlayToken = 0;
   private singleHintElems: Array<{elem: HTMLButtonElement; cls: string}> = [];
   private probElems: Array<{elem: HTMLButtonElement; cls?: string}> = [];
@@ -58,50 +65,112 @@ export class HintController {
     private readonly callbacks: HintCallbacks,
   ) {}
 
-  isActiveHintModifier(key: HintModifierKey): boolean {
+  getActiveToggledHint(): HintType | undefined {
+    return this.activeToggledHint;
+  }
+
+  private getHintTypeForKey(event: KeyboardEvent): HintType | undefined {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) {
+      return undefined;
+    }
+    const lower = event.key.toLowerCase();
+    if (lower === 'h') return 'single';
+    if (lower === 'i') return 'inferences';
+    if (lower === 'b') return 'probabilities';
+    return undefined;
+  }
+
+  private isHintTypeEnabled(hintType: HintType): boolean {
+    switch (hintType) {
+      case 'single':
+        return this.elements.enableSingleHintElement.checked;
+      case 'inferences':
+        return this.elements.enableInferencesElement.checked;
+      case 'probabilities':
+        return this.elements.enableProbabilitiesElement.checked;
+    }
+  }
+
+  private canShowHintOverlay(): boolean {
     return (
-      (this.elements.enableSingleHintElement.checked && key === 'Shift') ||
-      (this.elements.enableInferencesElement.checked && key === 'Control') ||
-      (this.elements.enableProbabilitiesElement.checked && key === 'Alt')
+      !this.callbacks.hasOpenOverlay() &&
+      !this.elements.bodyElement.classList.contains('paused') &&
+      this.game.isStarted() &&
+      !this.game.isComplete() &&
+      !this.game.isExploded()
     );
   }
 
+  private applyHintType(hintType: HintType): void {
+    switch (hintType) {
+      case 'single':
+        this.applySingleHintOverlay();
+        break;
+      case 'inferences':
+        this.applyInferencesOverlay();
+        break;
+      case 'probabilities':
+        this.applyProbabilitiesOverlay();
+        break;
+    }
+  }
+
   handleKeyEvent(event: KeyboardEvent, isDown: boolean): void {
+    const target = event.target as HTMLElement | null;
+    const inTextInput =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement ||
+      target instanceof HTMLTextAreaElement;
+    if (inTextInput) {
+      return;
+    }
+    const hintType = this.getHintTypeForKey(event);
+    if (!hintType || !this.isHintTypeEnabled(hintType)) {
+      return;
+    }
+    const isHoldMode = this.elements.hintHoldModeElement.checked;
+    if (!isDown) {
+      if (isHoldMode && this.activeHoldHint === hintType) {
+        event.preventDefault();
+        this.activeHoldHint = undefined;
+        this.clearOverlayDom();
+      }
+      return;
+    }
     if (
       this.callbacks.hasOpenOverlay() ||
       this.elements.bodyElement.classList.contains('paused')
     ) {
       return;
     }
-    if (
-      event.key !== 'Shift' &&
-      event.key !== 'Control' &&
-      event.key !== 'Alt' &&
-      event.key !== 'Meta'
-    ) {
-      return;
-    }
-    const key = event.key as HintModifierKey;
-    if (!this.isActiveHintModifier(key)) {
-      return;
-    }
     event.preventDefault();
-    if (!isDown) {
-      this.clearOverlays();
-      return;
-    }
     if (event.repeat || !this.game.isStarted()) {
       return;
     }
+    if (this.game.isComplete() || this.game.isExploded()) {
+      return;
+    }
 
-    if (this.elements.enableSingleHintElement.checked && key === 'Shift') {
-      this.applySingleHintOverlay();
+    if (isHoldMode) {
+      // Switching to another hint key disengages any previous hold overlay.
+      this.activeToggledHint = undefined;
+      this.mobileHintsActive = false;
+      this.activeHoldHint = hintType;
+      this.clearOverlayDom();
+      this.applyHintType(hintType);
+      return;
     }
-    if (this.elements.enableInferencesElement.checked && key === 'Control') {
-      this.applyInferencesOverlay();
-    }
-    if (this.elements.enableProbabilitiesElement.checked && key === 'Alt') {
-      this.applyProbabilitiesOverlay();
+
+    // Toggle mode: pressing the active hint turns it off; pressing another switches.
+    this.activeHoldHint = undefined;
+    this.mobileHintsActive = false;
+    if (this.activeToggledHint === hintType) {
+      this.activeToggledHint = undefined;
+      this.clearOverlayDom();
+    } else {
+      this.activeToggledHint = hintType;
+      this.clearOverlayDom();
+      this.applyHintType(hintType);
     }
   }
 
@@ -143,15 +212,40 @@ export class HintController {
       'aria-pressed',
       String(this.mobileHintsActive),
     );
-    this.clearOverlays();
+    if (
+      this.activeToggledHint &&
+      (!this.isHintTypeEnabled(this.activeToggledHint) ||
+        this.elements.hintHoldModeElement.checked)
+    ) {
+      this.activeToggledHint = undefined;
+    }
+    if (
+      this.activeHoldHint &&
+      (!this.isHintTypeEnabled(this.activeHoldHint) ||
+        !this.elements.hintHoldModeElement.checked)
+    ) {
+      this.activeHoldHint = undefined;
+    }
+    if (!this.canShowHintOverlay()) {
+      // Keep already-rendered toggled hint DOM classes while an overlay (e.g.
+      // Share menu for PNG export) is open; clear everything else.
+      if (!this.activeToggledHint) {
+        this.clearOverlayDom();
+      }
+      return;
+    }
+    this.clearOverlayDom();
+    if (this.activeHoldHint) {
+      this.applyHintType(this.activeHoldHint);
+      return;
+    }
+    if (this.activeToggledHint) {
+      this.applyHintType(this.activeToggledHint);
+      return;
+    }
     if (
       !this.elements.mobileControlsElement.checked ||
-      !this.mobileHintsActive ||
-      this.callbacks.hasOpenOverlay() ||
-      this.elements.bodyElement.classList.contains('paused') ||
-      !this.game.isStarted() ||
-      this.game.isComplete() ||
-      this.game.isExploded()
+      !this.mobileHintsActive
     ) {
       return;
     }
@@ -194,7 +288,26 @@ export class HintController {
     }
   }
 
+  /**
+   * Clears transient hold-to-preview overlays (on window blur or opening a
+   * menu), while keeping any toggled hint visible so Share PNG exports capture
+   * it.
+   */
+  clearTransientOverlays(): void {
+    this.activeHoldHint = undefined;
+    if (this.activeToggledHint) {
+      return;
+    }
+    this.clearOverlayDom();
+  }
+
   clearOverlays(): void {
+    this.activeToggledHint = undefined;
+    this.activeHoldHint = undefined;
+    this.clearOverlayDom();
+  }
+
+  private clearOverlayDom(): void {
     this.overlayToken++;
     this.singleHintElems = [];
     this.probElems = [];

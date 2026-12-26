@@ -21,6 +21,7 @@ class CachedDecoder {
   private height?: number;
   private cellData?: KnownCell[];
   private cachedElapsedTime?: number;
+  private cachedStartPos?: {x: number; y: number};
 
   // The encoded board state
   private boardId?: string;
@@ -30,7 +31,16 @@ class CachedDecoder {
   constructor() {}
 
   encodeBoardState(boardState: KnownBoardState): EncodedBoardState {
-    const {width, height, cellData, elapsedTime: knownElapsedTime} = boardState;
+    const {
+      width,
+      height,
+      cellData,
+      elapsedTime: knownElapsedTime,
+      startPos,
+    } = boardState;
+    const startMatch =
+      startPos?.x === this.cachedStartPos?.x &&
+      startPos?.y === this.cachedStartPos?.y;
     let minesMatch = false;
     let cellsMatch = false;
     if (width === this.width && height === this.height) {
@@ -48,7 +58,8 @@ class CachedDecoder {
       }
     }
     const boardId = minesMatch ? this.boardId! : encodeBoardId(boardState);
-    const viewState = cellsMatch ? this.viewState : encodeViewState(boardState);
+    const viewState =
+      cellsMatch && startMatch ? this.viewState : encodeViewState(boardState);
     const elapsedTime =
       knownElapsedTime === this.cachedElapsedTime
         ? this.elapsedTime
@@ -58,6 +69,7 @@ class CachedDecoder {
     this.height = height;
     this.cellData = cellData;
     this.cachedElapsedTime = knownElapsedTime;
+    this.cachedStartPos = startPos ? {x: startPos.x, y: startPos.y} : undefined;
     this.boardId = boardId;
     this.viewState = viewState;
     this.elapsedTime = elapsedTime;

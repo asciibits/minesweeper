@@ -63,7 +63,7 @@ sw.addEventListener('fetch', (event: FetchEvent) => {
         if (cachedNav) return cachedNav;
       }
 
-      // Ignore query parameters (e.g. shared board_id/view URLs) when matching
+      // Ignore query parameters (e.g. shared board/view URLs) when matching
       // precached app shell assets.
       const cached = await cache.match(request, {ignoreSearch: true});
       if (cached) return cached;

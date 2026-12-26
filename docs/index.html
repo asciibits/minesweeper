@@ -1563,7 +1563,7 @@
             aria-expanded="false"
             aria-controls="hints_body"
             tabindex="-1"
-            title="Visual solver hints: single hint (Shift), all inferences (Ctrl), probabilities (Alt), and auto-flag (G)"
+            title="Visual solver hints: single hint (H), all inferences (I), probabilities (B), and auto-flag (G)"
           >
             <span class="settings_fold_toggle_label">Hints</span>
             <span class="settings_fold_chevron" aria-hidden="true">▸</span>
@@ -1577,7 +1577,7 @@
                 <label for="enable_single_hint" class="switch_label"
                   >Single hint</label
                 >
-                <span class="hint_key_label">Shift</span>
+                <span class="hint_key_label">H</span>
                 <input
                   type="checkbox"
                   id="enable_single_hint"
@@ -1594,7 +1594,7 @@
                 <label for="enable_inferences" class="switch_label"
                   >All inferences</label
                 >
-                <span class="hint_key_label">Ctrl</span>
+                <span class="hint_key_label">I</span>
                 <input
                   type="checkbox"
                   id="enable_inferences"
@@ -1611,7 +1611,7 @@
                 <label for="enable_probabilities" class="switch_label"
                   >Probabilities</label
                 >
-                <span class="hint_key_label">Alt</span>
+                <span class="hint_key_label">B</span>
                 <input
                   type="checkbox"
                   id="enable_probabilities"
@@ -1637,6 +1637,21 @@
                   tabindex="-1"
                 />
                 <label for="enable_auto_flag" class="switch"></label>
+              </div>
+              <div
+                class="no_guess_row hint_face_row"
+                title="Hold H, I, or B to preview hints instead of toggling them on and off"
+              >
+                <label for="hint_hold_mode" class="switch_label"
+                  >Hold to preview</label
+                >
+                <input
+                  type="checkbox"
+                  id="hint_hold_mode"
+                  class="switch_control"
+                  tabindex="-1"
+                />
+                <label for="hint_hold_mode" class="switch"></label>
               </div>
             </div>
           </div>

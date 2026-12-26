@@ -124,7 +124,7 @@ test.describe('Advanced flows & regressions', () => {
       const stateUrl = new URL(
         await page.evaluate(() => navigator.clipboard.readText()),
       );
-      expect(stateUrl.searchParams.get('timing')).toBeTruthy();
+      expect(stateUrl.searchParams.get('t')).toBeTruthy();
       await page.keyboard.press('Escape');
     }
 
@@ -228,7 +228,7 @@ test.describe('Advanced flows & regressions', () => {
     const c00 = page.locator('#minefield .cell[data-index="0"]');
     await c00.click();
     await expect(c00).toHaveClass(/\bmine\b/);
-    await expect(page).toHaveURL(/board_id=/);
+    await expect(page).toHaveURL(/[?&]b=/);
     await expect(page.locator('#mines_remaining')).toHaveText(/0\s*0\s*1/);
 
     // Place a wall at (1,0) via palette selection.
@@ -246,7 +246,8 @@ test.describe('Advanced flows & regressions', () => {
     const c55 = page.locator('#minefield .cell[data-index="50"]');
     await c55.click();
     await expect(c55).toHaveClass(/\bstart_hint\b/);
-    await expect(page).toHaveURL(/start=5%2C5|start=5,5/);
+    await expect(page).toHaveURL(/[?&]s=/);
+    await expect(page).not.toHaveURL(/[?&]start=/);
     await expect(page.locator('#board_stats')).toContainText(/No-Guess/i);
     await expect(page.locator('#board_stats')).toContainText(/Peak:/i);
 

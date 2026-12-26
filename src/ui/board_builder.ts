@@ -18,6 +18,7 @@ import {
   ViewCell,
   encodeBoardState,
   encodeHighlights,
+  encodeStartState,
   encodeView,
 } from '../minesweeper/minesweeper_storage.js';
 import {
@@ -26,6 +27,11 @@ import {
   syncPracticeUrlParam,
 } from './url_share_controller.js';
 import {formatProbabilityLabel} from './hint_controller.js';
+import {
+  computeBoardNavTarget,
+  computeVisiblePageRows,
+  isBoardNavKey,
+} from './board_keyboard_nav.js';
 import {
   AnalyzeBoardResponse,
   AnalyzeViewResponse,
@@ -427,6 +433,8 @@ export class BoardBuilderController {
     moved: boolean;
   };
   private selectionAnchor?: Position;
+  private selectionAutoScrollRaf?: number;
+  private selectionDragPointer?: {clientX: number; clientY: number};
   private clipboard?: {
     width: number;
     height: number;
@@ -1201,6 +1209,7 @@ export class BoardBuilderController {
       this.toastTimer = undefined;
     }
     this.clearTouchPressState();
+    this.stopSelectionAutoScroll();
     this.closeMobilePicker();
     this.selection = undefined;
     this.selectionDrag = undefined;
@@ -1588,28 +1597,31 @@ export class BoardBuilderController {
       return this.buildViewPlayableUrl();
     }
     const encoded = encodeBoardState(this.getKnownBoardState());
+    const startViewState =
+      !includeViewState && this.startPos
+        ? encodeStartState(this.width, this.height, this.startPos)
+        : undefined;
     const {url} = buildBoardUrl({
       href: this.win.location.href,
-      state: includeViewState ? encoded : {boardId: encoded.boardId},
+      state: includeViewState
+        ? encoded
+        : {boardId: encoded.boardId, viewState: startViewState},
       accumulatedElapsedTime: 0,
       builderMode: false,
     });
-    url.searchParams.delete('view');
-    if (!includeViewState && this.startPos) {
-      url.searchParams.set('start', `${this.startPos.x},${this.startPos.y}`);
-    }
+    url.searchParams.delete('v');
     this.applyHighlightParam(url);
     return url.toString();
   }
 
   buildViewPlayableUrl(): string {
     const url = new URL(this.win.location.href);
-    url.searchParams.delete('board_id');
-    url.searchParams.delete('view_state');
-    url.searchParams.delete('timing');
+    url.searchParams.delete('b');
+    url.searchParams.delete('s');
+    url.searchParams.delete('t');
     url.searchParams.delete('start');
     url.searchParams.delete('builder');
-    url.searchParams.set('view', encodeView(this.getViewBoardState()));
+    url.searchParams.set('v', encodeView(this.getViewBoardState()));
     this.applyHighlightParam(url);
     syncPracticeUrlParam(url, this.callbacks.getActivePracticeLevel());
     return url.toString();
@@ -1621,16 +1633,19 @@ export class BoardBuilderController {
       url.searchParams.set('builder', '1');
       return url.toString();
     }
-    const encoded = encodeBoardState(this.getKnownBoardState());
+    const boardState = this.getKnownBoardState();
+    if (this.startPos) {
+      boardState.startPos = this.startPos;
+    }
+    const encoded = encodeBoardState(boardState);
     const {url} = buildBoardUrl({
       href: this.win.location.href,
       state: encoded,
       accumulatedElapsedTime: 0,
       activePracticeLevel: this.callbacks.getActivePracticeLevel(),
       builderMode: true,
-      startPos: this.startPos,
     });
-    url.searchParams.delete('view');
+    url.searchParams.delete('v');
     this.applyHighlightParam(url);
     return url.toString();
   }
@@ -1639,9 +1654,9 @@ export class BoardBuilderController {
     const hlState = this.getHighlightBoardState();
     const encodedHl = hlState ? encodeHighlights(hlState) : undefined;
     if (encodedHl) {
-      url.searchParams.set('hl', encodedHl);
+      url.searchParams.set('h', encodedHl);
     } else {
-      url.searchParams.delete('hl');
+      url.searchParams.delete('h');
     }
   }
 
@@ -3467,41 +3482,15 @@ export class BoardBuilderController {
       return;
     }
     if (this.selectionMoveDrag) {
-      const el = this.win.document.elementFromPoint(e.clientX, e.clientY);
-      const idx = this.getCellIndexFromTarget(el);
-      if (idx < 0) return;
-      const x = idx % this.width;
-      const y = Math.floor(idx / this.width);
-      const md = this.selectionMoveDrag;
-      const dx = Math.max(-md.origSel.x0, x - md.startX);
-      const dy = Math.max(-md.origSel.y0, y - md.startY);
-      if (dx === md.curDx && dy === md.curDy) return;
-      md.curDx = dx;
-      md.curDy = dy;
-      if (!md.moved) {
-        md.moved = true;
-        this.body.classList.add('builder-selection-dragging');
-      }
-      this.setSelection({
-        x0: md.origSel.x0 + dx,
-        y0: md.origSel.y0 + dy,
-        x1: md.origSel.x1 + dx,
-        y1: md.origSel.y1 + dy,
-      });
+      this.selectionDragPointer = {clientX: e.clientX, clientY: e.clientY};
+      this.updateSelectionFromPointer(e.clientX, e.clientY);
+      this.scheduleSelectionAutoScroll();
       return;
     }
     if (this.selectionDrag) {
-      const el = this.win.document.elementFromPoint(e.clientX, e.clientY);
-      const idx = this.getCellIndexFromTarget(el);
-      if (idx < 0) return;
-      const x = idx % this.width;
-      const y = Math.floor(idx / this.width);
-      this.setSelection({
-        x0: Math.min(this.selectionDrag.anchorX, x),
-        y0: Math.min(this.selectionDrag.anchorY, y),
-        x1: Math.max(this.selectionDrag.anchorX, x),
-        y1: Math.max(this.selectionDrag.anchorY, y),
-      });
+      this.selectionDragPointer = {clientX: e.clientX, clientY: e.clientY};
+      this.updateSelectionFromPointer(e.clientX, e.clientY);
+      this.scheduleSelectionAutoScroll();
       return;
     }
     if (this.touchPressState && !this.dragState) {
@@ -3612,7 +3601,157 @@ export class BoardBuilderController {
     this.dragState.lastIndex = idx;
   }
 
+  private getCellCoordsFromPoint(
+    clientX: number,
+    clientY: number,
+  ): Position | undefined {
+    const el = this.win.document.elementFromPoint(clientX, clientY);
+    const idx = this.getCellIndexFromTarget(el);
+    if (idx >= 0) {
+      return {x: idx % this.width, y: Math.floor(idx / this.width)};
+    }
+    if (this.width <= 0 || this.height <= 0) {
+      return undefined;
+    }
+    const rect = this.gridEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return undefined;
+    }
+    const cellW = rect.width / this.width;
+    const cellH = rect.height / this.height;
+    const x = Math.max(
+      0,
+      Math.min(this.width - 1, Math.floor((clientX - rect.left) / cellW)),
+    );
+    const y = Math.max(
+      0,
+      Math.min(this.height - 1, Math.floor((clientY - rect.top) / cellH)),
+    );
+    return {x, y};
+  }
+
+  private updateSelectionFromPointer(clientX: number, clientY: number): void {
+    const coords = this.getCellCoordsFromPoint(clientX, clientY);
+    if (!coords) return;
+    const {x, y} = coords;
+    if (this.selectionMoveDrag) {
+      const md = this.selectionMoveDrag;
+      const dx = Math.max(-md.origSel.x0, x - md.startX);
+      const dy = Math.max(-md.origSel.y0, y - md.startY);
+      if (dx === md.curDx && dy === md.curDy) return;
+      md.curDx = dx;
+      md.curDy = dy;
+      if (!md.moved) {
+        md.moved = true;
+        this.body.classList.add('builder-selection-dragging');
+      }
+      this.setSelection({
+        x0: md.origSel.x0 + dx,
+        y0: md.origSel.y0 + dy,
+        x1: md.origSel.x1 + dx,
+        y1: md.origSel.y1 + dy,
+      });
+      return;
+    }
+    if (this.selectionDrag) {
+      this.setSelection({
+        x0: Math.min(this.selectionDrag.anchorX, x),
+        y0: Math.min(this.selectionDrag.anchorY, y),
+        x1: Math.max(this.selectionDrag.anchorX, x),
+        y1: Math.max(this.selectionDrag.anchorY, y),
+      });
+    }
+  }
+
+  private computeAutoScrollDelta(
+    pointerPos: number,
+    minEdge: number,
+    maxEdge: number,
+  ): number {
+    const margin = 36;
+    const minSpeed = 4;
+    const maxSpeed = 24;
+    if (pointerPos < minEdge + margin) {
+      const ratio = Math.min(
+        1,
+        Math.max(0, (minEdge + margin - pointerPos) / margin),
+      );
+      return -Math.round(minSpeed + ratio * (maxSpeed - minSpeed));
+    }
+    if (pointerPos > maxEdge - margin) {
+      const ratio = Math.min(
+        1,
+        Math.max(0, (pointerPos - (maxEdge - margin)) / margin),
+      );
+      return Math.round(minSpeed + ratio * (maxSpeed - minSpeed));
+    }
+    return 0;
+  }
+
+  private scheduleSelectionAutoScroll(): void {
+    if (this.selectionAutoScrollRaf !== undefined) return;
+    const step = () => {
+      this.selectionAutoScrollRaf = undefined;
+      if (
+        (!this.selectionDrag && !this.selectionMoveDrag) ||
+        !this.selectionDragPointer
+      ) {
+        return;
+      }
+      const {clientX, clientY} = this.selectionDragPointer;
+      const scrollEl = this.gridEl.closest(
+        '.minefield_scroll',
+      ) as HTMLElement | null;
+      const rect = scrollEl?.getBoundingClientRect();
+      const leftBound = Math.max(0, rect?.left ?? 0);
+      const rightBound = Math.min(
+        this.win.innerWidth,
+        rect?.right ?? this.win.innerWidth,
+      );
+      const topBound = Math.max(0, rect?.top ?? 0);
+      const bottomBound = Math.min(
+        this.win.innerHeight,
+        rect?.bottom ?? this.win.innerHeight,
+      );
+
+      const dx = this.computeAutoScrollDelta(clientX, leftBound, rightBound);
+      const dy = this.computeAutoScrollDelta(clientY, topBound, bottomBound);
+      if (dx === 0 && dy === 0) {
+        return;
+      }
+      let scrolled = false;
+      if (scrollEl) {
+        const prevLeft = scrollEl.scrollLeft;
+        const prevTop = scrollEl.scrollTop;
+        scrollEl.scrollLeft += dx;
+        scrollEl.scrollTop += dy;
+        scrolled =
+          scrollEl.scrollLeft !== prevLeft || scrollEl.scrollTop !== prevTop;
+      }
+      if (!scrolled) {
+        const prevX = this.win.scrollX;
+        const prevY = this.win.scrollY;
+        this.win.scrollBy(dx, dy);
+        scrolled = this.win.scrollX !== prevX || this.win.scrollY !== prevY;
+      }
+      if (scrolled) {
+        this.updateSelectionFromPointer(clientX, clientY);
+        this.selectionAutoScrollRaf = this.win.requestAnimationFrame(step);
+      }
+    };
+    this.selectionAutoScrollRaf = this.win.requestAnimationFrame(step);
+  }
+
+  private stopSelectionAutoScroll(): void {
+    if (this.selectionAutoScrollRaf !== undefined) {
+      this.win.cancelAnimationFrame(this.selectionAutoScrollRaf);
+      this.selectionAutoScrollRaf = undefined;
+    }
+    this.selectionDragPointer = undefined;
+  }
+
   private finishDrag(): void {
+    this.stopSelectionAutoScroll();
     this.selectionDrag = undefined;
     this.body.classList.remove('builder-selecting');
     if (this.selectionMoveDrag) {
@@ -3983,21 +4122,11 @@ export class BoardBuilderController {
   private handleGridKeyDown(e: KeyboardEvent): void {
     const idx = this.getCellIndexFromTarget(e.target);
     if (idx < 0) return;
-    let x = idx % this.width;
-    let y = Math.floor(idx / this.width);
+    if (isBoardNavKey(e.key) && !e.altKey && !e.metaKey) {
+      this.handleBoardNavKey(e, idx);
+      return;
+    }
     switch (e.key) {
-      case 'ArrowUp':
-        y = Math.max(0, y - 1);
-        break;
-      case 'ArrowDown':
-        y = Math.min(this.height - 1, y + 1);
-        break;
-      case 'ArrowLeft':
-        x = Math.max(0, x - 1);
-        break;
-      case 'ArrowRight':
-        x = Math.min(this.width - 1, x + 1);
-        break;
       case ' ':
       case 'Enter': {
         e.preventDefault();
@@ -4059,13 +4188,52 @@ export class BoardBuilderController {
         return;
       }
     }
+  }
+
+  private getBuilderNavToken(x: number, y: number): string {
+    const i = y * this.width + x;
+    if (this.highlightModeActive) {
+      const hl = this.highlightCells[i];
+      return `${hl?.primary ?? ''}:${hl?.secondary ?? ''}`;
+    }
+    if (this.mode === 'VIEW') {
+      const cell = this.viewCells[i];
+      return cell.kind === 'opened'
+        ? `opened:${cell.adjacentMines}`
+        : cell.kind;
+    }
+    const cell = this.cellData[i];
+    if (cell.isWall) return 'wall';
+    if (cell.isMine) return 'mine';
+    if (cell.openState === OpenState.FLAGGED) return 'flag';
+    if (cell.openState === OpenState.OPENED) {
+      return `open:${this.countAdjacentMines(x, y)}`;
+    }
+    return 'closed';
+  }
+
+  private handleBoardNavKey(e: KeyboardEvent, idx: number): void {
     e.preventDefault();
+    const curX = idx % this.width;
+    const curY = Math.floor(idx / this.width);
+    const {x, y} = computeBoardNavTarget({
+      width: this.width,
+      height: this.height,
+      x: curX,
+      y: curY,
+      key: e.key as Parameters<typeof computeBoardNavTarget>[0]['key'],
+      ctrlKey: e.ctrlKey || e.metaKey,
+      shiftKey: e.shiftKey,
+      pageRows: computeVisiblePageRows(
+        this.gridEl.closest('.minefield_scroll'),
+        this.cellElements[idx],
+        this.win,
+      ),
+      getToken: (cx, cy) => this.getBuilderNavToken(cx, cy),
+    });
     const nextIdx = y * this.width + x;
     if (e.shiftKey) {
-      const anchor = this.selectionAnchor ?? {
-        x: idx % this.width,
-        y: Math.floor(idx / this.width),
-      };
+      const anchor = this.selectionAnchor ?? {x: curX, y: curY};
       this.selectionAnchor = anchor;
       this.setSelection({
         x0: Math.min(anchor.x, x),
@@ -4078,7 +4246,9 @@ export class BoardBuilderController {
       this.setSelection(undefined);
     }
     this.setFocusedIndex(nextIdx);
-    this.cellElements[nextIdx]?.focus();
+    const nextEl = this.cellElements[nextIdx];
+    nextEl?.focus();
+    nextEl?.scrollIntoView({block: 'nearest', inline: 'nearest'});
   }
 
   private handleGlobalKeyDown(e: KeyboardEvent): void {
@@ -4135,6 +4305,16 @@ export class BoardBuilderController {
     ) {
       e.preventDefault();
       this.setSelection(undefined);
+      return;
+    }
+    if (
+      (target === this.body || target === this.win.document.documentElement) &&
+      !this.callbacks.hasOpenOverlay() &&
+      !e.altKey &&
+      !e.metaKey &&
+      isBoardNavKey(e.key)
+    ) {
+      this.handleBoardNavKey(e, this.focusedIndex);
       return;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -4195,6 +4375,7 @@ export class BoardBuilderController {
 
   private clearSelectionState(): void {
     this.clearTouchPressState();
+    this.stopSelectionAutoScroll();
     this.closeMobilePicker();
     this.closeSelectionMenu();
     this.selection = undefined;
@@ -5141,18 +5322,34 @@ export class BoardBuilderController {
 
     if (diagStatus === 'contradiction' && conflicts.length > 0) {
       const totalCells = this.invalidCellIndices.size;
-      const hasWitness = this.invalidWitnessIndices.size > 0;
+      const witnessCount = this.invalidWitnessIndices.size;
+      const mineCount = this.invalidMineIndices.size;
+      const dashedCount = Math.max(0, totalCells - witnessCount - mineCount);
+      const hasWitness = witnessCount > 0;
       const hasMore = conflicts.some(c => c.hasAdditionalConflicts);
       const anyNonMinimal = conflicts.some(c => !c.isMinimal);
       const moreNote = hasMore ? ' · more conflicts remain' : '';
+      const otherParts: string[] = [];
+      if (mineCount > 0) {
+        otherParts.push(
+          `the ${mineCount} suspect mine${mineCount === 1 ? '' : 's'}`,
+        );
+      }
+      if (dashedCount > 0) {
+        otherParts.push(
+          mineCount > 0
+            ? `${dashedCount} dashed cell${dashedCount === 1 ? '' : 's'}`
+            : 'the dashed cells',
+        );
+      }
+      const otherSummary = otherParts.join(' and ');
       if (anyNonMinimal) {
         if (suppressedUnshrunk) {
-          const wCount = this.invalidWitnessIndices.size;
           const minNote = msg.needsPhase2
             ? ' (minimizing…)'
             : ' (minimization timed out)';
           this.boardStatsEl.textContent =
-            `Invalid · Conflict at ${wCount} bold cell${wCount === 1 ? '' : 's'} — verify ${wCount === 1 ? 'it' : 'them'} first${minNote}${moreNote}` +
+            `Invalid · Conflict at ${witnessCount} bold cell${witnessCount === 1 ? '' : 's'} — verify ${witnessCount === 1 ? 'it' : 'them'} first${minNote}${moreNote}` +
             suffix;
         } else {
           const minNote = msg.needsPhase2 ? ' (minimizing…)' : ' (partial)';
@@ -5162,13 +5359,13 @@ export class BoardBuilderController {
         }
       } else if (conflicts.length === 1) {
         this.boardStatsEl.textContent = hasWitness
-          ? `Invalid · Conflict culminates at bold cell (${totalCells} cell${totalCells === 1 ? '' : 's'} total) — check it first, then the dashed cells${moreNote}` +
+          ? `Invalid · Conflict culminates at bold cell (${totalCells} cell${totalCells === 1 ? '' : 's'} total)${otherSummary ? ` — check it first, then ${otherSummary}` : ''}${moreNote}` +
             suffix
-          : `Invalid · These ${totalCells} cell${totalCells === 1 ? '' : 's'} conflict — change or clear at least one${moreNote}` +
+          : `Invalid · These ${totalCells} cell${totalCells === 1 ? '' : 's'} conflict${mineCount > 0 ? ` (including ${mineCount} suspect mine${mineCount === 1 ? '' : 's'})` : ''} — change or clear at least one${moreNote}` +
             suffix;
       } else {
         this.boardStatsEl.textContent =
-          `Invalid · ${conflicts.length} separate conflicts (${totalCells} cells)${hasWitness ? ' — start with the bold cell(s)' : ''}${moreNote}` +
+          `Invalid · ${conflicts.length} separate conflicts (${totalCells} cells${mineCount > 0 ? `, ${mineCount} suspect mine${mineCount === 1 ? '' : 's'}` : ''})${hasWitness ? ' — start with the bold cell(s)' : ''}${moreNote}` +
           suffix;
       }
     } else if (diagStatus === 'global_mine_count') {

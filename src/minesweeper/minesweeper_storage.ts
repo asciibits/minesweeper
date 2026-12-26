@@ -1,4 +1,68 @@
-import {Bit, BitSetWriter} from '../util/io.js';
+/**
+ * # URL / Storage Encodings (V0 — FROZEN)
+ *
+ * Every versioned encoder wraps its payload in `VersionedCoder` (a 3-bit
+ * `BitExtendedCoder(2)` header). V0 is locked in — DO NOT change any bit
+ * layout, probability table, prior, or coder parameter in a V0 class, because
+ * even a 1e-6 probability shift silently corrupts existing URLs. To evolve a
+ * format, add a new coder class and append it to the `VersionedCoder` array.
+ *
+ * Wire formats (all wrapped in Base64URL after arithmetic coding):
+ *
+ * - `b=` (`MINE_BOARD_CODER`, V0):
+ *
+ *   1. `DimensionCoder` (2-bit preset code; custom adds delta-coded `height`,
+ *        `width`).
+ *   2. `wallCount + 1` via `BitExtendedCoder(0)`.
+ *   3. `MineCountCoder` (1-bit standard shortcut or delta from `20%`).
+ *   4. Row-major `{safe, mine, wall}` via `boardCellModel` with exact remaining
+ *        counts.
+ * - `s=` (`ViewStateCoder`, V0):
+ *
+ *   1. `OptionalCoder` (`pPresent = 0.05`) for optional start header: `hasState` (1
+ *        bit at `0.5`) + `NumberCoder(width * height)` (`y * width + x`). When
+ *        absent, `hasState` is implicitly `true` (so `s=` is omitted if both
+ *        absent).
+ *   2. When `hasState`: `OpenStateCoder`:
+ *
+ *        - `MineTallyCoder`: `opened`, `openMines+1`, `flags`, `wrongFlags+1`,
+ *                 `closedInOpenGroup+1`.
+ *        - When `closedInOpenGroup === 0`, 8-connected zero-mine components force
+ *                 all-open or all-unopened propagation.
+ *        - Row-major `{CLOSED, OPENED, FLAGGED}` conditioned on `isMine`, causal
+ *                 4-neighbor `exploredMask` (`W, N, NW, NE`), and 3-tier
+ *                 `flagRatio` logit tables (`SAFE_LOGIT_*`, `MINE_LOGIT_*`).
+ * - `v=` (`VIEW_CODER`, V0):
+ *
+ *   1. `DimensionCoder`, `walls+1`, `exposedMines+1` (`BitExtendedCoder(0)`),
+ *        `MineCountCoder`.
+ *   2. Shared Pass 1 (`encodePass1` / `decodePass1`): `opened`, `flags`, then
+ *        row-major `{wall, exposedMine, closed, opened, flag}` using `P1_EXP_*`
+ *        (smoothly dampened by `1 - mineFrac²`) and `P1_FLG_*`.
+ *   3. 1-bit mode flag (`0.5`):
+ *
+ *        - `1` (valid board ignoring flags, 2p+FM): `mF` + `closedFrontier` mine subset,
+ *                 plus `wrongFlags+1` + `flagged` wrong-flag subset when `flags
+ *                 > 0`.
+ *        - `0` (invalid fallback): `inconsistentCount+1` + row-major revealed numbers
+ *                 `0..8` conditioned on all 8 neighbors via
+ *                 `CausalConstraintTracker`.
+ * - `h=` (`HighlightCoder`, V0 — no dimensions; supplied by `b=`/`v=`):
+ *
+ *   1. `primaryTotal - 1` via `BitExtendedCoder(3)`.
+ *   2. `secondaryTotal` via `OptionalCoder(NumberCoder(primaryTotal), 0.2)`.
+ *   3. Descending `(color, count)` tables (colors without replacement; counts
+ *        bounded by `min(remaining, prevCount)`).
+ *   4. Factorized cell stream: `isShaded` -> `primary` -> `hasSecondary` ->
+ *        `secondary` (excluding `primary` via `setWeight(..., 0)`).
+ * - `t=` (`TIMING_CODER`, unversioned): `hasElapsed` (`p=0.25`) +
+ *   `BitExtendedCoder(20)`, then `isRunning` (`p=0.75`)
+ *
+ *   - Zigzag delta from `START_TIME_EPOCH_MS` via `BitExtendedCoder(36)`.
+ */
+
+import {BitSetWriter} from '../util/io.js';
+import {Cell, Dimensions, MineField, Point} from 'minesweeper_solver_wasm';
 import {DeltaCoder} from '../util/storage.js';
 import {assert} from '../util/assert.js';
 import {
@@ -9,6 +73,7 @@ import {
   ArithmeticValueCoder,
   BitExtendedCoder,
   NumberCoder,
+  OptionalCoder,
   decodeValue,
   encodeValueToBitSet,
 } from '../util/compression/arithmetic.js';
@@ -29,6 +94,9 @@ export interface KnownBoardState {
 
   /** The elapsed time, if known. */
   elapsedTime?: number;
+
+  /** Optional highlighted opening cell (encoded inside `s=`). */
+  startPos?: {x: number; y: number};
 }
 
 /** The contents of a cell in a "known" game. */
@@ -66,6 +134,7 @@ export interface EncodedBoardState {
    * - Open cells
    * - Flagged cells
    * - Closed cells
+   * - Optional opening start coordinate
    */
   viewState?: string;
 
@@ -79,27 +148,127 @@ export function encodeBoardId(boardInfo: KnownBoardState): string {
   );
 }
 
+interface ViewStatePayload {
+  openState?: OpenState[];
+  startPos?: {x: number; y: number};
+}
+
+class ViewStateCoder implements ArithmeticValueCoder<ViewStatePayload> {
+  private readonly openStateCoder: OpenStateCoder;
+  private readonly startHeaderCoder: OptionalCoder<{
+    hasState: boolean;
+    startPos: {x: number; y: number};
+  }>;
+
+  constructor(
+    width: number,
+    height: number,
+    mines: boolean[],
+    walls: boolean[] = [],
+  ) {
+    this.openStateCoder = new OpenStateCoder(width, height, mines, walls);
+    const totalCells = width * height;
+    // Low prior (5%) keeps state-only URLs essentially free (+0.074 bits).
+    this.startHeaderCoder = new OptionalCoder(
+      {
+        encodeValue: (hdr, encoder) => {
+          encoder.encodeBit(0.5, hdr.hasState ? 1 : 0);
+          new NumberCoder(totalCells).encodeValue(
+            hdr.startPos.y * width + hdr.startPos.x,
+            encoder,
+          );
+        },
+        decodeValue: decoder => {
+          const hasState = decoder.decodeBit(0.5) === 1;
+          const startIndex = new NumberCoder(totalCells).decodeValue(decoder);
+          return {
+            hasState,
+            startPos: {
+              x: startIndex % width,
+              y: Math.floor(startIndex / width),
+            },
+          };
+        },
+      },
+      0.05,
+    );
+  }
+
+  encodeValue(value: ViewStatePayload, encoder: ArithmeticEncoder): void {
+    const hasState = value.openState !== undefined;
+    this.startHeaderCoder.encodeValue(
+      value.startPos ? {hasState, startPos: value.startPos} : undefined,
+      encoder,
+    );
+    if (hasState) {
+      this.openStateCoder.encodeValue(value.openState!, encoder);
+    }
+  }
+
+  decodeValue(decoder: ArithmeticDecoder): ViewStatePayload {
+    const hdr = this.startHeaderCoder.decodeValue(decoder);
+    const hasState = hdr ? hdr.hasState : true;
+    const openState = hasState
+      ? this.openStateCoder.decodeValue(decoder)
+      : undefined;
+    return {openState, startPos: hdr?.startPos};
+  }
+}
+
 export function encodeViewState(
   boardInfo: KnownBoardState,
 ): string | undefined {
-  let hasData = false;
+  let hasState = false;
   const openState: OpenState[] = [];
   for (const cell of boardInfo.cellData) {
     const state = cell.isWall
       ? OpenState.CLOSED
       : (cell.openState ?? OpenState.CLOSED);
-    hasData ||= state !== OpenState.CLOSED;
+    hasState ||= state !== OpenState.CLOSED;
     openState.push(state);
   }
-  if (!hasData) {
+  const sp = boardInfo.startPos;
+  const startPos =
+    sp &&
+    sp.x >= 0 &&
+    sp.x < boardInfo.width &&
+    sp.y >= 0 &&
+    sp.y < boardInfo.height
+      ? {x: sp.x, y: sp.y}
+      : undefined;
+  if (!hasState && !startPos) {
     return undefined;
   }
-  const mines = boardInfo.cellData.map(c => c.isMine && !c.isWall);
-  const walls = boardInfo.cellData.map(c => !!c.isWall);
+  const mines = hasState
+    ? boardInfo.cellData.map(c => c.isMine && !c.isWall)
+    : [];
+  const walls = hasState ? boardInfo.cellData.map(c => !!c.isWall) : [];
   const coder = new VersionedCoder([
-    new OpenStateCoder(boardInfo.width, boardInfo.height, mines, walls),
+    new ViewStateCoder(boardInfo.width, boardInfo.height, mines, walls),
   ]);
-  return encodeBase64(encodeValueToBitSet(openState, coder).toReader());
+  const payload: ViewStatePayload = {
+    openState: hasState ? openState : undefined,
+    startPos,
+  };
+  return encodeBase64(encodeValueToBitSet(payload, coder).toReader());
+}
+
+/** Encodes only a start coordinate into the `s=` format (no cell open states). */
+export function encodeStartState(
+  width: number,
+  height: number,
+  startPos: {x: number; y: number},
+): string | undefined {
+  if (
+    startPos.x < 0 ||
+    startPos.x >= width ||
+    startPos.y < 0 ||
+    startPos.y >= height
+  ) {
+    return undefined;
+  }
+  const coder = new VersionedCoder([new ViewStateCoder(width, height, [], [])]);
+  return encodeBase64(encodeValueToBitSet({startPos}, coder).toReader());
 }
 
 /**
@@ -139,6 +308,11 @@ const START_TIME_EPOCH_MS = Date.UTC(2030, 0, 1);
 const START_TIME_CODER = new BitExtendedCoder(36).asBigintCoder();
 const ELAPSED_TIME_CODER = new BitExtendedCoder(20);
 
+/**
+ * Encodes game timing (`accumulatedElapsedTime` and optional running
+ * `startTime` relative to `START_TIME_EPOCH_MS` via zigzag encoding).
+ * Unversioned — treat as V0-frozen.
+ */
 class TimingCoder implements ArithmeticValueCoder<TimingInfo> {
   encodeValue(value: TimingInfo, encoder: ArithmeticEncoder): void {
     const elapsed = Math.max(0, Math.trunc(value.accumulatedElapsedTime));
@@ -236,16 +410,18 @@ export function decodeViewState(
   const mines = boardInfo.cellData.map(c => c.isMine && !c.isWall);
   const walls = boardInfo.cellData.map(c => !!c.isWall);
   const coder = new VersionedCoder([
-    new OpenStateCoder(boardInfo.width, boardInfo.height, mines, walls),
+    new ViewStateCoder(boardInfo.width, boardInfo.height, mines, walls),
   ]);
-  const openState: OpenState[] = decodeValue(
-    decodeBase64(viewState).bitset.toReader(),
-    coder,
-  );
-  for (let i = 0; i < openState.length; i++) {
-    boardInfo.cellData[i].openState = boardInfo.cellData[i].isWall
-      ? OpenState.CLOSED
-      : openState[i];
+  const payload = decodeValue(decodeBase64(viewState).bitset.toReader(), coder);
+  if (payload.openState) {
+    for (let i = 0; i < payload.openState.length; i++) {
+      boardInfo.cellData[i].openState = boardInfo.cellData[i].isWall
+        ? OpenState.CLOSED
+        : payload.openState[i];
+    }
+  }
+  if (payload.startPos) {
+    boardInfo.startPos = payload.startPos;
   }
 }
 
@@ -279,7 +455,12 @@ export function assertBoardState(
       typeof state.height === 'number' &&
       typeof state.width === 'number' &&
       Array.isArray(state.cellData) &&
-      state.cellData.length === state.height * state.width,
+      state.cellData.length === state.height * state.width &&
+      (state.startPos === undefined ||
+        (typeof state.startPos === 'object' &&
+          !!state.startPos &&
+          typeof state.startPos.x === 'number' &&
+          typeof state.startPos.y === 'number')),
     'Invalid Board State: ' + JSON.stringify(boardState),
   );
 }
@@ -298,6 +479,11 @@ export function assertEncodedBoardState(
   );
 }
 
+/**
+ * Encodes board dimensions with 2-bit codes for Expert (`30×16`), Intermediate
+ * (`16×16`), and Beginner (`9×9`), or `00` followed by `height - 1` and
+ * delta-coded `width` relative to `height`. V0-frozen.
+ */
 class DimensionCoder implements ArithmeticValueCoder<Dimension> {
   private static readonly valueCoder = new BitExtendedCoder(4);
 
@@ -363,6 +549,11 @@ class DimensionCoder implements ArithmeticValueCoder<Dimension> {
   }
 }
 
+/**
+ * Encodes mine count: for standard presets, a 1-bit flag selects the default
+ * count (`99`/`40`/`10`); otherwise delta-encodes relative to
+ * `expectedMineCount` (`20%` of cells for custom boards). V0-frozen.
+ */
 class MineCountCoder implements ArithmeticValueCoder<number> {
   private readonly standardBoardSize: boolean;
   private readonly expectedMineCount: number;
@@ -443,6 +634,23 @@ function boardCellModel(
   ]);
 }
 
+/**
+ * Shared flag-count coder used by both `MineTallyCoder` (`s=`) and `ViewCoder`
+ * (`v=`). Sized from the bit length of `mineCount` so small boards stay tight
+ * while still allowing over-flagging via `BitExtendedCoder`.
+ */
+function makeFlagCountCoder(mineCount: number): BitExtendedCoder {
+  return new BitExtendedCoder(
+    Math.max(32 - Math.clz32(Math.max(mineCount, 1)) - 1, 1),
+  );
+}
+
+/**
+ * Encodes the up-front aggregate counts for `OpenStateCoder`. Small
+ * rare-nonzero counters (`openMines`, `wrongFlags`, `closedInOpenGroup`) use
+ * `BitExtendedCoder(0)` offset by `+1` so `0` costs 1 bit and tiny positive
+ * values stay compact. V0-frozen.
+ */
 class MineTallyCoder implements ArithmeticValueCoder<MineTally> {
   private readonly cellCount: number;
 
@@ -460,9 +668,7 @@ class MineTallyCoder implements ArithmeticValueCoder<MineTally> {
 
     // Use a fixed-size number coder for the open count
     this.openCountCoder = new NumberCoder(this.cellCount + 1);
-    this.flagCountCoder = new BitExtendedCoder(
-      Math.max(32 - Math.clz32(Math.max(this.mineCount, 1)) - 1, 1),
-    );
+    this.flagCountCoder = makeFlagCountCoder(this.mineCount);
     this.openMineCountCoder =
       this.wrongFlagCountCoder =
       this.closedInOpenGroupCoder =
@@ -501,8 +707,18 @@ class MineTallyCoder implements ArithmeticValueCoder<MineTally> {
   }
 }
 
+/**
+ * Encodes per-cell `{CLOSED, OPENED, FLAGGED}` states given a known minefield
+ * and wall mask (used inside `s=`). Decrements exact remaining `MineTally`
+ * counts as it scans row-major, applies causal 4-neighbor logit shifts (`W, N,
+ * NW, NE`), and propagates 8-connected zero-mine components when
+ * `closedInOpenGroup === 0`. V0-frozen.
+ */
 class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
   private readonly tallyCoder: MineTallyCoder;
+  private readonly isZeroMine: boolean[];
+  private readonly zeroCompId: Int32Array;
+  private readonly zeroCompCount: number;
 
   constructor(
     private readonly width: number,
@@ -518,60 +734,92 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
       if (mines[i]) mineCount++;
     }
     this.tallyCoder = new MineTallyCoder(playableCellCount, mineCount);
+    this.isZeroMine = new Array<boolean>(width * height).fill(false);
+    let idx = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, idx++) {
+        if (!walls[idx] && !mines[idx] && this.computeIsZeroMine(x, y)) {
+          this.isZeroMine[idx] = true;
+        }
+      }
+    }
+    const {compId, compCount} = computeZeroComponents(
+      width,
+      height,
+      this.isZeroMine,
+    );
+    this.zeroCompId = compId;
+    this.zeroCompCount = compCount;
   }
 
   encodeValue(cells: OpenState[], encoder: ArithmeticEncoder) {
     trace('[OpenStateCoder.encodeValue] encoding: %o', cells);
-    const tally = generateTally(this.mines, cells, this.walls);
+    const tally = this.generateOpenTally(cells);
     this.tallyCoder.encodeValue(tally, encoder);
+
+    // When no closed/flagged cell touches any opened zero (all 8 directions),
+    // every 8-connected zero-mine component is all-opened or all-unopened.
+    const useZeroComponents = tally.closedInOpenGroup === 0;
+    const compState = useZeroComponents
+      ? new Int8Array(this.zeroCompCount)
+      : undefined;
 
     // flagRatio indicates the flagging style of game-play... a value near or
     // greater than 1 indicates 'full-flag', a value near zero indicates
     // 'no-flag', while a value in the middle indicates 'efficiency'.
-    const flagRatio =
-      tally.mines === 0
-        ? 1.0
-        : tally.cells === tally.mines
-          ? 0.0
-          : tally.opened === 0
-            ? 0.0
-            : tally.flags /
-              tally.mines /
-              (tally.opened / (tally.cells - tally.mines));
+    const flagRatio = computeFlagRatio(
+      tally.cells,
+      tally.mines,
+      tally.opened,
+      tally.flags,
+    );
 
     let i = 0;
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++, i++) {
         if (this.walls[i]) continue;
-        const left = this.left(cells, this.mines, x, y);
-        const up = this.up(cells, this.mines, x, y);
         const isMine = this.mines[i];
-        const isInOpenGroup = false;
+        const isInOpenGroup = this.hasPrevOpenedZero(cells, x, y);
+        const exploredMask = computeExploredMask(
+          this.width,
+          this.height,
+          x,
+          y,
+          ni => !this.walls[ni] && cells[ni] !== OpenState.CLOSED,
+        );
+        const {forceOpen, forceClosed} = compState
+          ? this.zeroComponentHint(compState, i, x, y)
+          : {forceOpen: false, forceClosed: false};
 
         const {pOpen, pFlag} = pOpenState(
-          [left, up].filter((n): n is KnownCell => !!n),
+          exploredMask,
           isMine,
-          isInOpenGroup,
+          isInOpenGroup || forceOpen,
           tally,
           flagRatio,
+          forceClosed,
         );
         const cellState = cells[i] ?? OpenState.CLOSED;
 
         trace('[OpenStateCoder.encodeValue] encoding cell: %o', () => ({
           cellState,
-          left,
-          up,
+          exploredMask,
           x,
           y,
           isMine,
           isInOpenGroup,
+          forceOpen,
+          forceClosed,
           flagRatio,
           pOpen,
           pFlag,
         }));
         encodeOpenState(cellState, pOpen, pFlag, encoder);
 
-        updateTally(tally, isMine, cells[i], isInOpenGroup, -1);
+        if (compState) {
+          this.updateZeroComponentState(compState, i, x, y, cellState);
+        }
+        updateTally(tally, isMine, cellState, isInOpenGroup, -1);
       }
     }
   }
@@ -580,16 +828,16 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
     const cells: OpenState[] = [];
 
     const tally = this.tallyCoder.decodeValue(decoder);
-    const flagRatio =
-      tally.mines === 0
-        ? 1.0
-        : tally.cells === tally.mines
-          ? 0.0
-          : tally.opened === 0
-            ? 0.0
-            : tally.flags /
-              tally.mines /
-              (tally.opened / (tally.cells - tally.mines));
+    const useZeroComponents = tally.closedInOpenGroup === 0;
+    const compState = useZeroComponents
+      ? new Int8Array(this.zeroCompCount)
+      : undefined;
+    const flagRatio = computeFlagRatio(
+      tally.cells,
+      tally.mines,
+      tally.opened,
+      tally.flags,
+    );
 
     let i = 0;
     for (let y = 0; y < this.height; y++) {
@@ -598,58 +846,168 @@ class OpenStateCoder implements ArithmeticValueCoder<OpenState[]> {
           cells.push(OpenState.CLOSED);
           continue;
         }
-        const left = this.left(cells, this.mines, x, y);
-        const up = this.up(cells, this.mines, x, y);
-
         const isMine = this.mines[i];
-        const isInOpenGroup = false;
+        const isInOpenGroup = this.hasPrevOpenedZero(cells, x, y);
+        const exploredMask = computeExploredMask(
+          this.width,
+          this.height,
+          x,
+          y,
+          ni => !this.walls[ni] && cells[ni] !== OpenState.CLOSED,
+        );
+        const {forceOpen, forceClosed} = compState
+          ? this.zeroComponentHint(compState, i, x, y)
+          : {forceOpen: false, forceClosed: false};
 
         const {pOpen, pFlag} = pOpenState(
-          [left, up].filter((n): n is KnownCell => !!n),
+          exploredMask,
           isMine,
-          isInOpenGroup,
+          isInOpenGroup || forceOpen,
           tally,
           flagRatio,
+          forceClosed,
         );
         const cellState = decodeOpenState(pOpen, pFlag, decoder);
         cells.push(cellState);
 
+        if (compState) {
+          this.updateZeroComponentState(compState, i, x, y, cellState);
+        }
         updateTally(tally, isMine, cellState, isInOpenGroup, -1);
       }
     }
     return cells;
   }
 
-  private neighbor(
+  private generateOpenTally(cells: OpenState[]): MineTally {
+    const tally: MineTally = {
+      flags: 0,
+      opened: 0,
+      wrongFlags: 0,
+      openMines: 0,
+      mines: 0,
+      cells: 0,
+      closedInOpenGroup: 0,
+    };
+    let i = 0;
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++, i++) {
+        if (this.walls[i]) continue;
+        // Count across all 8 directions so closedInOpenGroup === 0 guarantees
+        // every 8-connected zero-mine component is wholly opened or unopened.
+        const isInOpenGroup = this.hasOpenedZero(cells, x, y, ALL_OFFSETS);
+        updateTally(tally, this.mines[i], cells[i], isInOpenGroup, 1);
+      }
+    }
+    return tally;
+  }
+
+  private computeIsZeroMine(x: number, y: number): boolean {
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= this.height) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= this.width) continue;
+        const ni = ny * this.width + nx;
+        if (!this.walls[ni] && this.mines[ni]) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private hasOpenedZero(
     cells: OpenState[],
-    mines: boolean[],
     x: number,
     y: number,
-    dx: number,
-    dy: number,
-  ): KnownCell | undefined {
-    const nx = x + dx;
-    const ny = y + dy;
-    if (nx < 0 || nx >= this.width || ny < 0 || ny >= this.height) {
-      return undefined;
-    }
-    const ni = ny * this.width + nx;
-    if (this.walls[ni]) {
-      return undefined;
-    }
-    return {
-      isMine: mines[ni],
-      openState: cells[ni],
-    };
+    offsets: ReadonlyArray<readonly [number, number]>,
+  ): boolean {
+    return hasMatchingNeighbor(
+      this.width,
+      this.height,
+      x,
+      y,
+      ni =>
+        !this.walls[ni] &&
+        cells[ni] === OpenState.OPENED &&
+        this.isZeroMine[ni],
+      offsets,
+    );
   }
-  private left(cells: OpenState[], mines: boolean[], x: number, y: number) {
-    return this.neighbor(cells, mines, x, y, -1, 0);
+
+  private hasPrevOpenedZero(cells: OpenState[], x: number, y: number): boolean {
+    return this.hasOpenedZero(cells, x, y, CAUSAL_OFFSETS);
   }
-  private up(cells: OpenState[], mines: boolean[], x: number, y: number) {
-    return this.neighbor(cells, mines, x, y, 0, -1);
+
+  private zeroComponentHint(
+    compState: Int8Array,
+    index: number,
+    x: number,
+    y: number,
+  ): {forceOpen: boolean; forceClosed: boolean} {
+    const cid = this.zeroCompId[index];
+    if (cid !== -1) {
+      if (compState[cid] === -1) {
+        return {forceOpen: false, forceClosed: true};
+      }
+      if (compState[cid] === 1) {
+        return {forceOpen: true, forceClosed: false};
+      }
+    }
+    const touchesOpenedZeroComp = hasMatchingNeighbor(
+      this.width,
+      this.height,
+      x,
+      y,
+      ni => {
+        const ncid = this.zeroCompId[ni];
+        return ncid !== -1 && compState[ncid] === 1;
+      },
+      ALL_OFFSETS,
+    );
+    return {forceOpen: touchesOpenedZeroComp, forceClosed: false};
+  }
+
+  private updateZeroComponentState(
+    compState: Int8Array,
+    index: number,
+    x: number,
+    y: number,
+    cellState: OpenState,
+  ): void {
+    if (cellState !== OpenState.OPENED) {
+      for (const [dx, dy] of ALL_OFFSETS) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || nx >= this.width || ny < 0 || ny >= this.height) {
+          continue;
+        }
+        const ncid = this.zeroCompId[ny * this.width + nx];
+        if (ncid !== -1) {
+          compState[ncid] = -1;
+        }
+      }
+      const cid = this.zeroCompId[index];
+      if (cid !== -1) {
+        compState[cid] = -1;
+      }
+    } else {
+      const cid = this.zeroCompId[index];
+      if (cid !== -1) {
+        compState[cid] = 1;
+      }
+    }
   }
 }
 
+/**
+ * Encodes a complete known board (`b=`): dimensions, wall count, mine count,
+ * and row-major `{safe, mine, wall}` symbols weighted by exact remaining counts
+ * (stopping once only one symbol type remains). V0-frozen.
+ */
 class MineBoardCoder implements ArithmeticValueCoder<KnownBoardState> {
   private static readonly dimensionCoder = new DimensionCoder();
   private static readonly wallCountCoder = new BitExtendedCoder(0);
@@ -736,6 +1094,11 @@ class MineBoardCoder implements ArithmeticValueCoder<KnownBoardState> {
   }
 }
 
+/**
+ * Prefixes a payload with a version index encoded via `BitExtendedCoder(2)` (3
+ * bits total for versions `0..3`). To change a frozen wire format, append a new
+ * coder to the array rather than mutating an existing version.
+ */
 export class VersionedCoder<T> implements ArithmeticValueCoder<T> {
   private static readonly versionCoder = new BitExtendedCoder(2);
 
@@ -761,57 +1124,239 @@ export class VersionedCoder<T> implements ArithmeticValueCoder<T> {
 
 const MINE_BOARD_CODER = new VersionedCoder([new MineBoardCoder()]);
 
-interface ViewTally {
-  cells: number;
+/**
+ * Deterministic single + pair causal constraint tracker for invalid-board Pass
+ * 2 number coding.
+ */
+interface CausalConstraint {
+  cells: number[]; // sorted cell indices
   mines: number;
-  opened: number;
-  flags: number;
-  closedInZeroGroup: number;
-  impossibleClues: number;
 }
 
-function isBeforeCell(ax: number, ay: number, bx: number, by: number): boolean {
-  return ay < by || (ay === by && ax < bx);
-}
+const MAX_PAIR_CONSTRAINTS = 64;
+const MAX_PROP_ITERS = 10;
 
-function hasPrevOpenedZero(
-  cells: ViewCell[],
-  width: number,
-  height: number,
-  x: number,
-  y: number,
-): boolean {
-  outer: for (let dy = -1; dy <= 0; dy++) {
-    const ny = y + dy;
-    if (ny < 0) continue;
-    for (let dx = -1; dx <= 1; dx++) {
-      if (dx === 0 && dy === 0) break outer;
-      const nx = x + dx;
-      if (nx < 0 || nx >= width) continue;
-      const neighbor = cells[ny * width + nx];
-      if (neighbor?.kind === 'opened' && neighbor.adjacentMines === 0) {
-        return true;
+/**
+ * Tracks deduced safe/mine states for the invalid-board Pass 2 fallback in
+ * `ViewCoder`, running bounded Single + Pair propagation. Contradictions
+ * increment `inconsistencies` instead of corrupting known state.
+ */
+class CausalConstraintTracker {
+  readonly known: Int8Array; // -1 unknown, 0 safe/wall, 1 mine/flag
+  private readonly constraints: CausalConstraint[] = [];
+  inconsistencies = 0;
+
+  constructor(
+    private readonly width: number,
+    private readonly height: number,
+  ) {
+    this.known = new Int8Array(width * height).fill(-1);
+  }
+
+  /**
+   * Initializes `known` from a completed Pass 1 layout (walls/opened -> 0,
+   * exposed mines/flags -> 1, unknowns -> -1).
+   */
+  preloadViewStates(cells: ViewCell[]): void {
+    for (let i = 0; i < cells.length; i++) {
+      const k = cells[i]?.kind;
+      if (k === 'wall' || k === 'opened') this.known[i] = 0;
+      else if (k === 'mine' || k === 'flag') this.known[i] = 1;
+      else this.known[i] = -1;
+    }
+  }
+
+  /**
+   * Records an `opened` cell's revealed number when its safe state is already
+   * loaded via `preloadViewStates()`, propagating Single + Pair rules.
+   */
+  revealOpenedNumber(x: number, y: number, adjacentMines: number): void {
+    let rem = adjacentMines;
+    const unk: number[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= this.height) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= this.width) continue;
+        const ni = ny * this.width + nx;
+        if (this.known[ni] === 1) rem--;
+        else if (this.known[ni] === -1) unk.push(ni);
+      }
+    }
+    if (rem < 0 || rem > unk.length) {
+      this.inconsistencies++;
+    } else if (unk.length > 0) {
+      this.constraints.push({cells: unk, mines: rem});
+    }
+    this.propagate();
+  }
+
+  private setKnown(idx: number, val: 0 | 1): boolean {
+    if (this.known[idx] === val) return false;
+    if (this.known[idx] !== -1) {
+      this.inconsistencies++;
+      return false;
+    }
+    this.known[idx] = val;
+    return true;
+  }
+
+  private propagate(): void {
+    let changed = true;
+    let iters = 0;
+    while (changed && iters < MAX_PROP_ITERS) {
+      changed = false;
+      iters++;
+
+      // 1. Simplify every active constraint and apply single-cell rules.
+      for (let c = this.constraints.length - 1; c >= 0; c--) {
+        const con = this.constraints[c];
+        let write = 0;
+        for (let r = 0; r < con.cells.length; r++) {
+          const ci = con.cells[r];
+          if (this.known[ci] === 1) {
+            con.mines--;
+          } else if (this.known[ci] === -1) {
+            con.cells[write++] = ci;
+          }
+        }
+        con.cells.length = write;
+        if (write === 0) {
+          if (con.mines !== 0) this.inconsistencies++;
+          this.constraints.splice(c, 1);
+        } else if (con.mines < 0 || con.mines > write) {
+          this.inconsistencies++;
+          this.constraints.splice(c, 1);
+        } else if (con.mines === 0) {
+          for (let k = 0; k < write; k++) {
+            if (this.setKnown(con.cells[k], 0)) changed = true;
+          }
+          this.constraints.splice(c, 1);
+        } else if (con.mines === write) {
+          for (let k = 0; k < write; k++) {
+            if (this.setKnown(con.cells[k], 1)) changed = true;
+          }
+          this.constraints.splice(c, 1);
+        }
+      }
+
+      // 2. Pairwise overlapping-constraint deductions (bounded for speed).
+      const len = this.constraints.length;
+      if (len < 2 || len > MAX_PAIR_CONSTRAINTS) continue;
+      for (let a = 0; a < len; a++) {
+        const A = this.constraints[a];
+        const aLast = A.cells[A.cells.length - 1];
+        for (let b = a + 1; b < len; b++) {
+          const B = this.constraints[b];
+          if (aLast < B.cells[0] || B.cells[B.cells.length - 1] < A.cells[0]) {
+            continue;
+          }
+          let ia = 0;
+          let ib = 0;
+          let shared = 0;
+          const onlyA: number[] = [];
+          const onlyB: number[] = [];
+          while (ia < A.cells.length && ib < B.cells.length) {
+            const ca = A.cells[ia];
+            const cb = B.cells[ib];
+            if (ca === cb) {
+              shared++;
+              ia++;
+              ib++;
+            } else if (ca < cb) {
+              onlyA.push(ca);
+              ia++;
+            } else {
+              onlyB.push(cb);
+              ib++;
+            }
+          }
+          if (shared === 0) continue;
+          while (ia < A.cells.length) onlyA.push(A.cells[ia++]);
+          while (ib < B.cells.length) onlyB.push(B.cells[ib++]);
+
+          const diffAB = A.mines - B.mines;
+          if (onlyA.length === 0 && onlyB.length === 0) {
+            if (diffAB !== 0) this.inconsistencies++;
+          } else if (diffAB > onlyA.length || -diffAB > onlyB.length) {
+            this.inconsistencies++;
+          } else if (diffAB === onlyA.length) {
+            for (const ci of onlyA) {
+              if (this.setKnown(ci, 1)) changed = true;
+            }
+            for (const ci of onlyB) {
+              if (this.setKnown(ci, 0)) changed = true;
+            }
+          } else if (-diffAB === onlyB.length) {
+            for (const ci of onlyB) {
+              if (this.setKnown(ci, 1)) changed = true;
+            }
+            for (const ci of onlyA) {
+              if (this.setKnown(ci, 0)) changed = true;
+            }
+          }
+        }
       }
     }
   }
-  return false;
+
+  /**
+   * Returns the estimated mine probability for `idx`. Returns exact `0`/`1`
+   * when deduced by propagation (callers soften when `inconsistentCount > 0`).
+   */
+  estimateMineProb(idx: number, basePMine: number): number {
+    const k = this.known[idx];
+    if (k !== -1) return k;
+    let sum = 0;
+    let count = 0;
+    for (let c = 0; c < this.constraints.length; c++) {
+      const con = this.constraints[c];
+      // Sorted scan with early exit
+      const len = con.cells.length;
+      if (len === 0 || idx < con.cells[0] || idx > con.cells[len - 1]) continue;
+      for (let j = 0; j < len; j++) {
+        if (con.cells[j] === idx) {
+          sum += con.mines / len;
+          count++;
+          break;
+        }
+        if (con.cells[j] > idx) break;
+      }
+    }
+    if (count === 0) return basePMine;
+    return Math.min(Math.max(sum / count, 0.005), 0.995);
+  }
 }
 
 function isFixedViewCell(cell?: ViewCell): boolean {
   return cell?.kind === 'wall' || cell?.kind === 'mine';
 }
 
-function countPrevNeighborInfo(
+function estimateMineProbWithMix(
+  tracker: CausalConstraintTracker,
+  idx: number,
+  basePMine: number,
+  inconsistentRate: number,
+): number {
+  const p = tracker.estimateMineProb(idx, basePMine);
+  if (inconsistentRate <= 0) return p;
+  const mixed = (1 - inconsistentRate) * p + inconsistentRate * basePMine;
+  return Math.min(Math.max(mixed, 1e-3), 1 - 1e-3);
+}
+
+function computePass2ClueWeights(
   cells: ViewCell[],
   width: number,
   height: number,
+  tracker: CausalConstraintTracker,
   x: number,
   y: number,
-  fixedKinds: Array<'wall' | 'mine' | undefined> = [],
-): {totalNeighbors: number; prevOpened: number; prevTotal: number} {
-  let totalNeighbors = 0;
-  let prevOpened = 0;
-  let prevTotal = 0;
+  basePMine: number,
+  inconsistentRate: number,
+): number[] {
+  const dist = [1, 0, 0, 0, 0, 0, 0, 0, 0];
   for (let dy = -1; dy <= 1; dy++) {
     const ny = y + dy;
     if (ny < 0 || ny >= height) continue;
@@ -820,612 +1365,343 @@ function countPrevNeighborInfo(
       const nx = x + dx;
       if (nx < 0 || nx >= width) continue;
       const nIdx = ny * width + nx;
-      if (fixedKinds[nIdx] === 'wall') continue;
-      const neighbor = cells[nIdx];
-      totalNeighbors++;
-      if (isBeforeCell(nx, ny, x, y)) {
-        prevTotal++;
-        if (neighbor?.kind === 'opened') {
-          prevOpened++;
-        }
-      }
-    }
-  }
-  return {totalNeighbors, prevOpened, prevTotal};
-}
-
-function generateViewTally(
-  width: number,
-  height: number,
-  mineCount: number,
-  cells: ViewCell[],
-  fixedKinds: Array<'wall' | 'mine' | undefined> = [],
-): ViewTally {
-  let visibleMines = 0;
-  let playableCells = 0;
-  for (let i = 0; i < width * height; i++) {
-    const kind = cells[i]?.kind;
-    if (kind === 'wall') continue;
-    if (kind === 'mine') {
-      visibleMines++;
-      continue;
-    }
-    playableCells++;
-  }
-  const tally: ViewTally = {
-    cells: playableCells,
-    mines: Math.max(mineCount - visibleMines, 0),
-    opened: 0,
-    flags: 0,
-    closedInZeroGroup: 0,
-    impossibleClues: 0,
-  };
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const cell = cells[y * width + x] ?? {kind: 'unknown'};
-      if (isFixedViewCell(cell)) continue;
-      if (cell.kind === 'opened') {
-        tally.opened++;
-        const {totalNeighbors, prevOpened} = countPrevNeighborInfo(
-          cells,
-          width,
-          height,
-          x,
-          y,
-          fixedKinds,
-        );
-        if (cell.adjacentMines > totalNeighbors - prevOpened) {
-          tally.impossibleClues++;
-        }
-      } else {
-        if (cell.kind === 'flag') {
-          tally.flags++;
-        }
-        if (hasPrevOpenedZero(cells, width, height, x, y)) {
-          tally.closedInZeroGroup++;
-        }
-      }
-    }
-  }
-  return tally;
-}
-
-class ViewTallyCoder implements ArithmeticValueCoder<ViewTally> {
-  private readonly cellCount: number;
-  private readonly openCountCoder: NumberCoder;
-  private readonly flagCountCoder: BitExtendedCoder;
-  private readonly closedInZeroGroupCoder: BitExtendedCoder;
-  private readonly impossibleCluesCoder: BitExtendedCoder;
-
-  constructor(
-    playableCellCount: number,
-    private readonly mineCount: number,
-  ) {
-    this.cellCount = playableCellCount;
-    this.openCountCoder = new NumberCoder(this.cellCount + 1);
-    this.flagCountCoder = new BitExtendedCoder(
-      Math.max(32 - Math.clz32(Math.max(this.mineCount, 1)) - 1, 1),
-    );
-    this.closedInZeroGroupCoder = new BitExtendedCoder(0);
-    this.impossibleCluesCoder = new BitExtendedCoder(0);
-  }
-
-  encodeValue(tally: ViewTally, encoder: ArithmeticEncoder): void {
-    this.openCountCoder.encodeValue(tally.opened, encoder);
-    this.flagCountCoder.encodeValue(tally.flags, encoder);
-    this.closedInZeroGroupCoder.encodeValue(
-      tally.closedInZeroGroup + 1,
-      encoder,
-    );
-    this.impossibleCluesCoder.encodeValue(tally.impossibleClues + 1, encoder);
-  }
-
-  decodeValue(decoder: ArithmeticDecoder): ViewTally {
-    const opened = this.openCountCoder.decodeValue(decoder);
-    const flags = this.flagCountCoder.decodeValue(decoder);
-    const closedInZeroGroup =
-      this.closedInZeroGroupCoder.decodeValue(decoder) - 1;
-    const impossibleClues = this.impossibleCluesCoder.decodeValue(decoder) - 1;
-    return {
-      cells: this.cellCount,
-      mines: this.mineCount,
-      opened,
-      flags,
-      closedInZeroGroup,
-      impossibleClues,
-    };
-  }
-}
-
-class VisibleCellsCoder implements ArithmeticValueCoder<ViewCell[]> {
-  private readonly tallyCoder: ViewTallyCoder;
-
-  constructor(
-    private readonly width: number,
-    private readonly height: number,
-    private readonly mineCount: number,
-    private readonly fixedKinds: Array<'wall' | 'mine' | undefined> = [],
-  ) {
-    let playableCellCount = 0;
-    let visibleMines = 0;
-    for (let i = 0; i < width * height; i++) {
-      const fixed = fixedKinds[i];
-      if (fixed === 'wall') continue;
-      if (fixed === 'mine') {
-        visibleMines++;
-        continue;
-      }
-      playableCellCount++;
-    }
-    this.tallyCoder = new ViewTallyCoder(
-      playableCellCount,
-      Math.max(mineCount - visibleMines, 0),
-    );
-  }
-
-  /**
-   * Estimates the probability that cell (tx, ty) is a mine using only cells
-   * decoded prior to (curX, curY) and baseline mine density `basePMine`.
-   */
-  private estimateCellMineProb(
-    cells: ViewCell[],
-    tx: number,
-    ty: number,
-    curX: number,
-    curY: number,
-    basePMine: number,
-  ): number {
-    const targetKind = this.fixedKinds[ty * this.width + tx];
-    if (targetKind === 'wall') return 0;
-    if (targetKind === 'mine') return 1;
-    if (isBeforeCell(tx, ty, curX, curY)) {
-      const cell = cells[ty * this.width + tx];
-      if (cell?.kind === 'opened') return 0;
-      if (cell?.kind === 'flag') return 0.96;
-    }
-
-    const estimates: number[] = [];
-    let hasZero = false;
-    let hasForcedMine = false;
-    let hasForcedSafe = false;
-
-    for (let dy = -1; dy <= 1; dy++) {
-      const ny = ty + dy;
-      if (ny < 0 || ny >= this.height) continue;
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0) continue;
-        const nx = tx + dx;
-        if (nx < 0 || nx >= this.width) continue;
-        if (!isBeforeCell(nx, ny, curX, curY)) continue;
-        const neighbor = cells[ny * this.width + nx];
-        if (neighbor?.kind !== 'opened') continue;
-
-        if (neighbor.adjacentMines === 0) {
-          hasZero = true;
-          continue;
-        }
-
-        // Inspect all neighbors of `neighbor` that are known before (curX, curY).
-        let knownMinesOrFlags = 0;
-        let unresolved = 0;
-        for (let ndy = -1; ndy <= 1; ndy++) {
-          const nny = ny + ndy;
-          if (nny < 0 || nny >= this.height) continue;
-          for (let ndx = -1; ndx <= 1; ndx++) {
-            if (ndx === 0 && ndy === 0) continue;
-            const nnx = nx + ndx;
-            if (nnx < 0 || nnx >= this.width) continue;
-            const nIdx = nny * this.width + nnx;
-            if (this.fixedKinds[nIdx] === 'wall') continue;
-            if (this.fixedKinds[nIdx] === 'mine') {
-              knownMinesOrFlags++;
-              continue;
-            }
-            if (!isBeforeCell(nnx, nny, curX, curY)) {
-              unresolved++;
-              continue;
-            }
-            const nnCell = cells[nIdx];
-            if (nnCell?.kind === 'flag') {
-              knownMinesOrFlags++;
-            } else if (nnCell?.kind !== 'opened') {
-              unresolved++;
-            }
-          }
-        }
-
-        if (unresolved > 0) {
-          const remMines = neighbor.adjacentMines - knownMinesOrFlags;
-          if (remMines <= 0) {
-            hasForcedSafe = true;
-            estimates.push(0.01);
-          } else if (remMines >= unresolved) {
-            hasForcedMine = true;
-            estimates.push(0.99);
-          } else {
-            estimates.push(remMines / unresolved);
-          }
-        }
-      }
-    }
-
-    if (hasZero) return 0.002;
-    if (hasForcedSafe && !hasForcedMine) return 0.01;
-    if (hasForcedMine && !hasForcedSafe) return 0.99;
-    if (estimates.length === 0) return basePMine;
-
-    const avg = estimates.reduce((a, b) => a + b, 0) / estimates.length;
-    return Math.min(Math.max(avg, 0.005), 0.995);
-  }
-
-  private computeOpenAndFlagProbs(
-    cells: ViewCell[],
-    x: number,
-    y: number,
-    tally: ViewTally,
-    flagMineRate: number,
-    remUnflaggedMines: number,
-  ): {pOpen: number; pFlag: number; basePMine: number; forcedOpen: boolean} {
-    const remUnknown = Math.max(tally.cells - tally.opened - tally.flags, 0);
-    const basePMine = remUnknown === 0 ? 0.5 : remUnflaggedMines / remUnknown;
-
-    if (tally.opened === 0 && tally.flags === 0) {
-      return {pOpen: 0, pFlag: 0, basePMine, forcedOpen: false};
-    }
-    if (tally.opened + tally.flags === tally.cells) {
-      if (tally.flags === 0) {
-        return {pOpen: 1, pFlag: 0, basePMine, forcedOpen: true};
-      }
-      if (tally.opened === 0) {
-        return {pOpen: 0, pFlag: 1, basePMine, forcedOpen: false};
-      }
-    }
-
-    const inZeroGroup = hasPrevOpenedZero(cells, this.width, this.height, x, y);
-    if (inZeroGroup && tally.closedInZeroGroup === 0) {
-      return {pOpen: 1, pFlag: 0, basePMine, forcedOpen: true};
-    }
-
-    if (inZeroGroup) {
-      const pNotOpen = tally.closedInZeroGroup / tally.cells;
-      const pOpen = tally.opened > 0 ? 1 - pNotOpen : 0;
-      const flagShare =
-        tally.flags === 0 ? 0 : tally.flags / (tally.flags + remUnknown);
-      const pFlag = (1 - pOpen) * flagShare;
-      return {pOpen, pFlag, basePMine, forcedOpen: false};
-    }
-
-    const {prevOpened, prevTotal} = countPrevNeighborInfo(
-      cells,
-      this.width,
-      this.height,
-      x,
-      y,
-      this.fixedKinds,
-    );
-    const neighborOpenWeight = prevTotal === 0 ? 0.5 : prevOpened / prevTotal;
-
-    const pMine =
-      tally.mines === 0
-        ? 0
-        : this.estimateCellMineProb(cells, x, y, x, y, basePMine);
-
-    const estMinesRem = Math.max(
-      remUnflaggedMines + tally.flags * flagMineRate,
-      tally.flags,
-    );
-    const estSafeRem = Math.max(tally.cells - estMinesRem, tally.opened, 1);
-
-    let pOpenGivenSafe = Math.min(tally.opened / estSafeRem, 1);
-    pOpenGivenSafe = bezier(1 - neighborOpenWeight, pOpenGivenSafe);
-
-    let pFlagGivenMine =
-      estMinesRem === 0 ? 0 : Math.min(tally.flags / estMinesRem, 1);
-    pFlagGivenMine = bezier(1 - neighborOpenWeight, pFlagGivenMine);
-
-    let pOpen = (1 - pMine) * pOpenGivenSafe;
-    let pFlag = pMine * pFlagGivenMine;
-
-    // Enforce strict feasibility invariants for ArithmeticEncoder:
-    if (tally.opened === 0) {
-      pOpen = 0;
-    } else {
-      pOpen = Math.max(pOpen, 1e-4);
-    }
-
-    if (tally.flags === 0) {
-      pFlag = 0;
-    } else {
-      pFlag = Math.max(pFlag, 1e-4);
-    }
-
-    if (remUnknown === 0) {
-      const sum = pOpen + pFlag;
-      pOpen = sum === 0 ? 0.5 : pOpen / sum;
-      pFlag = 1 - pOpen;
-    } else if (pOpen + pFlag >= 1) {
-      const scale =
-        (tally.opened + tally.flags) / tally.cells / (pOpen + pFlag);
-      pOpen *= scale;
-      pFlag *= scale;
-    }
-
-    return {pOpen, pFlag, basePMine, forcedOpen: false};
-  }
-
-  private computeClueWeights(
-    cells: ViewCell[],
-    x: number,
-    y: number,
-    basePMine: number,
-    allowImpossible: boolean,
-  ): number[] {
-    const dist = [1, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (let dy = -1; dy <= 1; dy++) {
-      const ny = y + dy;
-      if (ny < 0 || ny >= this.height) continue;
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0) continue;
-        const nx = x + dx;
-        if (nx < 0 || nx >= this.width) continue;
-
-        let pm: number;
-        const nIdx = ny * this.width + nx;
-        const fixedKind = this.fixedKinds[nIdx];
-        if (fixedKind === 'wall') continue;
-        if (fixedKind === 'mine') {
-          pm = 1;
-        } else if (isBeforeCell(nx, ny, x, y)) {
-          const neighbor = cells[nIdx];
-          if (neighbor?.kind === 'opened') {
-            pm = 0;
-          } else if (neighbor?.kind === 'flag') {
-            pm = 0.96;
-          } else {
-            pm = this.estimateCellMineProb(cells, nx, ny, x, y, basePMine);
-          }
-        } else {
-          pm = this.estimateCellMineProb(cells, nx, ny, x, y, basePMine);
-        }
-
-        for (let k = 8; k >= 0; k--) {
-          dist[k] = dist[k] * (1 - pm) + (k > 0 ? dist[k - 1] * pm : 0);
-        }
-      }
-    }
-
-    const {totalNeighbors, prevOpened} = countPrevNeighborInfo(
-      cells,
-      this.width,
-      this.height,
-      x,
-      y,
-      this.fixedKinds,
-    );
-    const maxPossible = allowImpossible ? 8 : totalNeighbors - prevOpened;
-    for (let k = 0; k <= 8; k++) {
-      if (k <= maxPossible) {
-        dist[k] = Math.max(dist[k], 1e-5);
-      } else {
-        dist[k] = 0;
-      }
-    }
-    return dist;
-  }
-
-  private encodeClue(
-    clue: number,
-    weights: number[],
-    lo: number,
-    hi: number,
-    encoder: ArithmeticEncoder,
-  ): void {
-    if (lo >= hi) return;
-    const mid = (lo + hi) >> 1;
-    let leftSum = 0;
-    for (let k = lo; k <= mid; k++) leftSum += weights[k];
-    let rightSum = 0;
-    for (let k = mid + 1; k <= hi; k++) rightSum += weights[k];
-    const total = leftSum + rightSum;
-    const pLeft = total === 0 ? 0.5 : leftSum / total;
-    if (clue <= mid) {
-      encoder.encodeBit(pLeft, 0);
-      this.encodeClue(clue, weights, lo, mid, encoder);
-    } else {
-      encoder.encodeBit(pLeft, 1);
-      this.encodeClue(clue, weights, mid + 1, hi, encoder);
-    }
-  }
-
-  private decodeClue(
-    weights: number[],
-    lo: number,
-    hi: number,
-    decoder: ArithmeticDecoder,
-  ): number {
-    if (lo >= hi) return lo;
-    const mid = (lo + hi) >> 1;
-    let leftSum = 0;
-    for (let k = lo; k <= mid; k++) leftSum += weights[k];
-    let rightSum = 0;
-    for (let k = mid + 1; k <= hi; k++) rightSum += weights[k];
-    const total = leftSum + rightSum;
-    const pLeft = total === 0 ? 0.5 : leftSum / total;
-    if (!decoder.decodeBit(pLeft)) {
-      return this.decodeClue(weights, lo, mid, decoder);
-    }
-    return this.decodeClue(weights, mid + 1, hi, decoder);
-  }
-
-  private initMineEstimate(tally: ViewTally): {
-    flagMineRate: number;
-    remUnflaggedMines: number;
-  } {
-    const flagMineRate =
-      tally.flags === 0 ? 1 : Math.min(tally.mines / tally.flags, 1);
-    const remUnflaggedMines = Math.max(
-      tally.mines - tally.flags * flagMineRate,
-      0,
-    );
-    return {flagMineRate, remUnflaggedMines};
-  }
-
-  private advanceTally(
-    cells: ViewCell[],
-    x: number,
-    y: number,
-    cell: ViewCell,
-    tally: ViewTally,
-    basePMine: number,
-    remUnflaggedMines: number,
-  ): number {
-    if (cell.kind === 'opened') {
-      tally.opened--;
-      const {totalNeighbors, prevOpened} = countPrevNeighborInfo(
-        cells,
-        this.width,
-        this.height,
-        x,
-        y,
-        this.fixedKinds,
+      if (cells[nIdx]?.kind === 'wall') continue;
+      const pm = estimateMineProbWithMix(
+        tracker,
+        nIdx,
+        basePMine,
+        inconsistentRate,
       );
-      if (cell.adjacentMines > totalNeighbors - prevOpened) {
-        tally.impossibleClues--;
-      }
-    } else {
-      if (cell.kind === 'flag') {
-        tally.flags--;
-      } else {
-        remUnflaggedMines = Math.max(remUnflaggedMines - basePMine, 0);
-      }
-      if (hasPrevOpenedZero(cells, this.width, this.height, x, y)) {
-        tally.closedInZeroGroup--;
-      }
-    }
-    tally.cells--;
-    return remUnflaggedMines;
-  }
-
-  encodeValue(cells: ViewCell[], encoder: ArithmeticEncoder): void {
-    const tally = generateViewTally(
-      this.width,
-      this.height,
-      this.mineCount,
-      cells,
-      this.fixedKinds,
-    );
-    this.tallyCoder.encodeValue(tally, encoder);
-    const mineEstimate = this.initMineEstimate(tally);
-    const flagMineRate = mineEstimate.flagMineRate;
-    let remUnflaggedMines = mineEstimate.remUnflaggedMines;
-
-    let i = 0;
-    for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++, i++) {
-        if (this.fixedKinds[i]) continue;
-        const cell = cells[i] ?? {kind: 'unknown'};
-        const {pOpen, pFlag, basePMine, forcedOpen} =
-          this.computeOpenAndFlagProbs(
-            cells,
-            x,
-            y,
-            tally,
-            flagMineRate,
-            remUnflaggedMines,
-          );
-
-        if (!forcedOpen) {
-          const openState =
-            cell.kind === 'opened'
-              ? OpenState.OPENED
-              : cell.kind === 'flag'
-                ? OpenState.FLAGGED
-                : OpenState.CLOSED;
-          encodeOpenState(openState, pOpen, pFlag, encoder);
-        }
-
-        if (cell.kind === 'opened') {
-          const weights = this.computeClueWeights(
-            cells,
-            x,
-            y,
-            basePMine,
-            tally.impossibleClues > 0,
-          );
-          this.encodeClue(cell.adjacentMines, weights, 0, 8, encoder);
-        }
-        remUnflaggedMines = this.advanceTally(
-          cells,
-          x,
-          y,
-          cell,
-          tally,
-          basePMine,
-          remUnflaggedMines,
-        );
+      for (let k = 8; k >= 0; k--) {
+        dist[k] = dist[k] * (1 - pm) + (k > 0 ? dist[k - 1] * pm : 0);
       }
     }
   }
-
-  decodeValue(decoder: ArithmeticDecoder): ViewCell[] {
-    const tally = this.tallyCoder.decodeValue(decoder);
-    let {flagMineRate, remUnflaggedMines} = this.initMineEstimate(tally);
-
-    const cells: ViewCell[] = [];
-    let i = 0;
-    for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++, i++) {
-        const fixedKind = this.fixedKinds[i];
-        if (fixedKind) {
-          cells.push({kind: fixedKind});
-          continue;
-        }
-        const {pOpen, pFlag, basePMine, forcedOpen} =
-          this.computeOpenAndFlagProbs(
-            cells,
-            x,
-            y,
-            tally,
-            flagMineRate,
-            remUnflaggedMines,
-          );
-
-        const openState = forcedOpen
-          ? OpenState.OPENED
-          : decodeOpenState(pOpen, pFlag, decoder);
-
-        let cell: ViewCell;
-        if (openState === OpenState.OPENED) {
-          const weights = this.computeClueWeights(
-            cells,
-            x,
-            y,
-            basePMine,
-            tally.impossibleClues > 0,
-          );
-          const adjacentMines = this.decodeClue(weights, 0, 8, decoder);
-          cell = {kind: 'opened', adjacentMines};
-        } else if (openState === OpenState.FLAGGED) {
-          cell = {kind: 'flag'};
-        } else {
-          cell = {kind: 'unknown'};
-        }
-        cells.push(cell);
-        remUnflaggedMines = this.advanceTally(
-          cells,
-          x,
-          y,
-          cell,
-          tally,
-          basePMine,
-          remUnflaggedMines,
-        );
-      }
+  if (inconsistentRate > 0) {
+    const uniform = 1 / 9;
+    for (let k = 0; k <= 8; k++) {
+      dist[k] = Math.max(
+        (1 - inconsistentRate) * dist[k] + inconsistentRate * uniform,
+        1e-5,
+      );
     }
-    return cells;
+  }
+  return dist;
+}
+
+function encodeClue(
+  clue: number,
+  weights: number[],
+  lo: number,
+  hi: number,
+  encoder: ArithmeticEncoder,
+): void {
+  if (lo >= hi) return;
+  const mid = (lo + hi) >> 1;
+  let leftSum = 0;
+  for (let k = lo; k <= mid; k++) leftSum += weights[k];
+  let rightSum = 0;
+  for (let k = mid + 1; k <= hi; k++) rightSum += weights[k];
+  const total = leftSum + rightSum;
+  const pLeft = total === 0 ? 0.5 : leftSum / total;
+  if (clue <= mid) {
+    encoder.encodeBit(pLeft, 0);
+    encodeClue(clue, weights, lo, mid, encoder);
+  } else {
+    encoder.encodeBit(pLeft, 1);
+    encodeClue(clue, weights, mid + 1, hi, encoder);
   }
 }
 
+function decodeClue(
+  weights: number[],
+  lo: number,
+  hi: number,
+  decoder: ArithmeticDecoder,
+): number {
+  if (lo >= hi) return lo;
+  const mid = (lo + hi) >> 1;
+  let leftSum = 0;
+  for (let k = lo; k <= mid; k++) leftSum += weights[k];
+  let rightSum = 0;
+  for (let k = mid + 1; k <= hi; k++) rightSum += weights[k];
+  const total = leftSum + rightSum;
+  const pLeft = total === 0 ? 0.5 : leftSum / total;
+  if (!decoder.decodeBit(pLeft)) {
+    return decodeClue(weights, lo, mid, decoder);
+  }
+  return decodeClue(weights, mid + 1, hi, decoder);
+}
+
+// Per-pattern logit shifts for `2p+FM` Pass 1 (`CLOSED` vs `EXPLORED`, then
+// `OPENED` vs `FLAGGED` given `EXPLORED`), keyed by the 4-bit causal mask
+// (W, N, NW, NE) and stratified by `flagRatio` (< 0.15, 0.15–0.75, >= 0.75).
+// Fitted on Expert no-guess boards with smoothed priors for rare buckets.
+const P1_EXP_NO_FLAG: readonly number[] = [
+  -3.1, 1.0, 0.4, 1.5, -0.4, 0.1, 0.6, 2.1, -1.0, 1.4, 1.5, 1.8, 1.0, 1.7, 1.5,
+  2.3,
+];
+const P1_EXP_PARTIAL_FLAG: readonly number[] = [
+  -3.8, 1.4, 0.0, 2.5, -3.1, -0.5, -2.8, 3.1, -2.1, 1.6, 1.7, 3.7, -1.3, 0.7,
+  0.5, 4.2,
+];
+const P1_EXP_FULL_FLAG: readonly number[] = [
+  -4.3, 1.2, -1.0, 2.5, -4.1, -1.3, -3.3, 2.7, -2.9, 1.3, 1.3, 3.5, -2.4, 0.0,
+  -0.3, 4.4,
+];
+const P1_FLG_PARTIAL_FLAG: readonly number[] = [
+  -0.2, 0.0, 0.0, 0.0, 0.1, 0.9, 0.1, 0.4, 0.6, 0.7, 0.2, 0.8, 0.0, 0.7, 0.7,
+  -0.1,
+];
+const P1_FLG_FULL_FLAG: readonly number[] = [
+  0.8, 0.2, 0.0, 0.0, 0.0, 1.1, 0.5, 0.6, 1.4, 0.9, 0.3, 1.3, 0.5, 1.2, 1.1,
+  -0.2,
+];
+
+function computeFlagRatio(
+  playable: number,
+  remMines: number,
+  opened: number,
+  flags: number,
+): number {
+  if (remMines === 0) return 1.0;
+  if (playable === remMines || opened === 0) return 0.0;
+  return flags / remMines / (opened / (playable - remMines));
+}
+
+/**
+ * Smoothly dampens Pass 1's spatial-clustering shift as unflagged mines make up
+ * a larger fraction of the remaining closed cells. Empirically, `1 - mineFrac²`
+ * tracks the optimal per-bin scale within ~0.0–0.6 bits across `u ∈ [0.4, 1.0]`
+ * (and prevents won no-flag boards from paying a ~135-bit clustering penalty).
+ */
+function computePass1ExpScale(
+  playable: number,
+  remMines: number,
+  opened: number,
+  flags: number,
+): number {
+  const closedCount = playable - opened - flags;
+  if (closedCount <= 0) return 1.0;
+  const unflaggedMines = Math.max(remMines - flags, 0);
+  const mineFrac = Math.min(unflaggedMines / closedCount, 1.0);
+  return 1.0 - mineFrac * mineFrac;
+}
+
+function selectPass1Tables(flagRatio: number): {
+  dExp: readonly number[];
+  dFlg: readonly number[];
+} {
+  return {
+    dExp:
+      flagRatio < 0.15
+        ? P1_EXP_NO_FLAG
+        : flagRatio >= 0.75
+          ? P1_EXP_FULL_FLAG
+          : P1_EXP_PARTIAL_FLAG,
+    dFlg: flagRatio >= 0.75 ? P1_FLG_FULL_FLAG : P1_FLG_PARTIAL_FLAG,
+  };
+}
+
+function computePass2Priors(
+  playable: number,
+  remMines: number,
+  opened: number,
+  flags: number,
+  inconsistentCount: number,
+): {baseClose: number; inconsistentRate: number} {
+  const closedCount = Math.max(playable - opened - flags, 0);
+  const baseClose =
+    closedCount === 0
+      ? 0.5
+      : Math.min(
+          Math.max(Math.max(remMines - flags, 0) / closedCount, 0.01),
+          0.99,
+        );
+  const inconsistentRate =
+    inconsistentCount === 0
+      ? 0
+      : Math.min(inconsistentCount / Math.max(opened, 1), 1);
+  return {baseClose, inconsistentRate};
+}
+
+function encodeSubsetBits(
+  items: number[],
+  isSelected: (idx: number) => boolean,
+  totalSelected: number,
+  encoder: ArithmeticEncoder,
+): void {
+  let onesLeft = totalSelected;
+  let rem = items.length;
+  for (let k = 0; k < items.length; k++) {
+    if (onesLeft <= 0 || onesLeft >= rem) break;
+    const hit = isSelected(items[k]);
+    encoder.encodeBit(1 - onesLeft / rem, hit ? 1 : 0);
+    if (hit) onesLeft--;
+    rem--;
+  }
+}
+
+function decodeSubsetBits(
+  items: number[],
+  totalSelected: number,
+  decoder: ArithmeticDecoder,
+): Uint8Array {
+  const out = new Uint8Array(items.length);
+  let onesLeft = totalSelected;
+  let rem = items.length;
+  for (let k = 0; k < items.length; k++) {
+    if (onesLeft <= 0) break;
+    if (onesLeft >= rem) {
+      for (let j = k; j < items.length; j++) out[j] = 1;
+      break;
+    }
+    const hit = decoder.decodeBit(1 - onesLeft / rem);
+    if (hit) {
+      out[k] = 1;
+      onesLeft--;
+    }
+    rem--;
+  }
+  return out;
+}
+
+const SAMPLE_BOARD_TIMEOUT_MS = 150;
+
+/**
+ * Attempts to sample a valid frontier-only minefield for `view`, ignoring all
+ * flags. Returns a `0/1` array (`1` = sample mine on a frontier `unknown` or
+ * `flag` cell; `0` = safe or interior), or `undefined` if revealed numbers are
+ * invalid, exceed `remMines`, or sampling times out.
+ */
+function sampleFrontierMines(
+  view: ViewBoardState,
+  remMines: number,
+): Uint8Array | undefined {
+  const {width, height} = view;
+  const cellCount = width * height;
+  if (remMines < 0) return undefined;
+
+  let hasOpened = false;
+  let hasClosedOrFlag = false;
+  for (let i = 0; i < cellCount; i++) {
+    const c = view.cells[i];
+    if (c?.kind === 'opened') {
+      if (c.adjacentMines < 0 || c.adjacentMines > 8) return undefined;
+      hasOpened = true;
+    } else if (!isFixedViewCell(c)) {
+      hasClosedOrFlag = true;
+    }
+  }
+
+  const verifyMatches = (fm: Uint8Array): boolean => {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const c = view.cells[y * width + x];
+        if (c?.kind !== 'opened') continue;
+        let adj = 0;
+        for (const [dx, dy] of ALL_OFFSETS) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const ni = ny * width + nx;
+          if (view.cells[ni]?.kind === 'mine' || fm[ni] === 1) adj++;
+        }
+        if (adj !== c.adjacentMines) return false;
+      }
+    }
+    return true;
+  };
+
+  if (!hasOpened || !hasClosedOrFlag) {
+    const empty = new Uint8Array(cellCount);
+    return verifyMatches(empty) ? empty : undefined;
+  }
+
+  const trySample = (mineCount?: number): Uint8Array | undefined => {
+    const wasmCells: Cell[] = [];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const c = view.cells[y * width + x] ?? {kind: 'unknown'};
+        const pt = new Point(x, y);
+        if (c.kind === 'wall') wasmCells.push(Cell.wall(pt));
+        else if (c.kind === 'mine') wasmCells.push(Cell.mine(pt));
+        else if (c.kind === 'opened') {
+          wasmCells.push(Cell.opened(pt, c.adjacentMines));
+        } else {
+          wasmCells.push(Cell.unknown(pt));
+        }
+      }
+    }
+    let field: MineField | undefined;
+    let board: ReturnType<MineField['sample_board_with_timeout']> | undefined;
+    try {
+      field = MineField.from_cells(
+        new Dimensions(width, height),
+        mineCount,
+        wasmCells,
+      );
+      let seed = 0x5f3759df;
+      board = field.sample_board_with_timeout(
+        SAMPLE_BOARD_TIMEOUT_MS,
+        (buf: Uint8Array) => {
+          for (let i = 0; i < buf.length; i++) {
+            seed ^= seed << 13;
+            seed ^= seed >>> 17;
+            seed ^= seed << 5;
+            buf[i] = seed & 0xff;
+          }
+        },
+      );
+      const mineMap = board.mine_map();
+      const fm = new Uint8Array(cellCount);
+      let closedFrontierMines = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * width + x;
+          if (mineMap[i] === 0) continue;
+          const kind = view.cells[i]?.kind;
+          if (kind === 'wall' || kind === 'mine' || kind === 'opened') continue;
+          const onFrontier = hasMatchingNeighbor(
+            width,
+            height,
+            x,
+            y,
+            ni => view.cells[ni]?.kind === 'opened',
+            ALL_OFFSETS,
+          );
+          if (onFrontier) {
+            fm[i] = 1;
+            if (kind !== 'flag') closedFrontierMines++;
+          }
+        }
+      }
+      if (closedFrontierMines > remMines) return undefined;
+      return verifyMatches(fm) ? fm : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      board?.free();
+      field?.free();
+    }
+  };
+
+  return trySample(undefined) ?? trySample(remMines);
+}
+
+/**
+ * Encodes a visible-only board snapshot (`v=`) using a unified Pass 1 followed
+ * by either:
+ *
+ * - **Mode `1` (2p+FM, valid ignoring flags):** a sampled frontier-only mine
+ *   assignment plus smooth `wrongFlags` coding (so mis-clicked flags never leak
+ *   their location via a huge URL jump).
+ * - **Mode `0` (invalid fallback):** `inconsistentCount` + row-major revealed
+ *   numbers conditioned on all 8 neighbors via `CausalConstraintTracker`.
+ *
+ * V0-frozen: changing Pass 1 tables, `computePass1ExpScale`, or Pass 2 priors
+ * breaks existing `v=` URLs.
+ */
 class ViewCoder implements ArithmeticValueCoder<ViewBoardState> {
   private readonly dimensionCoder = new DimensionCoder();
   private static readonly countCoder = new BitExtendedCoder(0);
@@ -1434,114 +1710,517 @@ class ViewCoder implements ArithmeticValueCoder<ViewBoardState> {
     const {width, height} = value;
     const cellCount = width * height;
     let walls = 0;
-    let visibleMines = 0;
-    const fixedKinds: Array<'wall' | 'mine' | undefined> = new Array(cellCount);
+    let exposedMines = 0;
     for (let i = 0; i < cellCount; i++) {
       const kind = value.cells[i]?.kind;
-      if (kind === 'wall') {
-        walls++;
-        fixedKinds[i] = 'wall';
-      } else if (kind === 'mine') {
-        visibleMines++;
-        fixedKinds[i] = 'mine';
-      }
+      if (kind === 'wall') walls++;
+      else if (kind === 'mine') exposedMines++;
     }
-    const playable = cellCount - walls - visibleMines;
+    const playable = cellCount - walls - exposedMines;
+    const remMines = Math.max(value.mineCount - exposedMines, 0);
 
-    // 1. Encode counts up front using BitExtendedCoder / MineCountCoder.
+    // 1. Encode counts up front; walls and exposed mines are folded into Pass 1.
     this.dimensionCoder.encodeValue({width, height}, encoder);
     ViewCoder.countCoder.encodeValue(walls + 1, encoder);
-    ViewCoder.countCoder.encodeValue(visibleMines + 1, encoder);
+    ViewCoder.countCoder.encodeValue(exposedMines + 1, encoder);
     new MineCountCoder(width, height).encodeValue(value.mineCount, encoder);
 
-    // 2. Encode each cell's fixed-layer kind with exact remaining probabilities
-    //    using a single model:
-    //    `0`  -> playable (unknown / flag / opened)
-    //    `10` -> exposed mine
-    //    `11` -> wall
-    let remPlayable = playable;
-    let remMines = visibleMines;
-    let remWalls = walls;
-    const model = boardCellModel(remPlayable, remMines, remWalls);
-    for (let i = 0; i < cellCount; i++) {
-      const nonZero =
-        (remPlayable > 0 ? 1 : 0) +
-        (remMines > 0 ? 1 : 0) +
-        (remWalls > 0 ? 1 : 0);
-      if (nonZero <= 1) break;
-      const kind = fixedKinds[i];
-      if (kind === 'wall') {
-        model.encodeValue(BOARD_CELL_WALL, encoder);
-        model.updateWeight(BOARD_CELL_WALL, -1);
-        remWalls--;
-      } else if (kind === 'mine') {
-        model.encodeValue(BOARD_CELL_MINE, encoder);
-        model.updateWeight(BOARD_CELL_MINE, -1);
-        remMines--;
-      } else {
-        model.encodeValue(BOARD_CELL_SAFE, encoder);
-        model.updateWeight(BOARD_CELL_SAFE, -1);
-        remPlayable--;
-      }
-    }
-
-    const cellsCoder = new VisibleCellsCoder(
+    // 2. Shared Pass 1: encode {wall, exposed mine, closed, opened, flagged}.
+    const {opened, flags} = this.encodePass1(
+      value.cells,
       width,
       height,
-      value.mineCount,
-      fixedKinds,
+      playable,
+      walls,
+      exposedMines,
+      remMines,
+      encoder,
     );
-    cellsCoder.encodeValue(value.cells, encoder);
+
+    // 3. Pass 2 mode bit: 2p+FM for valid boards (ignoring flags), otherwise
+    //    encode revealed numbers knowing all 8 neighbors' states.
+    const frontierMines = sampleFrontierMines(value, remMines);
+    const useFrontierMines = frontierMines !== undefined;
+    encoder.encodeBit(0.5, useFrontierMines ? 1 : 0);
+
+    if (useFrontierMines) {
+      this.encodeFrontierPass2(
+        value.cells,
+        width,
+        height,
+        remMines,
+        flags,
+        frontierMines,
+        encoder,
+      );
+    } else {
+      this.encodeNumbersPass2(
+        value.cells,
+        width,
+        height,
+        playable,
+        remMines,
+        opened,
+        flags,
+        encoder,
+      );
+    }
   }
 
   decodeValue(decoder: ArithmeticDecoder): ViewBoardState {
     const {width, height} = this.dimensionCoder.decodeValue(decoder);
     const cellCount = width * height;
 
-    let remWalls = ViewCoder.countCoder.decodeValue(decoder) - 1;
-    let remMines = ViewCoder.countCoder.decodeValue(decoder) - 1;
+    const walls = ViewCoder.countCoder.decodeValue(decoder) - 1;
+    const exposedMines = ViewCoder.countCoder.decodeValue(decoder) - 1;
     const mineCount = new MineCountCoder(width, height).decodeValue(decoder);
-    let remPlayable = cellCount - remWalls - remMines;
+    const playable = cellCount - walls - exposedMines;
+    const remMines = Math.max(mineCount - exposedMines, 0);
 
-    const fixedKinds: Array<'wall' | 'mine' | undefined> = new Array(cellCount);
-    const model = boardCellModel(remPlayable, remMines, remWalls);
-    for (let i = 0; i < cellCount; i++) {
-      const nonZero =
-        (remPlayable > 0 ? 1 : 0) +
-        (remMines > 0 ? 1 : 0) +
-        (remWalls > 0 ? 1 : 0);
-      if (nonZero <= 1) {
-        const fill: 'wall' | 'mine' | undefined =
-          remWalls > 0 ? 'wall' : remMines > 0 ? 'mine' : undefined;
-        for (let j = i; j < cellCount; j++) {
-          fixedKinds[j] = fill;
+    const {cells, opened, flags} = this.decodePass1(
+      width,
+      height,
+      playable,
+      walls,
+      exposedMines,
+      remMines,
+      decoder,
+    );
+
+    const useFrontierMines = decoder.decodeBit(0.5) === 1;
+    if (useFrontierMines) {
+      this.decodeFrontierPass2(cells, width, height, remMines, flags, decoder);
+    } else {
+      this.decodeNumbersPass2(
+        cells,
+        width,
+        height,
+        playable,
+        remMines,
+        opened,
+        flags,
+        decoder,
+      );
+    }
+    return {width, height, mineCount, cells};
+  }
+
+  private encodePass1(
+    cells: ViewCell[],
+    width: number,
+    height: number,
+    playable: number,
+    walls: number,
+    exposedMines: number,
+    remMines: number,
+    encoder: ArithmeticEncoder,
+  ): {opened: number; flags: number} {
+    let remOpened = 0;
+    let remFlags = 0;
+    for (let i = 0; i < width * height; i++) {
+      const k = cells[i]?.kind;
+      if (k === 'opened') remOpened++;
+      else if (k === 'flag') remFlags++;
+    }
+    const opened = remOpened;
+    const flags = remFlags;
+    const initFlagRatio = computeFlagRatio(
+      playable,
+      remMines,
+      remOpened,
+      remFlags,
+    );
+    const expScale = computePass1ExpScale(playable, remMines, opened, flags);
+    const {dExp, dFlg} = selectPass1Tables(initFlagRatio);
+
+    new NumberCoder(playable + 1).encodeValue(remOpened, encoder);
+    makeFlagCountCoder(remMines).encodeValue(remFlags, encoder);
+
+    let remPlayable = playable;
+    let remExposedMines = exposedMines;
+    let remWalls = walls;
+    const kindModel = boardCellModel(remPlayable, remExposedMines, remWalls);
+    let idx = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, idx++) {
+        const cell = cells[idx] ?? {kind: 'unknown'};
+        const nonZero =
+          (remPlayable > 0 ? 1 : 0) +
+          (remExposedMines > 0 ? 1 : 0) +
+          (remWalls > 0 ? 1 : 0);
+        if (nonZero > 1) {
+          if (cell.kind === 'wall') {
+            kindModel.encodeValue(BOARD_CELL_WALL, encoder);
+            kindModel.updateWeight(BOARD_CELL_WALL, -1);
+            remWalls--;
+            continue;
+          } else if (cell.kind === 'mine') {
+            kindModel.encodeValue(BOARD_CELL_MINE, encoder);
+            kindModel.updateWeight(BOARD_CELL_MINE, -1);
+            remExposedMines--;
+            continue;
+          } else {
+            kindModel.encodeValue(BOARD_CELL_SAFE, encoder);
+            kindModel.updateWeight(BOARD_CELL_SAFE, -1);
+            remPlayable--;
+          }
+        } else if (remWalls > 0) {
+          remWalls--;
+          continue;
+        } else if (remExposedMines > 0) {
+          remExposedMines--;
+          continue;
+        } else {
+          remPlayable--;
         }
-        break;
+
+        const remCells = remPlayable + 1;
+        const remExp = remOpened + remFlags;
+        const isClosed = cell.kind !== 'opened' && cell.kind !== 'flag';
+        if (remExp > 0 && remExp < remCells) {
+          const em = computeExploredMask(width, height, x, y, ni => {
+            const k = cells[ni]?.kind;
+            return k === 'opened' || k === 'flag' || k === 'mine';
+          });
+          const pExp = shiftLogit(remExp / remCells, expScale * dExp[em]);
+          encoder.encodeBit(1 - pExp, isClosed ? 0 : 1);
+        }
+        if (!isClosed) {
+          const isFlag = cell.kind === 'flag';
+          if (remOpened > 0 && remFlags > 0) {
+            const em = computeExploredMask(width, height, x, y, ni => {
+              const k = cells[ni]?.kind;
+              return k === 'opened' || k === 'flag' || k === 'mine';
+            });
+            const pFlag = shiftLogit(remFlags / remExp, dFlg[em]);
+            encoder.encodeBit(1 - pFlag, isFlag ? 1 : 0);
+          }
+          if (isFlag) remFlags--;
+          else remOpened--;
+        }
       }
-      const symbol = model.decodeValue(decoder);
-      if (symbol.getBit(0) === 0) {
-        fixedKinds[i] = undefined;
-        model.updateWeight(BOARD_CELL_SAFE, -1);
-        remPlayable--;
-      } else if (symbol.getBit(1) === 0) {
-        fixedKinds[i] = 'mine';
-        model.updateWeight(BOARD_CELL_MINE, -1);
-        remMines--;
-      } else {
-        fixedKinds[i] = 'wall';
-        model.updateWeight(BOARD_CELL_WALL, -1);
-        remWalls--;
+    }
+    return {opened, flags};
+  }
+
+  private decodePass1(
+    width: number,
+    height: number,
+    playable: number,
+    walls: number,
+    exposedMines: number,
+    remMines: number,
+    decoder: ArithmeticDecoder,
+  ): {cells: ViewCell[]; opened: number; flags: number} {
+    let remOpened = new NumberCoder(playable + 1).decodeValue(decoder);
+    let remFlags = makeFlagCountCoder(remMines).decodeValue(decoder);
+    const opened = remOpened;
+    const flags = remFlags;
+    const initFlagRatio = computeFlagRatio(
+      playable,
+      remMines,
+      remOpened,
+      remFlags,
+    );
+    const expScale = computePass1ExpScale(playable, remMines, opened, flags);
+    const {dExp, dFlg} = selectPass1Tables(initFlagRatio);
+
+    const cells: ViewCell[] = new Array<ViewCell>(width * height);
+    let remPlayable = playable;
+    let remExposedMines = exposedMines;
+    let remWalls = walls;
+    const kindModel = boardCellModel(remPlayable, remExposedMines, remWalls);
+    let idx = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, idx++) {
+        const nonZero =
+          (remPlayable > 0 ? 1 : 0) +
+          (remExposedMines > 0 ? 1 : 0) +
+          (remWalls > 0 ? 1 : 0);
+        if (nonZero > 1) {
+          const sym = kindModel.decodeValue(decoder);
+          if (sym.getBit(0) === 0) {
+            kindModel.updateWeight(BOARD_CELL_SAFE, -1);
+            remPlayable--;
+          } else if (sym.getBit(1) === 0) {
+            kindModel.updateWeight(BOARD_CELL_MINE, -1);
+            remExposedMines--;
+            cells[idx] = {kind: 'mine'};
+            continue;
+          } else {
+            kindModel.updateWeight(BOARD_CELL_WALL, -1);
+            remWalls--;
+            cells[idx] = {kind: 'wall'};
+            continue;
+          }
+        } else if (remWalls > 0) {
+          remWalls--;
+          cells[idx] = {kind: 'wall'};
+          continue;
+        } else if (remExposedMines > 0) {
+          remExposedMines--;
+          cells[idx] = {kind: 'mine'};
+          continue;
+        } else {
+          remPlayable--;
+        }
+
+        const remCells = remPlayable + 1;
+        const remExp = remOpened + remFlags;
+        let isClosed: boolean;
+        if (remExp === 0) {
+          isClosed = true;
+        } else if (remExp === remCells) {
+          isClosed = false;
+        } else {
+          const em = computeExploredMask(width, height, x, y, ni => {
+            const k = cells[ni]?.kind;
+            return k === 'opened' || k === 'flag' || k === 'mine';
+          });
+          const pExp = shiftLogit(remExp / remCells, expScale * dExp[em]);
+          isClosed = !decoder.decodeBit(1 - pExp);
+        }
+
+        if (isClosed) {
+          cells[idx] = {kind: 'unknown'};
+        } else {
+          let isFlag: boolean;
+          if (remOpened === 0) {
+            isFlag = true;
+          } else if (remFlags === 0) {
+            isFlag = false;
+          } else {
+            const em = computeExploredMask(width, height, x, y, ni => {
+              const k = cells[ni]?.kind;
+              return k === 'opened' || k === 'flag' || k === 'mine';
+            });
+            const pFlag = shiftLogit(remFlags / remExp, dFlg[em]);
+            isFlag = decoder.decodeBit(1 - pFlag) === 1;
+          }
+          if (isFlag) {
+            cells[idx] = {kind: 'flag'};
+            remFlags--;
+          } else {
+            cells[idx] = {kind: 'opened', adjacentMines: 0};
+            remOpened--;
+          }
+        }
+      }
+    }
+    return {cells, opened, flags};
+  }
+
+  private encodeFrontierPass2(
+    cells: ViewCell[],
+    width: number,
+    height: number,
+    remMines: number,
+    flags: number,
+    sampleMines: Uint8Array,
+    encoder: ArithmeticEncoder,
+  ): void {
+    const closedFrontier: number[] = [];
+    const flagged: number[] = [];
+    let mF = 0;
+    let wrongFlags = 0;
+    let i = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, i++) {
+        const k = cells[i]?.kind;
+        if (k === 'flag') {
+          flagged.push(i);
+          if (sampleMines[i] === 0) wrongFlags++;
+        } else if (k !== 'wall' && k !== 'mine' && k !== 'opened') {
+          const onFrontier = hasMatchingNeighbor(
+            width,
+            height,
+            x,
+            y,
+            ni => cells[ni]?.kind === 'opened',
+            ALL_OFFSETS,
+          );
+          if (onFrontier) {
+            closedFrontier.push(i);
+            if (sampleMines[i] === 1) mF++;
+          }
+        }
       }
     }
 
-    const cellsCoder = new VisibleCellsCoder(
-      width,
-      height,
-      mineCount,
-      fixedKinds,
+    new NumberCoder(Math.min(closedFrontier.length, remMines) + 1).encodeValue(
+      mF,
+      encoder,
     );
-    const cells = cellsCoder.decodeValue(decoder);
-    return {width, height, mineCount, cells};
+    encodeSubsetBits(closedFrontier, ci => sampleMines[ci] === 1, mF, encoder);
+
+    if (flags > 0) {
+      ViewCoder.countCoder.encodeValue(wrongFlags + 1, encoder);
+      encodeSubsetBits(
+        flagged,
+        fi => sampleMines[fi] === 0,
+        wrongFlags,
+        encoder,
+      );
+    }
+  }
+
+  private decodeFrontierPass2(
+    cells: ViewCell[],
+    width: number,
+    height: number,
+    remMines: number,
+    flags: number,
+    decoder: ArithmeticDecoder,
+  ): void {
+    const closedFrontier: number[] = [];
+    const flagged: number[] = [];
+    let i = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, i++) {
+        const k = cells[i].kind;
+        if (k === 'flag') {
+          flagged.push(i);
+        } else if (k === 'unknown') {
+          const onFrontier = hasMatchingNeighbor(
+            width,
+            height,
+            x,
+            y,
+            ni => cells[ni].kind === 'opened',
+            ALL_OFFSETS,
+          );
+          if (onFrontier) closedFrontier.push(i);
+        }
+      }
+    }
+
+    const mF = new NumberCoder(
+      Math.min(closedFrontier.length, remMines) + 1,
+    ).decodeValue(decoder);
+    const frontierBits = decodeSubsetBits(closedFrontier, mF, decoder);
+    const sampleMines = new Uint8Array(width * height);
+    for (let k = 0; k < closedFrontier.length; k++) {
+      if (frontierBits[k] === 1) sampleMines[closedFrontier[k]] = 1;
+    }
+
+    if (flags > 0) {
+      const wrongFlags = ViewCoder.countCoder.decodeValue(decoder) - 1;
+      const wrongBits = decodeSubsetBits(flagged, wrongFlags, decoder);
+      for (let k = 0; k < flagged.length; k++) {
+        if (wrongBits[k] === 0) sampleMines[flagged[k]] = 1;
+      }
+    }
+
+    i = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, i++) {
+        if (cells[i].kind !== 'opened') continue;
+        let adj = 0;
+        for (const [dx, dy] of ALL_OFFSETS) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const ni = ny * width + nx;
+          if (cells[ni].kind === 'mine' || sampleMines[ni] === 1) adj++;
+        }
+        cells[i] = {kind: 'opened', adjacentMines: adj};
+      }
+    }
+  }
+
+  private encodeNumbersPass2(
+    cells: ViewCell[],
+    width: number,
+    height: number,
+    playable: number,
+    remMines: number,
+    opened: number,
+    flags: number,
+    encoder: ArithmeticEncoder,
+  ): void {
+    const check = new CausalConstraintTracker(width, height);
+    check.preloadViewStates(cells);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const c = cells[y * width + x];
+        if (c?.kind === 'opened') {
+          check.revealOpenedNumber(x, y, c.adjacentMines);
+        }
+      }
+    }
+    const inconsistentCount = check.inconsistencies;
+    ViewCoder.countCoder.encodeValue(inconsistentCount + 1, encoder);
+
+    const {baseClose, inconsistentRate} = computePass2Priors(
+      playable,
+      remMines,
+      opened,
+      flags,
+      inconsistentCount,
+    );
+
+    const tracker = new CausalConstraintTracker(width, height);
+    tracker.preloadViewStates(cells);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const c = cells[y * width + x];
+        if (c?.kind !== 'opened') continue;
+        const weights = computePass2ClueWeights(
+          cells,
+          width,
+          height,
+          tracker,
+          x,
+          y,
+          baseClose,
+          inconsistentRate,
+        );
+        encodeClue(c.adjacentMines, weights, 0, 8, encoder);
+        tracker.revealOpenedNumber(x, y, c.adjacentMines);
+      }
+    }
+  }
+
+  private decodeNumbersPass2(
+    cells: ViewCell[],
+    width: number,
+    height: number,
+    playable: number,
+    remMines: number,
+    opened: number,
+    flags: number,
+    decoder: ArithmeticDecoder,
+  ): void {
+    const inconsistentCount = ViewCoder.countCoder.decodeValue(decoder) - 1;
+    const {baseClose, inconsistentRate} = computePass2Priors(
+      playable,
+      remMines,
+      opened,
+      flags,
+      inconsistentCount,
+    );
+
+    const tracker = new CausalConstraintTracker(width, height);
+    tracker.preloadViewStates(cells);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const idx = y * width + x;
+        if (cells[idx].kind !== 'opened') continue;
+        const weights = computePass2ClueWeights(
+          cells,
+          width,
+          height,
+          tracker,
+          x,
+          y,
+          baseClose,
+          inconsistentRate,
+        );
+        const adjacentMines = decodeClue(weights, 0, 8, decoder);
+        cells[idx] = {kind: 'opened', adjacentMines};
+        tracker.revealOpenedNumber(x, y, adjacentMines);
+      }
+    }
   }
 }
 
@@ -1622,30 +2301,6 @@ interface MineTally {
   closedInOpenGroup: number;
 }
 
-/** Go through the board and generate a tally of the various values */
-function generateTally(
-  mines: boolean[],
-  openState: OpenState[],
-  walls: boolean[] = [],
-): MineTally {
-  const tally: MineTally = {
-    flags: 0,
-    opened: 0,
-    wrongFlags: 0,
-    openMines: 0,
-    mines: 0,
-    cells: 0,
-    closedInOpenGroup: 0,
-  };
-
-  for (let i = 0; i < mines.length; i++) {
-    if (walls[i]) continue;
-    updateTally(tally, mines[i], openState[i], false, 1);
-  }
-
-  return tally;
-}
-
 function updateTally(
   tally: MineTally,
   isMine: boolean,
@@ -1673,19 +2328,167 @@ function updateTally(
   }
 }
 
+/** Causal neighbor offsets matching the 4-bit `exploredMask` (W, N, NW, NE). */
+const CAUSAL_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0], // bit 0: W
+  [0, -1], // bit 1: N
+  [-1, -1], // bit 2: NW
+  [1, -1], // bit 3: NE
+];
+
+/** All 8 surrounding neighbor offsets (causal 4 plus E, SW, S, SE). */
+const ALL_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  ...CAUSAL_OFFSETS,
+  [1, 0], // E
+  [-1, 1], // SW
+  [0, 1], // S
+  [1, 1], // SE
+];
+
+/**
+ * Returns true if any in-bounds neighbor in `offsets` satisfies `predicate`.
+ * Defaults to `CAUSAL_OFFSETS` (W, N, NW, NE) so row-major decoders only
+ * inspect already-decoded cells; callers with full minefield knowledge may pass
+ * `ALL_OFFSETS`.
+ */
+function hasMatchingNeighbor(
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  predicate: (index: number) => boolean,
+  offsets: ReadonlyArray<readonly [number, number]> = CAUSAL_OFFSETS,
+): boolean {
+  for (const [dx, dy] of offsets) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+    if (predicate(ny * width + nx)) return true;
+  }
+  return false;
+}
+
+/**
+ * Returns a 4-bit mask of previously decoded neighbors satisfying `isExplored`.
+ * Out-of-bounds cells remain `0`. Bit layout: bit 0 = W, bit 1 = N, bit 2 = NW,
+ * bit 3 = NE.
+ */
+function computeExploredMask(
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  isExplored: (index: number) => boolean,
+): number {
+  let mask = 0;
+  for (let b = 0; b < 4; b++) {
+    const [dx, dy] = CAUSAL_OFFSETS[b];
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+    if (isExplored(ny * width + nx)) mask |= 1 << b;
+  }
+  return mask;
+}
+
+/** Labels 8-connected zero-mine components; `-1` marks non-zero cells. */
+function computeZeroComponents(
+  width: number,
+  height: number,
+  isZeroMine: boolean[],
+): {compId: Int32Array; compCount: number} {
+  const compId = new Int32Array(width * height).fill(-1);
+  let compCount = 0;
+  const stack: number[] = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const start = y * width + x;
+      if (!isZeroMine[start] || compId[start] !== -1) continue;
+      const id = compCount++;
+      compId[start] = id;
+      stack.push(start);
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        const cx = cur % width;
+        const cy = (cur - cx) / width;
+        for (const [dx, dy] of ALL_OFFSETS) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const ni = ny * width + nx;
+          if (isZeroMine[ni] && compId[ni] === -1) {
+            compId[ni] = id;
+            stack.push(ni);
+          }
+        }
+      }
+    }
+  }
+  return {compId, compCount};
+}
+
+// Per-pattern logit shifts keyed by the 4-bit explored mask (W, N, NW, NE),
+// stratified by initial `flagRatio` (< 0.15, 0.15–0.75, >= 0.75). Fitted on
+// Expert no-guess boards across no-flag, partial-flag, and full-flag play,
+// with smoothed priors for rare flagged patterns (masks 2, 3, and 12).
+const SAFE_LOGIT_NO_FLAG: readonly number[] = [
+  -3.5, 1.4, 0.5, 3.1, -0.2, 0.7, 1.4, 5.4, -0.7, 3.4, 2.1, 4.3, 2.4, 4.5, 2.4,
+  5.5,
+];
+const SAFE_LOGIT_PARTIAL_FLAG: readonly number[] = [
+  -3.9, 1.5, 0.5, 3.0, -3.1, -0.3, -2.9, 3.4, -1.6, 3.3, 1.6, 4.3, -0.6, 1.3,
+  0.5, 4.7,
+];
+const SAFE_LOGIT_FULL_FLAG: readonly number[] = [
+  -4.6, 1.0, -0.5, 3.0, -5.4, -1.4, -3.6, 2.2, -2.8, 2.0, 1.0, 4.1, -1.5, -0.4,
+  -0.6, 3.9,
+];
+const MINE_LOGIT_PARTIAL_FLAG: readonly number[] = [
+  -3.6, 0.6, 0.0, 2.0, -2.7, -0.5, -3.2, 2.1, -1.5, 1.4, 1.1, 3.0, -1.0, 0.4,
+  0.3, 2.8,
+];
+const MINE_LOGIT_FULL_FLAG: readonly number[] = [
+  -3.7, 1.1, 0.0, 2.5, -2.6, -1.1, -3.5, 3.0, -2.0, 2.3, 1.2, 4.6, -0.7, -0.4,
+  -0.1, 4.0,
+];
+
+const SHIFT_PROB_MIN = 1e-6;
+const SHIFT_PROB_MAX = 1 - SHIFT_PROB_MIN;
+
+/**
+ * Applies a logit-space shift `delta` to `p`. Strictly preserves `0` and `1`
+ * and keeps all other probabilities strictly in `(0, 1)` with headroom for the
+ * arithmetic coder's integer range splitting.
+ */
+function shiftLogit(p: number, delta: number): number {
+  if (p <= 0 || p >= 1) return p;
+  const z = Math.log(p / (1 - p)) + delta;
+  let shifted: number;
+  if (z >= 0) {
+    const e = Math.exp(-z);
+    shifted = 1 / (1 + e);
+  } else {
+    const e = Math.exp(z);
+    shifted = e / (1 + e);
+  }
+  return Math.min(SHIFT_PROB_MAX, Math.max(SHIFT_PROB_MIN, shifted));
+}
+
 function pOpenState(
-  neighbors: KnownCell[],
+  exploredMask: number,
   isMine: boolean,
   isInOpenGroup: boolean,
   tally: MineTally,
   flagRatio: number,
+  forceClosed = false,
 ): {pOpen: number; pFlag: number} {
   trace('[pOpenState] %o', {
-    neighbors,
+    exploredMask,
     isMine,
     isInOpenGroup,
     tally,
     flagRatio,
+    forceClosed,
   });
   const openCellsRemaining = tally.opened - tally.openMines;
   const nonMineCellsRemaining = tally.cells - tally.mines;
@@ -1702,54 +2505,68 @@ function pOpenState(
   if (pOpen === 1 || pFlag === 1 || (pOpen === 0 && pFlag === 0)) {
     // got a guaranteed cell
     return {pOpen, pFlag};
+  } else if (forceClosed) {
+    // Zero-mine cell belonging to a component with a closed/flagged neighbor
+    // while closedInOpenGroup === 0: cannot be OPENED (may still be a wrong flag).
+    return {pOpen: 0, pFlag};
   } else if (isInOpenGroup) {
-    // part of an "open group", so probably open.
-    return {
-      pOpen:
-        (nonMineCellsRemaining - tally.closedInOpenGroup) /
-        nonMineCellsRemaining,
-      pFlag:
-        // closedInOpenGroup count both flags and closed - so divide by two
-        // for an approximate probability
-        Math.min(tally.wrongFlags, tally.closedInOpenGroup / 2) /
-        nonMineCellsRemaining,
-    };
-  } else {
-    let neighborCount = neighbors.length;
-    let neighborsOpen = 0;
-    let closedMineNeighborCount = 0;
-
-    for (const n of neighbors) {
-      if (n?.openState) neighborsOpen++;
-      if (n.isMine && !n?.openState) closedMineNeighborCount++;
+    if (tally.closedInOpenGroup === 0) {
+      return {pOpen: 1, pFlag: 0};
     }
+    // Part of an "open group" on a non-standard board with unexpanded zeros.
+    // Clamp in case closedInOpenGroup initially counted an E/SW/S/SE cell.
+    const estClosed = Math.min(
+      tally.closedInOpenGroup,
+      Math.max(nonMineCellsRemaining - 1, 0),
+    );
+    let pOpenOG =
+      openCellsRemaining === 0
+        ? 0
+        : (nonMineCellsRemaining - estClosed) / nonMineCellsRemaining;
+    let pFlagOG =
+      tally.wrongFlags === 0
+        ? 0
+        : Math.min(tally.wrongFlags, Math.max(estClosed, 1) / 2) /
+          nonMineCellsRemaining;
+    if (tally.wrongFlags > 0 && pOpenOG + pFlagOG >= 1) {
+      const closedRem =
+        nonMineCellsRemaining - openCellsRemaining - tally.wrongFlags;
+      if (closedRem > 0) {
+        const scale =
+          (openCellsRemaining + tally.wrongFlags) /
+          nonMineCellsRemaining /
+          (pOpenOG + pFlagOG);
+        pOpenOG *= scale;
+        pFlagOG *= scale;
+      } else {
+        pFlagOG = 1 - pOpenOG;
+      }
+    }
+    return {pOpen: pOpenOG, pFlag: pFlagOG};
+  } else {
+    const delta = isMine
+      ? (flagRatio >= 0.75 ? MINE_LOGIT_FULL_FLAG : MINE_LOGIT_PARTIAL_FLAG)[
+          exploredMask
+        ]
+      : (flagRatio < 0.15
+          ? SAFE_LOGIT_NO_FLAG
+          : flagRatio >= 0.75
+            ? SAFE_LOGIT_FULL_FLAG
+            : SAFE_LOGIT_PARTIAL_FLAG)[exploredMask];
 
-    // update neighborCount using flagRatio - if it is a no-flag game,
-    // treat a neighboring un-flagged mine as no neighbor at all
-    neighborCount -= closedMineNeighborCount * Math.max(1 - flagRatio, 0);
-
-    // This number ranges from 0 to 1, and indicates the status of the
-    // neighbors' open state. A 0.5 indicates no information (no
-    // neighbors, or ex. two neighbors that don't agree). A 1 indicates all
-    // neighbors are open. A 0 indicates all neighbors are closed.
-    const neighborOpenWeight =
-      neighborCount === 0 ? 0.5 : neighborsOpen / neighborCount;
-
-    // we use bezier to "lift" or "suppress" a probability. For example,
-    // if there are multiple neighbors, all of which are open, the current
-    // cell is much more likely to be open.
     trace('[pOpenState] weighting neighbor %o', {
-      neighborOpenWeight,
+      exploredMask,
+      delta,
       pFlag,
       pOpen,
     });
 
     if (isMine) {
-      pFlag = bezier(1 - neighborOpenWeight, pFlag);
+      pFlag = shiftLogit(pFlag, delta);
       // make sure there's enough space to encode a possible open mine
       pOpen = Math.min(pOpen, (1 - pFlag) / 2);
     } else {
-      pOpen = bezier(1 - neighborOpenWeight, pOpen);
+      pOpen = shiftLogit(pOpen, delta);
       // make sure there's enough space to encode a possible wrong flag
       pFlag = Math.min(pFlag, (1 - pOpen) / 2);
     }
@@ -1763,8 +2580,8 @@ function pOpenState(
  * is evaluated at the provided x coordinate.
  *
  * For cx-values above 0.5, this has a tendency to suppress x; it keeps its
- * values at 0 and 1, but for values between it lowers them. The higher cx, the
- * stronger the effect. For cx values below 0.5
+ * values at 0 and 1, but for values between it lowers them. For cx-values below
+ * 0.5, it boosts values between 0 and 1.
  */
 export function bezier(cx: number, x: number) {
   if (cx === 0.5 || x === 0 || x === 1) return x;
@@ -1794,187 +2611,275 @@ export interface HighlightBoardState {
   cells: HighlightCell[];
 }
 
-function highlightCellKey(cell: HighlightCell): string {
-  if (cell.kind === 'none') return 'n';
-  if (cell.kind === 'single') return `s${cell.color}`;
-  return `d${cell.primary},${cell.secondary}`;
-}
+const HIGHLIGHT_COLOR_COUNT = 8;
+const HIGHLIGHT_COLOR_CODES = Array.from(
+  {length: HIGHLIGHT_COLOR_COUNT},
+  (_, i) => new BitSetWriter().writeBatch(i, 3).bitset,
+);
 
-function writeColorIndex(
-  color: HighlightColorIndex,
-  encoder: ArithmeticEncoder,
-): void {
-  encoder.encodeBit(0.5, (color & 1) as Bit);
-  encoder.encodeBit(0.5, ((color >> 1) & 1) as Bit);
-  encoder.encodeBit(0.5, ((color >> 2) & 1) as Bit);
-}
-
-function readColorIndex(decoder: ArithmeticDecoder): HighlightColorIndex {
-  const b0 = decoder.decodeBit(0.5);
-  const b1 = decoder.decodeBit(0.5);
-  const b2 = decoder.decodeBit(0.5);
-  return (b0 | (b1 << 1) | (b2 << 2)) as HighlightColorIndex;
-}
-
-function buildHighlightModel(counts: number[]): {
-  model: ArithmeticModel;
-  codes: ReturnType<BitSetWriter['bitset']['clone']>[];
-  bitWidth: number;
-} {
-  const bitWidth = Math.max(1, 32 - Math.clz32(counts.length - 1));
-  const codes = counts.map(
-    (_, s) => new BitSetWriter().writeBatch(s, bitWidth).bitset,
-  );
-  const symbols: ArithmeticSymbol[] = counts.map((weight, s) => ({
-    value: codes[s],
+function buildHighlightColorModel(counts: number[]): ArithmeticModel {
+  const symbols: ArithmeticSymbol[] = counts.map((weight, color) => ({
+    value: HIGHLIGHT_COLOR_CODES[color],
     weight,
   }));
-  return {model: new ArithmeticModel(symbols), codes, bitWidth};
+  return new ArithmeticModel(symbols);
 }
 
 /**
- * Encodes a highlight overlay layer:
+ * Encodes non-zero color counts in descending order: colors are chosen without
+ * replacement and each count is bounded by `min(remaining, prevCount)`.
+ */
+function encodeColorCounts(
+  counts: number[],
+  total: number,
+  encoder: ArithmeticEncoder,
+): void {
+  const entries: Array<{color: number; count: number}> = [];
+  for (let c = 0; c < HIGHLIGHT_COLOR_COUNT; c++) {
+    if (counts[c] > 0) entries.push({color: c, count: counts[c]});
+  }
+  entries.sort((a, b) => b.count - a.count || a.color - b.color);
+
+  const unused = Array.from({length: HIGHLIGHT_COLOR_COUNT}, (_, i) => i);
+  let remaining = total;
+  let prevCount = total;
+  for (const entry of entries) {
+    const pos = unused.indexOf(entry.color);
+    new NumberCoder(unused.length).encodeValue(pos, encoder);
+    unused.splice(pos, 1);
+    const bound = Math.min(remaining, prevCount);
+    new NumberCoder(bound).encodeValue(entry.count - 1, encoder);
+    remaining -= entry.count;
+    prevCount = entry.count;
+  }
+}
+
+function decodeColorCounts(
+  total: number,
+  decoder: ArithmeticDecoder,
+): number[] {
+  const counts = new Array<number>(HIGHLIGHT_COLOR_COUNT).fill(0);
+  const unused = Array.from({length: HIGHLIGHT_COLOR_COUNT}, (_, i) => i);
+  let remaining = total;
+  let prevCount = total;
+  while (remaining > 0) {
+    const pos = new NumberCoder(unused.length).decodeValue(decoder);
+    const color = unused[pos];
+    unused.splice(pos, 1);
+    const bound = Math.min(remaining, prevCount);
+    const count = new NumberCoder(bound).decodeValue(decoder) + 1;
+    counts[color] = count;
+    remaining -= count;
+    prevCount = count;
+  }
+  return counts;
+}
+
+/**
+ * Encodes a highlight overlay layer for a board of known `width × height`
+ * (dimensions come from `b=` / `v=` so `h=` omits them):
  *
- * 1. Dimensions via `DimensionCoder`.
- * 2. Palette entries with exact counts:
- *
- *    - Prefix `0` + 3-bit color + `BitExtendedCoder(4)` (`count - 1`) for single
- *    - Prefix `10` + two 3-bit colors + `BitExtendedCoder(4)` (`count - 1`) for dual
- *    - Prefix `11` ends the palette header and begins cell encoding.
- * 3. Each cell is encoded via an `ArithmeticModel` weighted by remaining counts
- *    across active states (including `none`), stopping early once only one
- *    state remains.
+ * 1. `primaryCount - 1` via `BitExtendedCoder(3)`.
+ * 2. `secondaryCount` via `OptionalCoder(NumberCoder(primaryCount), 0.2)`
+ *    (encoding `secondaryCount - 1` when present, `undefined` when zero).
+ * 3. Descending `(color, count)` tables for primary and secondary colors (colors
+ *    without replacement; counts bounded by `min(remaining, prevCount)`).
+ * 4. Factorized cell stream: `isShaded` → `primary` color → `hasSecondary` →
+ *    `secondary` color (excluding `primary` via `setWeight(..., 0)` because
+ *    dual cells never share primary and secondary colors).
  */
 class HighlightCoder implements ArithmeticValueCoder<HighlightBoardState> {
-  private static readonly dimensionCoder = new DimensionCoder();
-  private static readonly countCoder = new BitExtendedCoder(4);
+  private static readonly primaryCountCoder = new BitExtendedCoder(3);
+
+  constructor(
+    private readonly width: number,
+    private readonly height: number,
+  ) {}
 
   encodeValue(value: HighlightBoardState, encoder: ArithmeticEncoder): void {
-    const {width, height, cells} = value;
-    const totalCells = width * height;
+    const totalCells = this.width * this.height;
     assert(
-      cells.length === totalCells,
-      `Highlight cell count (${cells.length}) does not match ${width}x${height}`,
+      value.cells.length === totalCells,
+      `Highlight cell count (${value.cells.length}) does not match ${this.width}x${this.height}`,
     );
-    HighlightCoder.dimensionCoder.encodeValue({width, height}, encoder);
 
-    // Collect distinct non-'none' highlight states and their counts.
-    const palette: HighlightCell[] = [{kind: 'none'}];
-    const counts: number[] = [0];
-    const keyToIndex = new Map<string, number>([['n', 0]]);
-    const cellIndices = new Array<number>(totalCells);
+    const primaryCounts = new Array<number>(HIGHLIGHT_COLOR_COUNT).fill(0);
+    const secondaryCounts = new Array<number>(HIGHLIGHT_COLOR_COUNT).fill(0);
+    let primaryTotal = 0;
+    let secondaryTotal = 0;
 
     for (let i = 0; i < totalCells; i++) {
-      const cell = cells[i] ?? {kind: 'none'};
-      const key = highlightCellKey(cell);
-      let idx = keyToIndex.get(key);
-      if (idx === undefined) {
-        idx = palette.length;
-        palette.push(cell);
-        counts.push(0);
-        keyToIndex.set(key, idx);
-      }
-      counts[idx]++;
-      cellIndices[i] = idx;
-    }
-
-    // Write palette header entries.
-    for (let s = 1; s < palette.length; s++) {
-      const state = palette[s];
-      if (state.kind === 'single') {
-        encoder.encodeBit(0.5, 0);
-        writeColorIndex(state.color, encoder);
-        HighlightCoder.countCoder.encodeValue(counts[s] - 1, encoder);
-      } else if (state.kind === 'dual') {
-        encoder.encodeBit(0.5, 1);
-        encoder.encodeBit(0.5, 0);
-        writeColorIndex(state.primary, encoder);
-        writeColorIndex(state.secondary, encoder);
-        HighlightCoder.countCoder.encodeValue(counts[s] - 1, encoder);
+      const cell = value.cells[i] ?? {kind: 'none'};
+      if (cell.kind === 'single') {
+        primaryCounts[cell.color]++;
+        primaryTotal++;
+      } else if (cell.kind === 'dual') {
+        assert(
+          cell.primary !== cell.secondary,
+          'Dual highlight cell must have distinct primary and secondary colors',
+        );
+        primaryCounts[cell.primary]++;
+        secondaryCounts[cell.secondary]++;
+        primaryTotal++;
+        secondaryTotal++;
       }
     }
-    // End of palette header: prefix `11`.
-    encoder.encodeBit(0.5, 1);
-    encoder.encodeBit(0.5, 1);
+    assert(primaryTotal > 0, 'Cannot encode empty highlight overlay');
 
-    // Encode cells using a single ArithmeticModel, decrementing weights in place.
-    const remaining = counts.slice();
-    let nonZero = remaining.reduce((n, c) => n + (c > 0 ? 1 : 0), 0);
-    if (nonZero <= 1) return;
-    const {model, codes} = buildHighlightModel(remaining);
-    for (let i = 0; i < totalCells && nonZero > 1; i++) {
-      const symIdx = cellIndices[i];
-      model.encodeValue(codes[symIdx], encoder);
-      remaining[symIdx]--;
-      model.updateWeight(codes[symIdx], -1);
-      if (remaining[symIdx] === 0) nonZero--;
+    HighlightCoder.primaryCountCoder.encodeValue(primaryTotal - 1, encoder);
+    const secondaryCountCoder = new OptionalCoder(
+      new NumberCoder(primaryTotal),
+      0.2,
+    );
+    secondaryCountCoder.encodeValue(
+      secondaryTotal > 0 ? secondaryTotal - 1 : undefined,
+      encoder,
+    );
+
+    encodeColorCounts(primaryCounts, primaryTotal, encoder);
+    if (secondaryTotal > 0) {
+      encodeColorCounts(secondaryCounts, secondaryTotal, encoder);
+    }
+
+    const primaryModel = buildHighlightColorModel(primaryCounts);
+    const secondaryModel =
+      secondaryTotal > 0
+        ? buildHighlightColorModel(secondaryCounts)
+        : undefined;
+    const remPrimaryCounts = primaryCounts.slice();
+    const remSecondaryCounts = secondaryCounts.slice();
+    let remCells = totalCells;
+    let remPrimary = primaryTotal;
+    let remSecondary = secondaryTotal;
+
+    for (let i = 0; i < totalCells && remPrimary > 0; i++) {
+      const cell = value.cells[i] ?? {kind: 'none'};
+      const isShaded = cell.kind !== 'none';
+      if (remPrimary < remCells) {
+        encoder.encodeBit(1 - remPrimary / remCells, isShaded ? 1 : 0);
+      }
+      if (isShaded) {
+        const primary = cell.kind === 'single' ? cell.color : cell.primary;
+        primaryModel.encodeValue(HIGHLIGHT_COLOR_CODES[primary], encoder);
+        remPrimaryCounts[primary]--;
+        primaryModel.updateWeight(HIGHLIGHT_COLOR_CODES[primary], -1);
+
+        if (remSecondary > 0) {
+          const isDual = cell.kind === 'dual';
+          const eligibleSecondary = remSecondary - remSecondaryCounts[primary];
+          if (eligibleSecondary > 0 && remSecondary < remPrimary) {
+            encoder.encodeBit(1 - remSecondary / remPrimary, isDual ? 1 : 0);
+          }
+          if (isDual) {
+            const saved = remSecondaryCounts[primary];
+            if (saved > 0) {
+              secondaryModel!.setWeight(HIGHLIGHT_COLOR_CODES[primary], 0);
+            }
+            secondaryModel!.encodeValue(
+              HIGHLIGHT_COLOR_CODES[cell.secondary],
+              encoder,
+            );
+            if (saved > 0) {
+              secondaryModel!.setWeight(HIGHLIGHT_COLOR_CODES[primary], saved);
+            }
+            remSecondaryCounts[cell.secondary]--;
+            secondaryModel!.updateWeight(
+              HIGHLIGHT_COLOR_CODES[cell.secondary],
+              -1,
+            );
+            remSecondary--;
+          }
+        }
+        remPrimary--;
+      }
+      remCells--;
     }
   }
 
   decodeValue(decoder: ArithmeticDecoder): HighlightBoardState {
-    const {width, height} = HighlightCoder.dimensionCoder.decodeValue(decoder);
-    const totalCells = width * height;
-
-    const palette: HighlightCell[] = [{kind: 'none'}];
-    const remaining: number[] = [0];
-    let nonNoneTotal = 0;
-
-    for (;;) {
-      const b0 = decoder.decodeBit(0.5);
-      if (b0 === 0) {
-        const color = readColorIndex(decoder);
-        const count = HighlightCoder.countCoder.decodeValue(decoder) + 1;
-        palette.push({kind: 'single', color});
-        remaining.push(count);
-        nonNoneTotal += count;
-      } else {
-        const b1 = decoder.decodeBit(0.5);
-        if (b1 === 0) {
-          const primary = readColorIndex(decoder);
-          const secondary = readColorIndex(decoder);
-          const count = HighlightCoder.countCoder.decodeValue(decoder) + 1;
-          palette.push({kind: 'dual', primary, secondary});
-          remaining.push(count);
-          nonNoneTotal += count;
-        } else {
-          break;
-        }
-      }
-    }
-
+    const totalCells = this.width * this.height;
+    const primaryTotal =
+      HighlightCoder.primaryCountCoder.decodeValue(decoder) + 1;
     assert(
-      nonNoneTotal <= totalCells,
-      `Highlight counts (${nonNoneTotal}) exceed cell count (${totalCells})`,
+      primaryTotal <= totalCells,
+      `Highlight count (${primaryTotal}) exceeds cell count (${totalCells})`,
     );
-    remaining[0] = totalCells - nonNoneTotal;
+    const secondaryCountCoder = new OptionalCoder(
+      new NumberCoder(primaryTotal),
+      0.2,
+    );
+    const secRaw = secondaryCountCoder.decodeValue(decoder);
+    const secondaryTotal = secRaw === undefined ? 0 : secRaw + 1;
 
-    const cells: HighlightCell[] = new Array<HighlightCell>(totalCells);
-    let nonZero = remaining.reduce((n, c) => n + (c > 0 ? 1 : 0), 0);
-    const {model, codes, bitWidth} =
-      nonZero > 1
-        ? buildHighlightModel(remaining)
-        : {model: undefined, codes: [], bitWidth: 0};
-    for (let i = 0; i < totalCells; i++) {
-      if (nonZero <= 1) {
-        const onlyIdx = remaining.findIndex(c => c > 0);
-        const only = palette[onlyIdx];
-        for (let j = i; j < totalCells; j++) {
-          cells[j] = only;
+    const remPrimaryCounts = decodeColorCounts(primaryTotal, decoder);
+    const remSecondaryCounts =
+      secondaryTotal > 0
+        ? decodeColorCounts(secondaryTotal, decoder)
+        : new Array<number>(HIGHLIGHT_COLOR_COUNT).fill(0);
+
+    const primaryModel = buildHighlightColorModel(remPrimaryCounts);
+    const secondaryModel =
+      secondaryTotal > 0
+        ? buildHighlightColorModel(remSecondaryCounts)
+        : undefined;
+
+    const cells: HighlightCell[] = new Array<HighlightCell>(totalCells).fill({
+      kind: 'none',
+    });
+    let remCells = totalCells;
+    let remPrimary = primaryTotal;
+    let remSecondary = secondaryTotal;
+
+    for (let i = 0; i < totalCells && remPrimary > 0; i++) {
+      const isShaded =
+        remPrimary === remCells
+          ? true
+          : decoder.decodeBit(1 - remPrimary / remCells) === 1;
+      if (isShaded) {
+        const primary = primaryModel
+          .decodeValue(decoder)
+          .getBits(0, 3) as HighlightColorIndex;
+        remPrimaryCounts[primary]--;
+        primaryModel.updateWeight(HIGHLIGHT_COLOR_CODES[primary], -1);
+
+        let isDual = false;
+        if (remSecondary > 0) {
+          const eligibleSecondary = remSecondary - remSecondaryCounts[primary];
+          if (eligibleSecondary === 0) {
+            isDual = false;
+          } else if (remSecondary === remPrimary) {
+            isDual = true;
+          } else {
+            isDual = decoder.decodeBit(1 - remSecondary / remPrimary) === 1;
+          }
         }
-        break;
+
+        if (isDual) {
+          const saved = remSecondaryCounts[primary];
+          if (saved > 0) {
+            secondaryModel!.setWeight(HIGHLIGHT_COLOR_CODES[primary], 0);
+          }
+          const secondary = secondaryModel!
+            .decodeValue(decoder)
+            .getBits(0, 3) as HighlightColorIndex;
+          if (saved > 0) {
+            secondaryModel!.setWeight(HIGHLIGHT_COLOR_CODES[primary], saved);
+          }
+          remSecondaryCounts[secondary]--;
+          secondaryModel!.updateWeight(HIGHLIGHT_COLOR_CODES[secondary], -1);
+          remSecondary--;
+          cells[i] = {kind: 'dual', primary, secondary};
+        } else {
+          cells[i] = {kind: 'single', color: primary};
+        }
+        remPrimary--;
       }
-      const symIdx = model!.decodeValue(decoder).getBits(0, bitWidth);
-      cells[i] = palette[symIdx];
-      remaining[symIdx]--;
-      model!.updateWeight(codes[symIdx], -1);
-      if (remaining[symIdx] === 0) nonZero--;
+      remCells--;
     }
 
-    return {width, height, cells};
+    return {width: this.width, height: this.height, cells};
   }
 }
-
-const HIGHLIGHT_CODER = new VersionedCoder([new HighlightCoder()]);
 
 /** Encodes a highlight overlay into a URL-safe string, or `undefined` if empty. */
 export function encodeHighlights(
@@ -1983,10 +2888,21 @@ export function encodeHighlights(
   if (!state.cells.some(c => c.kind !== 'none')) {
     return undefined;
   }
-  return encodeBase64(encodeValueToBitSet(state, HIGHLIGHT_CODER).toReader());
+  const coder = new VersionedCoder([
+    new HighlightCoder(state.width, state.height),
+  ]);
+  return encodeBase64(encodeValueToBitSet(state, coder).toReader());
 }
 
-/** Decodes a highlight overlay produced by `encodeHighlights`. */
-export function decodeHighlights(encoded: string): HighlightBoardState {
-  return decodeValue(decodeBase64(encoded).bitset.toReader(), HIGHLIGHT_CODER);
+/**
+ * Decodes a highlight overlay produced by `encodeHighlights` for a board of
+ * `width × height`.
+ */
+export function decodeHighlights(
+  encoded: string,
+  width: number,
+  height: number,
+): HighlightBoardState {
+  const coder = new VersionedCoder([new HighlightCoder(width, height)]);
+  return decodeValue(decodeBase64(encoded).bitset.toReader(), coder);
 }

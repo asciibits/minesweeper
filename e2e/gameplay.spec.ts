@@ -51,12 +51,16 @@ test.describe('Core gameplay & keyboard navigation', () => {
     const errors = trackPageErrors(page);
     await gotoGame(page);
     await selectBeginnerPreset(page);
+    // Return focus to body to match initial page load state.
+    await page.evaluate(() =>
+      (document.activeElement as HTMLElement | null)?.blur(),
+    );
 
     await startGameAt(page, 4, 4);
     await expect(page.locator('#minefield .cell.open').first()).toBeVisible();
     await expect(page.locator('#board_stats')).toContainText(/3BV/i);
     const url = new URL(page.url());
-    expect(url.searchParams.get('board_id')).toBeTruthy();
+    expect(url.searchParams.get('b')).toBeTruthy();
 
     // Flag and unflag a closed cell.
     const closed = page.locator('#minefield .cell.closed').first();
@@ -77,7 +81,7 @@ test.describe('Core gameplay & keyboard navigation', () => {
     await page.locator('#reset').click();
     await expect(page.locator('body')).not.toHaveClass(/\bin_progress\b/);
     await expect(page.locator('#minefield .cell.open')).toHaveCount(0);
-    expect(new URL(page.url()).searchParams.get('board_id')).toBeNull();
+    expect(new URL(page.url()).searchParams.get('b')).toBeNull();
 
     expect(errors).toEqual([]);
   });
@@ -88,6 +92,10 @@ test.describe('Core gameplay & keyboard navigation', () => {
     const errors = trackPageErrors(page);
     await gotoGame(page);
     await selectBeginnerPreset(page);
+    // Return focus to body to match initial page load state.
+    await page.evaluate(() =>
+      (document.activeElement as HTMLElement | null)?.blur(),
+    );
 
     await page.locator('#reset').focus();
     await page.keyboard.press('Tab');
@@ -127,19 +135,81 @@ test.describe('Core gameplay & keyboard navigation', () => {
     const errors = trackPageErrors(page);
     await gotoGame(page);
     await selectBeginnerPreset(page);
+    // Return focus to body to match initial page load state.
+    await page.evaluate(() =>
+      (document.activeElement as HTMLElement | null)?.blur(),
+    );
 
     await startGameAt(page, 4, 4);
     const activeUrl = page.url();
-    expect(new URL(activeUrl).searchParams.get('board_id')).toBeTruthy();
+    expect(new URL(activeUrl).searchParams.get('b')).toBeTruthy();
 
     await page.goBack();
     await expect(page.locator('body')).not.toHaveClass(/\bin_progress\b/);
-    expect(new URL(page.url()).searchParams.get('board_id')).toBeNull();
+    expect(new URL(page.url()).searchParams.get('b')).toBeNull();
 
     // Playing again after backing out to empty URL starts a fresh board cleanly.
     await startGameAt(page, 2, 2);
     await expect(page.locator('body')).toHaveClass(/\bin_progress\b/);
-    expect(new URL(page.url()).searchParams.get('board_id')).toBeTruthy();
+    expect(new URL(page.url()).searchParams.get('b')).toBeTruthy();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('supports initial arrow focus, wrap, Ctrl+Arrow run-skip, Home/End, and PageUp/PageDown', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+    await selectBeginnerPreset(page);
+    // Return focus to body to match initial page load state.
+    await page.evaluate(() =>
+      (document.activeElement as HTMLElement | null)?.blur(),
+    );
+
+    // Pressing ArrowRight from initial body focus jumps straight onto the board.
+    const focused = () =>
+      page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        return el?.classList.contains('cell')
+          ? {x: Number(el.getAttribute('x')), y: Number(el.getAttribute('y'))}
+          : null;
+      });
+    await page.keyboard.press('ArrowRight');
+    expect(await focused()).toEqual({x: 1, y: 0});
+
+    // Unadorned ArrowLeft wraps from (0,0) to (8,0).
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    expect(await focused()).toEqual({x: 8, y: 0});
+
+    // Ctrl+ArrowLeft on an all-unopened row clamps at x=0 (does not wrap).
+    await page.keyboard.press('Control+ArrowLeft');
+    expect(await focused()).toEqual({x: 0, y: 0});
+
+    // End / Ctrl+End / Home / Ctrl+Home.
+    await page.keyboard.press('End');
+    expect(await focused()).toEqual({x: 8, y: 0});
+    await page.keyboard.press('Control+End');
+    expect(await focused()).toEqual({x: 8, y: 8});
+    await page.keyboard.press('Home');
+    expect(await focused()).toEqual({x: 0, y: 8});
+    await page.keyboard.press('Control+Home');
+    expect(await focused()).toEqual({x: 0, y: 0});
+
+    // PageDown / PageUp jump vertically and clamp at board edges.
+    await page.keyboard.press('PageDown');
+    expect(await focused()).toEqual({x: 0, y: 8});
+    await page.keyboard.press('PageUp');
+    expect(await focused()).toEqual({x: 0, y: 0});
+
+    // Start game at center so Ctrl+Arrow skips a run of opened/unopened cells.
+    await startGameAt(page, 4, 4);
+    await cellAt(page, 0, 0).focus();
+    await page.keyboard.press('Control+ArrowRight');
+    const afterSkip = await focused();
+    expect(afterSkip?.y).toBe(0);
+    expect(afterSkip?.x ?? 0).toBeGreaterThan(0);
 
     expect(errors).toEqual([]);
   });

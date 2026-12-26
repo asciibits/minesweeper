@@ -1324,6 +1324,7 @@ body.mobile_controls .minefield {
 .minefield .cell {
   height: var(--cell-size);
   width: var(--cell-size);
+  scroll-margin: 0.75rem;
   border-style: solid;
   cursor: default;
   background-color: inherit;

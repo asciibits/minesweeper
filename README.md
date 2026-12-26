@@ -26,7 +26,7 @@ Play online: <https://asciibits.github.io/minesweeper/>
   - Enforces **Hell** mode rules while practicing (non-inferred clicks fail so you have to solve logically), shows a monocle reset emoji, and keeps `practice=<level>` in the URL across refreshes and shared links.
   - Click the top-center **Practice** badge to switch levels or exit back to normal play.
 - **Hints, Auto Play & Analysis:**
-  - **Single hint** (`Shift`), **All inferences** (`Ctrl`), **Probabilities** (`Alt`, with `?` indicating estimated probabilities on overly complex frontiers), and **Auto flag** (`G`, Basic logic only).
+  - **Single hint** (`H`), **All inferences** (`I`), **Probabilities** (`B`, with `?` indicating estimated probabilities on overly complex frontiers), and **Auto flag** (`G`, Basic logic only). Hints toggle on/off one at a time by default (captured in exported Share PNGs), with an optional **Hold to preview** switch in Settings.
   - **Auto Play:** Optional floating **Play Next** and **Play Until** controls (with adjustable move delay and `«` / `1x` / `»` speed controls up to instant `∞`) to step through easier moves and stop at a chosen solve level.
   - **Emoji:** Optional **Expressive** reset-button face reflecting the easiest available move (Basic/Pair logic, harder logic, ≤30% guess, >30% guess, or estimated probability) and optional **Animate** toggle (uses increased CPU).
   - Displays **3BV** and **Difficulty** stats below the board after the first click.
@@ -48,7 +48,7 @@ Play online: <https://asciibits.github.io/minesweeper/>
 - **Play Style & Controls:**
   - Configurable **Back-button undo**, **Single-click chord**, **Right-click chord**, **Open on press**, and **Mobile / Touch Controls** (auto-enabled on mobile devices with manual override: bottom bar for Normal/Flag mode or Builder tools, persistent Hints toggle, board zoom, and **Over-scroll** that lets you pan past board edges while keeping your place on zoom and undo).
   - Remaining mines are flagged automatically whenever you win a game.
-  - Full keyboard navigation (arrow keys + `Space`/`Enter` to open/chord, `F` to flag, `P` to pause, `?`/`F1` for Help).
+  - Full keyboard navigation: arrow keys wrap at board edges (and jump straight onto the board from initial page load), `Ctrl+Arrow` skips repeated values and stops at edges, `Home`/`End`, `Ctrl+Home`/`Ctrl+End`, and `PageUp`/`PageDown` jump across the board while keeping the focused cell in view, `Space`/`Enter` opens/chords, `F` flags, `H`/`I`/`B`/`G` trigger hints, `P` pauses, and `?`/`F1` opens Help.
   - **Color Palette:** System, Light, and Dark themes.
   - **Shareable URLs:** Share games from the start, current state, or visible state via URL.
 

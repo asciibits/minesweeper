@@ -970,3 +970,28 @@ class Float40Decoder implements ArithmeticDecoder {
     return this.closed;
   }
 }
+
+/**
+ * Encodes an optional value: a single presence bit at probability `pPresent`
+ * followed by `inner` only when `value !== undefined`.
+ */
+export class OptionalCoder<T> implements ArithmeticValueCoder<T | undefined> {
+  constructor(
+    private readonly inner: ArithmeticValueCoder<T>,
+    private readonly pPresent = 0.5,
+  ) {}
+
+  encodeValue(value: T | undefined, encoder: ArithmeticEncoder): void {
+    const present = value !== undefined;
+    encoder.encodeBit(1 - this.pPresent, present ? 1 : 0);
+    if (present) {
+      this.inner.encodeValue(value, encoder);
+    }
+  }
+
+  decodeValue(decoder: ArithmeticDecoder): T | undefined {
+    return decoder.decodeBit(1 - this.pPresent) === 1
+      ? this.inner.decodeValue(decoder)
+      : undefined;
+  }
+}

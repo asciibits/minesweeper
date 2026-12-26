@@ -41,23 +41,23 @@ test.describe('Share URLs & solver hints', () => {
     const boardUrl = new URL(
       await page.evaluate(() => navigator.clipboard.readText()),
     );
-    expect(boardUrl.searchParams.get('board_id')).toBeTruthy();
-    expect(boardUrl.searchParams.get('start')).toBe('4,4');
-    expect(boardUrl.searchParams.get('view_state')).toBeNull();
+    expect(boardUrl.searchParams.get('b')).toBeTruthy();
+    expect(boardUrl.searchParams.get('s')).toBeTruthy();
+    expect(boardUrl.searchParams.get('start')).toBeNull();
 
     await page.locator('#share_state_copy').click();
     const stateUrl = new URL(
       await page.evaluate(() => navigator.clipboard.readText()),
     );
-    expect(stateUrl.searchParams.get('board_id')).toBeTruthy();
+    expect(stateUrl.searchParams.get('b')).toBeTruthy();
     expect(stateUrl.searchParams.get('start')).toBeNull();
 
     await page.locator('#share_view_copy').click();
     const viewUrl = new URL(
       await page.evaluate(() => navigator.clipboard.readText()),
     );
-    expect(viewUrl.searchParams.get('view')).toBeTruthy();
-    expect(viewUrl.searchParams.get('board_id')).toBeNull();
+    expect(viewUrl.searchParams.get('v')).toBeTruthy();
+    expect(viewUrl.searchParams.get('b')).toBeNull();
 
     // Load the "From start" URL: green start hint appears, clears after click,
     // and returns when navigating back.
@@ -75,7 +75,7 @@ test.describe('Share URLs & solver hints', () => {
     expect(errors).toEqual([]);
   });
 
-  test('applies Shift/Ctrl/Alt hint overlays and G auto-flag on active boards', async ({
+  test('toggles H/I/B hints exclusively, captures in Share PNG, supports hold mode, and G auto-flag', async ({
     page,
   }) => {
     const errors = trackPageErrors(page);
@@ -83,28 +83,62 @@ test.describe('Share URLs & solver hints', () => {
     await selectBeginnerPreset(page);
     await startGameAt(page, 4, 4);
 
-    // Shift = Single hint overlay.
-    await page.keyboard.down('Shift');
+    // Default toggle mode: H turns Single hint on.
+    await page.keyboard.press('h');
     await expect(
       page.locator('#minefield .cell.hint_safe, #minefield .cell.hint_mine'),
     ).not.toHaveCount(0);
-    await page.keyboard.up('Shift');
 
-    // Ctrl = All inferences overlay.
-    await page.keyboard.down('Control');
+    // Pressing I switches to All inferences (mutually exclusive).
+    await page.keyboard.press('i');
     await expect(
       page.locator('#minefield .cell.hint_safe, #minefield .cell.hint_mine'),
     ).not.toHaveCount(0);
-    await page.keyboard.up('Control');
 
-    // Alt = Probabilities overlay (sets data-prob or marks safe/mine cells).
-    await page.keyboard.down('Alt');
+    // Pressing B switches to Probabilities (sets data-prob or marks safe/mine cells).
+    await page.keyboard.press('b');
     await expect(
       page.locator(
         '#minefield .cell[data-prob], #minefield .cell.hint_safe, #minefield .cell.hint_mine',
       ),
     ).not.toHaveCount(0);
-    await page.keyboard.up('Alt');
+
+    // Opening Share menu keeps the toggled hint visible so PNG export captures it.
+    await page.locator('#share_button').click();
+    await expect(page.locator('#share_menu')).toBeVisible();
+    await expect(
+      page.locator(
+        '#minefield .cell[data-prob], #minefield .cell.hint_safe, #minefield .cell.hint_mine',
+      ),
+    ).not.toHaveCount(0);
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#share_png_download').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/\.png$/);
+    await page.keyboard.press('Escape');
+
+    // Pressing B again turns the toggled hint off.
+    await page.keyboard.press('b');
+    await expect(
+      page.locator(
+        '#minefield .cell[data-prob], #minefield .cell.hint_safe, #minefield .cell.hint_mine',
+      ),
+    ).toHaveCount(0);
+
+    // Switching on "Hold to preview" makes H/I/B release-to-clear hotkeys.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#hints_toggle').click();
+    await page.locator('label.switch[for="hint_hold_mode"]').click();
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.down('h');
+    await expect(
+      page.locator('#minefield .cell.hint_safe, #minefield .cell.hint_mine'),
+    ).not.toHaveCount(0);
+    await page.keyboard.up('h');
+    await expect(
+      page.locator('#minefield .cell.hint_safe, #minefield .cell.hint_mine'),
+    ).toHaveCount(0);
 
     // G = Auto flag obvious Basic mines (mine counter <= 10).
     await page.keyboard.press('g');

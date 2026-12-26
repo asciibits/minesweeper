@@ -8,6 +8,7 @@ import {
   CountCoder,
   FixedProbabilityArithmeticCoder,
   NumberCoder,
+  OptionalCoder,
   decodeToBitSet,
   decodeValues,
   encodeToBitSet,
@@ -366,6 +367,30 @@ describe('Arithmetic Coding', () => {
         expected = bitset(0b10010, 5);
         expect(decodeToBitSet(input.toReader(), coder)).toEqual(expected);
       });
+    });
+  });
+  describe('OptionalCoder', () => {
+    it('round-trips present and absent values with configurable prior', () => {
+      const coder = new OptionalCoder(new NumberCoder(6), 0.1);
+      const values: Array<number | undefined> = [
+        undefined,
+        undefined,
+        0,
+        undefined,
+        5,
+        3,
+        undefined,
+        undefined,
+      ];
+      const encoded = encodeValuesToBitSet(values, coder);
+      expect(decodeValues(encoded.toReader(), coder, values.length)).toEqual(
+        values,
+      );
+
+      // Low presence prior should make an all-absent stream far shorter than 1 bit/item.
+      const allAbsent = Array<number | undefined>(20).fill(undefined);
+      const absentBits = encodeValuesToBitSet(allAbsent, coder).length;
+      expect(absentBits).toBeLessThan(8);
     });
   });
   describe('NumberCoder', () => {

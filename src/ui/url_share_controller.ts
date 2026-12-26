@@ -1,4 +1,3 @@
-import {Position} from '../minesweeper/game_engine.js';
 import {
   EncodedBoardState,
   ViewCell,
@@ -49,13 +48,6 @@ export function parsePracticeParam(raw: string | null): number | undefined {
   return undefined;
 }
 
-export function parseStartParam(raw: string | null): Position | undefined {
-  if (!raw) return undefined;
-  const match = /^(\d+),(\d+)$/.exec(raw.trim());
-  if (!match) return undefined;
-  return {x: Number(match[1]), y: Number(match[2])};
-}
-
 export function parseBuilderParam(raw: string | null): boolean {
   if (!raw) return false;
   const normalized = raw.trim().toLowerCase();
@@ -94,7 +86,6 @@ export interface BoardUrlUpdateOptions {
   startTime?: number;
   activePracticeLevel?: number;
   builderMode?: boolean;
-  startPos?: Position;
 }
 
 /** Builds the updated game URL for `history.pushState` / `history.replaceState`. */
@@ -106,12 +97,12 @@ export function buildBoardUrl(options: BoardUrlUpdateOptions): {
   const url = new URL(options.href);
   const initialSearch = url.search;
   if (options.state?.boardId) {
-    url.searchParams.set('board_id', options.state.boardId);
-    url.searchParams.delete('view');
+    url.searchParams.set('b', options.state.boardId);
+    url.searchParams.delete('v');
     if (options.state.viewState) {
-      url.searchParams.set('view_state', options.state.viewState);
+      url.searchParams.set('s', options.state.viewState);
     } else {
-      url.searchParams.delete('view_state');
+      url.searchParams.delete('s');
     }
     const timing = options.builderMode
       ? undefined
@@ -120,34 +111,27 @@ export function buildBoardUrl(options: BoardUrlUpdateOptions): {
           startTime: options.startTime,
         });
     if (timing) {
-      url.searchParams.set('timing', timing);
+      url.searchParams.set('t', timing);
     } else {
-      url.searchParams.delete('timing');
+      url.searchParams.delete('t');
     }
   } else {
-    url.searchParams.delete('board_id');
-    url.searchParams.delete('view_state');
-    url.searchParams.delete('timing');
+    url.searchParams.delete('b');
+    url.searchParams.delete('s');
+    url.searchParams.delete('t');
   }
   syncPracticeUrlParam(url, options.activePracticeLevel);
   syncBuilderUrlParam(url, !!options.builderMode);
   url.searchParams.delete('elapsed_time');
   url.searchParams.delete('start_time');
-  if (options.builderMode && options.startPos) {
-    url.searchParams.set(
-      'start',
-      `${options.startPos.x},${options.startPos.y}`,
-    );
-  } else {
-    url.searchParams.delete('start');
-  }
+  url.searchParams.delete('start');
   return {url, changed: initialSearch !== url.search, initialSearch};
 }
 
 export interface ShareUrlOptions {
   href: string;
   mode: ShareMode;
-  startPos?: Position;
+  startViewState?: string;
   includeTiming: boolean;
   activePracticeLevel?: number;
   buildVisibleView?: () => {
@@ -159,34 +143,30 @@ export interface ShareUrlOptions {
 }
 
 /**
- * Builds a shareable link for `board` (from start), `state` (current), or
- * `view` (visible cells only).
+ * Builds a shareable link for `board` (from start, with optional start
+ * coordinate encoded in `s=`), `state` (current), or `view` (visible cells
+ * only).
  */
 export function buildShareUrl(options: ShareUrlOptions): string {
   const url = new URL(options.href);
+  url.searchParams.delete('start');
   if (options.mode === 'board') {
-    url.searchParams.delete('view_state');
-    url.searchParams.delete('timing');
-    if (options.startPos) {
-      url.searchParams.set(
-        'start',
-        `${options.startPos.x},${options.startPos.y}`,
-      );
+    url.searchParams.delete('t');
+    if (options.startViewState) {
+      url.searchParams.set('s', options.startViewState);
     } else {
-      url.searchParams.delete('start');
+      url.searchParams.delete('s');
     }
   } else if (options.mode === 'state') {
-    url.searchParams.delete('start');
     if (!options.includeTiming) {
-      url.searchParams.delete('timing');
+      url.searchParams.delete('t');
     }
   } else {
-    url.searchParams.delete('board_id');
-    url.searchParams.delete('view_state');
-    url.searchParams.delete('timing');
-    url.searchParams.delete('start');
+    url.searchParams.delete('b');
+    url.searchParams.delete('s');
+    url.searchParams.delete('t');
     if (options.buildVisibleView) {
-      url.searchParams.set('view', encodeView(options.buildVisibleView()));
+      url.searchParams.set('v', encodeView(options.buildVisibleView()));
     }
   }
   syncPracticeUrlParam(url, options.activePracticeLevel);
