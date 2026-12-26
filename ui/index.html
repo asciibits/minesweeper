@@ -501,47 +501,46 @@
           >
             Board Builder
           </legend>
-          <div class="radio_group builder_mode_toggle" role="radiogroup">
-            <input
-              id="builder_mode_board"
-              type="radio"
-              name="builder_edit_mode"
-              value="BOARD"
-              checked
-              tabindex="-1"
-            />
-            <label
-              for="builder_mode_board"
-              class="radio_group_item"
-              title="Start from mine placement and build out: mines, walls, openings, and an optional start cell"
-              >Mine Layout</label
-            >
-            <input
-              id="builder_mode_view"
-              type="radio"
-              name="builder_edit_mode"
-              value="VIEW"
-              tabindex="-1"
-            />
-            <label
-              for="builder_mode_view"
-              class="radio_group_item"
-              title="Recreate a mid-game position where mine locations are not yet known"
-              >Visible State</label
-            >
-            <input
+          <div class="builder_mode_row">
+            <div class="radio_group builder_mode_toggle" role="radiogroup">
+              <input
+                id="builder_mode_board"
+                type="radio"
+                name="builder_edit_mode"
+                value="BOARD"
+                checked
+                tabindex="-1"
+              />
+              <label
+                for="builder_mode_board"
+                class="radio_group_item"
+                title="Start from mine placement and build out: mines, walls, openings, and an optional start cell"
+                >Mine Layout</label
+              >
+              <input
+                id="builder_mode_view"
+                type="radio"
+                name="builder_edit_mode"
+                value="VIEW"
+                tabindex="-1"
+              />
+              <label
+                for="builder_mode_view"
+                class="radio_group_item"
+                title="Switch to visible numbers only (original mines are preserved until you edit)"
+                >Visible State</label
+              >
+            </div>
+            <button
+              type="button"
               id="builder_mode_highlight"
-              type="radio"
-              name="builder_edit_mode"
-              value="HIGHLIGHT"
+              class="persistent_button builder_compact_btn builder_highlight_btn"
+              aria-pressed="false"
               tabindex="-1"
-            />
-            <label
-              for="builder_mode_highlight"
-              class="radio_group_item"
-              title="Annotate cells with an 8-color highlight overlay (single or dual colors)"
-              >Highlight</label
+              title="Toggle highlight overlay layer (8 colors, single or dual)"
             >
+              Highlight
+            </button>
           </div>
           <div
             id="builder_palette"
@@ -555,8 +554,36 @@
             <strong>R</strong>, middle-click for <strong>M</strong>. Scroll over
             the palette to cycle <strong>L</strong>, or scroll over a cell
             (<strong>Shift+scroll</strong> when scrollbars appear) to cycle it
-            and update <strong>L</strong>.
+            and update <strong>L</strong>. Use <strong>Select</strong> (or
+            <strong>Shift+drag</strong> / <strong>Ctrl+A</strong>) to select
+            cells, drag to move, and right-click for actions.
           </p>
+
+          <div id="builder_utility_row" class="builder_utility_row">
+            <button
+              type="button"
+              id="builder_tool_select"
+              class="persistent_button builder_compact_btn builder_select_btn"
+              aria-pressed="false"
+              tabindex="-1"
+              title="Toggle selection mode: drag to select without holding Shift (alternatively, hold Shift while dragging)"
+            >
+              Select
+            </button>
+            <button
+              type="button"
+              id="builder_panel_paste"
+              class="persistent_button builder_compact_btn builder_sel_btn"
+              tabindex="-1"
+              title="Click to place copied cells on the board (or press Ctrl/Cmd+V)"
+            >
+              <span
+                class="builder_sel_icon builder_sel_icon_paste"
+                aria-hidden="true"
+              ></span>
+              <span>Paste copied cells</span>
+            </button>
+          </div>
 
           <div
             id="builder_auto_flood_row"
@@ -1155,12 +1182,13 @@
               Back/Forward).
             </li>
             <li>
-              <code>Shift+Drag</code> / <code>Shift+Arrow</code> /
-              <code>Ctrl/Cmd+A</code>: Select cells for <em>Fill</em> (left or
-              right element), <em>Clear</em>, <em>Cut</em> / <em>Copy</em> /
-              <em>Paste</em>, or <em>Crop</em>; right-click (or hold in Select
-              tool on touch) inside a selection for a quick menu;
-              <code>Esc</code> closes the menu or clears selection.
+              <strong>Select</strong> tool (or <code>Shift+Drag</code> /
+              <code>Shift+Arrow</code> / <code>Ctrl/Cmd+A</code>): Select cells
+              for <em>Fill</em> (left or right element), <em>Clear</em>,
+              <em>Cut</em> / <em>Copy</em> / <em>Paste</em>, or <em>Crop</em>;
+              right-click (or hold in Select tool on touch) inside a selection
+              for a quick menu; <code>Esc</code> cancels paste, closes the menu,
+              or clears selection.
             </li>
             <li>
               <code>0</code>&ndash;<code>8</code>, <code>F</code>,

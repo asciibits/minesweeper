@@ -3505,15 +3505,90 @@ body.builder-mode #minefield_board {
   padding: 0 0.25rem;
 }
 
+.builder_mode_row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .builder_mode_toggle {
   display: grid;
-  grid-template-columns: repeat(3, auto);
-  gap: 0.25rem;
+  grid-template-columns: repeat(2, auto);
+  gap: 0.2rem;
+  flex: 1 1 auto;
 }
 
 .builder_mode_toggle .radio_group_item {
   white-space: nowrap;
-  padding-inline: 0.45rem;
+  padding-inline: 0.42rem;
+}
+
+.builder_highlight_btn,
+.builder_select_btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.builder_highlight_btn {
+  flex: 0 0 auto;
+  align-self: stretch;
+  padding: 0.3rem 0.5rem;
+}
+
+.builder_select_btn {
+  padding: 0.3rem 0.5rem;
+}
+
+.builder_highlight_btn::before,
+.builder_select_btn::before {
+  content: '';
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  background: transparent;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s;
+}
+
+.builder_highlight_btn[aria-pressed='true'],
+.builder_select_btn[aria-pressed='true'] {
+  background: var(--select-color);
+  color: var(--text-highlight);
+  border-color: var(--link-color);
+}
+
+.builder_highlight_btn[aria-pressed='true']::before,
+.builder_select_btn[aria-pressed='true']::before {
+  background: var(--link-color);
+  border-color: var(--link-color);
+}
+
+.builder_utility_row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+body.mobile_controls #builder_tool_select {
+  display: none;
+}
+
+#builder_panel_paste {
+  display: none;
+  margin-left: auto;
+}
+
+body.builder-mode.has-builder-clipboard #builder_panel_paste {
+  display: inline-flex;
 }
 
 .builder_palette {
@@ -3778,6 +3853,10 @@ body.builder-mode #minefield .cell.selected {
   cursor: grab;
 }
 
+body.builder-select-tool #minefield .cell:not(.selected) {
+  cursor: cell;
+}
+
 body.builder-shift-held #minefield,
 body.builder-shift-held #minefield .cell,
 body.builder-selecting #minefield,
@@ -3785,9 +3864,38 @@ body.builder-selecting #minefield .cell {
   cursor: cell !important;
 }
 
+body.builder-paste-mode #minefield,
+body.builder-paste-mode #minefield .cell {
+  cursor: copy !important;
+}
+
 body.builder-selection-dragging #minefield,
 body.builder-selection-dragging #minefield .cell {
   cursor: grabbing !important;
+}
+
+.builder_paste_ghost {
+  position: absolute;
+  display: grid;
+  grid-template-columns: repeat(var(--ghost-cols, 1), var(--ghost-cell, 24px));
+  grid-auto-rows: var(--ghost-cell, 24px);
+  pointer-events: none;
+  opacity: 0.55;
+  z-index: 6;
+  outline: 2px dashed #2ea043;
+  outline-offset: 0;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+
+.builder_paste_ghost.expands_board {
+  outline-color: #f59e0b;
+}
+
+.builder_paste_ghost .cell {
+  width: var(--ghost-cell, 24px) !important;
+  height: var(--ghost-cell, 24px) !important;
+  box-sizing: border-box;
+  pointer-events: none;
 }
 
 body.builder-mode #minefield .cell.selected::after,

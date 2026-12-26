@@ -4810,7 +4810,13 @@ function getDocumentElements(win: Window) {
   ) as HTMLInputElement;
   const builderModeHighlight = window.document.getElementById(
     'builder_mode_highlight',
-  ) as HTMLInputElement;
+  ) as HTMLButtonElement;
+  const builderToolSelect = window.document.getElementById(
+    'builder_tool_select',
+  ) as HTMLButtonElement;
+  const builderPanelPaste = window.document.getElementById(
+    'builder_panel_paste',
+  ) as HTMLButtonElement;
   const builderClearHighlights = window.document.getElementById(
     'builder_clear_highlights',
   ) as HTMLButtonElement;
@@ -5015,6 +5021,7 @@ function getDocumentElements(win: Window) {
     ...difficultyLevelElements.map(el => [el]),
     [resetCriteriaElement],
     [builderModeBoard, builderModeView, builderModeHighlight],
+    [builderToolSelect, builderPanelPaste],
     [builderAutoFlood],
     [builderShowProbs],
     [builderClearHighlights],

@@ -442,6 +442,169 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     expect(errors).toEqual([]);
   });
 
+  test('desktop Edit/Select toggle, panel Paste ghost preview, and Ctrl+V at hovered cell', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    // Select toggle explains Shift alternative via tooltip and hides Paste until copied.
+    const selectBtn = page.locator('#builder_tool_select');
+    await expect(selectBtn).toBeVisible();
+    await expect(selectBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(selectBtn).toHaveAttribute('title', /Shift/i);
+    await expect(page.locator('#builder_panel_paste')).toBeHidden();
+
+    // Place a mine at (0,0), toggle Select on, drag a 2x1 selection with NO Shift key.
+    await builderCell(page, 0).click();
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+
+    await selectBtn.click();
+    await expect(selectBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-select-tool\b/);
+    await expect(builderCell(page, 4 * 9 + 4)).toHaveCSS('cursor', 'cell');
+
+    const c0 = (await builderCell(page, 0).boundingBox())!;
+    const c1 = (await builderCell(page, 1).boundingBox())!;
+    await page.mouse.move(c0.x + c0.width / 2, c0.y + c0.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(c1.x + c1.width / 2, c1.y + c1.height / 2, {
+      steps: 3,
+    });
+    await page.mouse.up();
+    await expect(page.locator('#builder_selection_label')).toHaveText(
+      '2\u00d71',
+    );
+
+    // Copy reveals the panel Paste button; Escape clears selection and auto-exits Select mode.
+    await page.locator('#builder_sel_copy').click();
+    await expect(page.locator('#builder_panel_paste')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#builder_selection_bar')).toBeHidden();
+    await expect(selectBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bbuilder-select-tool\b/,
+    );
+
+    // Re-entering Select and toggling Highlight clears selection and auto-exits Select mode.
+    await selectBtn.click();
+    await expect(selectBtn).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#builder_mode_highlight').click();
+    await expect(page.locator('#builder_mode_highlight')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // Underlying Mine Layout radio remains checked while Highlight layer is active.
+    await expect(page.locator('#builder_mode_board')).toBeChecked();
+    await expect(selectBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bbuilder-select-tool\b/,
+    );
+    await expect(page.locator('#builder_selection_bar')).toBeHidden();
+    await page.locator('#builder_mode_highlight').click();
+    await expect(page.locator('#builder_mode_highlight')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(page.locator('#builder_mode_board')).toBeChecked();
+
+    // Re-entering Select and clicking a palette swatch also auto-exits Select mode.
+    await selectBtn.click();
+    await expect(selectBtn).toHaveAttribute('aria-pressed', 'true');
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="WALL"]')
+      .click();
+    await expect(selectBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bbuilder-select-tool\b/,
+    );
+
+    // Clicking panel Paste with no selection enters ghost preview Paste mode.
+    await page.locator('#builder_panel_paste').click();
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-paste-mode\b/);
+    const targetCell = builderCell(page, 2 * 9 + 3);
+    const tBox = (await targetCell.boundingBox())!;
+    await page.mouse.move(tBox.x + tBox.width / 2, tBox.y + tBox.height / 2);
+    await expect(page.locator('.builder_paste_ghost')).toBeVisible();
+
+    // Escape cancels Paste mode without changing the target cell.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bbuilder-paste-mode\b/,
+    );
+    await expect(page.locator('.builder_paste_ghost')).toHaveCount(0);
+    await expect(targetCell).not.toHaveClass(/\bmine\b/);
+
+    // Re-enter Paste mode and left-click to place & auto-select the pasted region.
+    await page.locator('#builder_panel_paste').click();
+    await page.mouse.move(tBox.x + tBox.width / 2, tBox.y + tBox.height / 2);
+    await page.mouse.click(tBox.x + tBox.width / 2, tBox.y + tBox.height / 2);
+    await expect(page.locator('body')).not.toHaveClass(
+      /\bbuilder-paste-mode\b/,
+    );
+    await expect(targetCell).toHaveClass(/\bmine\b/);
+    await expect(targetCell).toHaveClass(/\bselected\b/);
+    await expect(page.locator('#builder_selection_label')).toHaveText(
+      '2\u00d71',
+    );
+
+    // Clear selection, hover (4,1), press Ctrl+V to paste directly under cursor.
+    await page.keyboard.press('Escape');
+    const hoverTarget = builderCell(page, 4 * 9 + 1);
+    const hBox = (await hoverTarget.boundingBox())!;
+    await page.mouse.move(hBox.x + hBox.width / 2, hBox.y + hBox.height / 2);
+    await page.keyboard.press('Control+v');
+    await expect(hoverTarget).toHaveClass(/\bmine\b/);
+    await expect(hoverTarget).toHaveClass(/\bselected\b/);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('unedited Mine Layout -> Visible State -> Mine Layout restores exact mines; editing samples', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 1280, height: 800});
+    await gotoBuilder(page);
+
+    // Place a single mine at (8,8) (far from (0,0) so many layouts would match).
+    await builderCell(page, 80).click();
+    await expect(builderCell(page, 80)).toHaveClass(/\bmine\b/);
+
+    // Switch to Visible State and verify Highlight keeps Visible State checked underneath.
+    await page.locator('label[for="builder_mode_view"]').click();
+    await expect(page.locator('#builder_mode_view')).toBeChecked();
+    await page.locator('#builder_mode_highlight').click();
+    await expect(page.locator('#builder_mode_highlight')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.locator('#builder_mode_view')).toBeChecked();
+    await page.locator('#builder_mode_highlight').click();
+    await expect(page.locator('#builder_mode_view')).toBeChecked();
+
+    // Return without editing: exact mine at (8,8) is restored with no sampling toast.
+    await page.locator('label[for="builder_mode_board"]').click();
+    await expect(builderCell(page, 80)).toHaveClass(/\bmine\b/);
+    await expect(page.locator('#builder_toast')).toBeHidden();
+
+    // Switch to Visible State, make an edit (mark (0,0) as 0), then return: samples & shows toast.
+    await page.locator('label[for="builder_mode_view"]').click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="OPEN_0"]')
+      .click();
+    await builderCell(page, 0).click();
+    await expect(
+      page.locator('label[for="builder_mode_board"]'),
+    ).toHaveAttribute('data-tooltip', /random/i);
+    await page.locator('label[for="builder_mode_board"]').click();
+    await expect(page.locator('#builder_mode_board')).toBeChecked();
+    await expect(page.locator('#builder_toast')).toContainText(/Generated/i);
+
+    expect(errors).toEqual([]);
+  });
+
   test('Openings sub-mode faded mines, flags are NOT mines, Share menu, and instant Play round-trip', async ({
     page,
   }) => {
@@ -1075,7 +1238,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
       .locator('#builder_palette .builder_brush[data-brush="OPEN"]')
       .click();
     await builderCell(page, 2).click();
-    await page.locator('label[for="builder_mode_highlight"]').click();
+    await page.locator('#builder_mode_highlight').click();
     await expect(page.locator('body')).toHaveClass(
       /\bbuilder-highlight-mode\b/,
     );
@@ -1146,7 +1309,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
 
     // Back to Builder -> Highlight -> Clear all highlights removes only highlights (not mines!).
     await page.locator('#builder_toggle_btn').click();
-    await page.locator('label[for="builder_mode_highlight"]').click();
+    await page.locator('#builder_mode_highlight').click();
     await page.locator('#builder_clear_highlights').click();
     await expect(builderCell(page, 0)).not.toHaveAttribute('data-hl');
     await expect(builderCell(page, 1)).not.toHaveAttribute('data-hl');
@@ -1231,7 +1394,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
 
     // Put a mine and highlight so the exported board has real content.
     await builderCell(page, 0).click();
-    await page.locator('label[for="builder_mode_highlight"]').click();
+    await page.locator('#builder_mode_highlight').click();
     await builderCell(page, 1).click();
 
     await page.locator('#share_button').click();

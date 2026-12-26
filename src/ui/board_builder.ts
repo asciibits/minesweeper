@@ -375,6 +375,10 @@ export class BoardBuilderController {
   private viewMinMines = 0;
   private viewMaxMines = 81;
   private viewValid: ViewValidity = 'valid';
+  private stashedBoardSnapshot?: {
+    state: KnownBoardState;
+    startPos?: Position;
+  };
   private invalidCellIndices = new Set<number>();
   private invalidWitnessIndices = new Set<number>();
   private invalidMineIndices = new Set<number>();
@@ -456,6 +460,10 @@ export class BoardBuilderController {
     isSelectionMenu?: boolean;
   };
   private selectionMenuOpen = false;
+  private desktopTool: 'edit' | 'select' = 'edit';
+  private hoveredCellIndex?: number;
+  private pastePreviewActive = false;
+  private pasteGhostEl?: HTMLElement;
   private historySessionId = 0;
   private historyStep = 0;
   private historyMaxStep = 0;
@@ -477,7 +485,10 @@ export class BoardBuilderController {
   private readonly modeBoardInput: HTMLInputElement;
   private readonly modeBoardLabelEl: HTMLElement | null;
   private readonly modeViewInput: HTMLInputElement;
-  private readonly modeHighlightInput: HTMLInputElement;
+  private readonly modeViewLabelEl: HTMLElement | null;
+  private readonly modeHighlightBtn: HTMLButtonElement;
+  private readonly toolSelectBtn: HTMLButtonElement | null;
+  private readonly panelPasteBtn: HTMLButtonElement | null;
   private readonly clearHighlightsBtn: HTMLButtonElement | null;
   private readonly clearConfidenceBtn: HTMLButtonElement | null;
   private readonly minesInput: HTMLInputElement;
@@ -522,9 +533,16 @@ export class BoardBuilderController {
     this.modeViewInput = doc.getElementById(
       'builder_mode_view',
     ) as HTMLInputElement;
-    this.modeHighlightInput = doc.getElementById(
+    this.modeViewLabelEl = doc.querySelector('label[for="builder_mode_view"]');
+    this.modeHighlightBtn = doc.getElementById(
       'builder_mode_highlight',
-    ) as HTMLInputElement;
+    ) as HTMLButtonElement;
+    this.toolSelectBtn = doc.getElementById(
+      'builder_tool_select',
+    ) as HTMLButtonElement | null;
+    this.panelPasteBtn = doc.getElementById(
+      'builder_panel_paste',
+    ) as HTMLButtonElement | null;
     this.clearHighlightsBtn = doc.getElementById(
       'builder_clear_highlights',
     ) as HTMLButtonElement | null;
@@ -1092,6 +1110,7 @@ export class BoardBuilderController {
     this.mode = 'BOARD';
     this.highlightModeActive = false;
     this.dirty = false;
+    this.stashedBoardSnapshot = undefined;
     this.viewValid = 'valid';
     this.invalidCellIndices.clear();
     this.invalidWitnessIndices.clear();
@@ -1120,6 +1139,7 @@ export class BoardBuilderController {
     this.mode = 'VIEW';
     this.highlightModeActive = false;
     this.dirty = false;
+    this.stashedBoardSnapshot = undefined;
     this.altProbabilitiesActive = false;
     this.autoFloodZeros = this.autoFloodInput.checked;
     this.showProbabilities = this.showProbsInput.checked;
@@ -1193,6 +1213,10 @@ export class BoardBuilderController {
     this.invalidMineIndices.clear();
     this.selectionBar.hidden = true;
     this.closeSelectionMenu();
+    this.cancelPasteMode();
+    this.desktopTool = 'edit';
+    this.hoveredCellIndex = undefined;
+    this.toolSelectBtn?.setAttribute('aria-pressed', 'false');
     this.toastEl.hidden = true;
     this.gridEl.classList.remove('paint_touch');
     this.body.classList.remove(
@@ -1201,11 +1225,15 @@ export class BoardBuilderController {
       'builder-highlight-mode',
       'builder-alt-probs',
       'builder-probs-over-highlights',
+      'builder-select-tool',
       'builder-shift-held',
       'builder-selecting',
       'builder-selection-dragging',
+      'builder-paste-mode',
+      'has-builder-clipboard',
     );
     this.highlightModeActive = false;
+    this.stashedBoardSnapshot = undefined;
     this.minesInput.disabled = false;
     this.minesInput.min = '1';
     this.minesInput.max = '999999';
@@ -1225,6 +1253,7 @@ export class BoardBuilderController {
     const prevH = this.height;
     const prevMode = this.mode;
     this.mode = 'BOARD';
+    this.stashedBoardSnapshot = undefined;
     this.invalidCellIndices.clear();
     this.invalidWitnessIndices.clear();
     this.invalidMineIndices.clear();
@@ -1251,6 +1280,7 @@ export class BoardBuilderController {
     const prevH = this.height;
     const prevMode = this.mode;
     this.mode = 'VIEW';
+    this.stashedBoardSnapshot = undefined;
     this.loadViewState(viewState);
     this.loadHighlights(highlights);
     this.syncModeUi();
@@ -1268,6 +1298,7 @@ export class BoardBuilderController {
   setHighlightModeActive(active: boolean): void {
     if (this.highlightModeActive === active) return;
     this.highlightModeActive = active;
+    this.cancelPasteMode();
     this.clearSelectionState();
     this.syncModeUi();
     this.renderPalette();
@@ -1275,6 +1306,7 @@ export class BoardBuilderController {
   }
 
   setMode(nextMode: BuilderMode): void {
+    this.cancelPasteMode();
     if (this.highlightModeActive) {
       this.highlightModeActive = false;
       if (this.mode === nextMode) {
@@ -1287,6 +1319,14 @@ export class BoardBuilderController {
     }
     if (this.mode === nextMode) return;
     if (nextMode === 'VIEW') {
+      this.stashedBoardSnapshot = {
+        state: {
+          width: this.width,
+          height: this.height,
+          cellData: this.cellData.map(c => ({...c})),
+        },
+        startPos: this.startPos ? {...this.startPos} : undefined,
+      };
       const viewState = this.boardToViewState();
       this.mode = 'VIEW';
       this.loadViewState(viewState);
@@ -1296,6 +1336,27 @@ export class BoardBuilderController {
       this.updateAllCells();
       this.runViewAnalysis();
     } else {
+      const snap = this.stashedBoardSnapshot;
+      if (
+        snap &&
+        snap.state.width === this.width &&
+        snap.state.height === this.height
+      ) {
+        this.stashedBoardSnapshot = undefined;
+        this.mode = 'BOARD';
+        this.invalidCellIndices.clear();
+        this.invalidWitnessIndices.clear();
+        this.invalidMineIndices.clear();
+        this.viewValid = 'valid';
+        this.loadState(snap.state, snap.startPos);
+        this.clearSelectionState();
+        this.syncModeUi();
+        this.renderPalette();
+        this.updateAllCells();
+        this.scheduleAnalysis();
+        this.pushUrlState();
+        return;
+      }
       this.flushPendingAnalysis();
       if (this.viewValid !== 'valid') {
         this.modeViewInput.checked = true;
@@ -1325,6 +1386,7 @@ export class BoardBuilderController {
         }
         return;
       }
+      this.stashedBoardSnapshot = undefined;
       this.mode = 'BOARD';
       this.invalidCellIndices.clear();
       this.invalidWitnessIndices.clear();
@@ -1336,6 +1398,7 @@ export class BoardBuilderController {
       this.renderPalette();
       this.updateAllCells();
       this.scheduleAnalysis();
+      this.showToast('Generated a matching mine layout (Ctrl+Z to revert).');
     }
     this.pushUrlState();
   }
@@ -1616,10 +1679,38 @@ export class BoardBuilderController {
   }
 
   private markStructuralEdit(): void {
+    if (this.mode === 'VIEW' && this.stashedBoardSnapshot) {
+      this.stashedBoardSnapshot = undefined;
+      this.updateModeTooltips();
+    }
     if (!this.dirty) {
       this.dirty = true;
       this.callbacks.onStructuralEdit();
     }
+  }
+
+  private updateModeTooltips(): void {
+    const isView = this.mode === 'VIEW';
+    const disabledBoard = isView && this.viewValid !== 'valid';
+    this.modeBoardInput.disabled = disabledBoard;
+    setTooltip(
+      this.modeBoardLabelEl,
+      disabledBoard
+        ? this.viewValid === 'unknown'
+          ? BOARD_MODE_UNKNOWN_TOOLTIP
+          : BOARD_MODE_INVALID_TOOLTIP
+        : isView
+          ? this.stashedBoardSnapshot
+            ? 'Return to Mine Layout (restores your original mines)'
+            : 'Generate a random mine layout matching this visible state'
+          : BOARD_MODE_NORMAL_LABEL_TOOLTIP,
+    );
+    setTooltip(
+      this.modeViewLabelEl,
+      isView
+        ? 'Recreate a mid-game position where mine locations are not yet known'
+        : 'Switch to visible numbers only (original mines are preserved until you edit)',
+    );
   }
 
   private loadState(state: KnownBoardState, startPos?: Position): void {
@@ -1647,21 +1738,12 @@ export class BoardBuilderController {
   private syncModeUi(): void {
     const isView = this.mode === 'VIEW';
     const isHl = this.highlightModeActive;
-    const disabledBoard = isView && this.viewValid !== 'valid';
     this.body.classList.toggle('builder-view-mode', isView);
     this.body.classList.toggle('builder-highlight-mode', isHl);
-    this.modeBoardInput.checked = !isHl && !isView;
-    this.modeViewInput.checked = !isHl && isView;
-    this.modeHighlightInput.checked = isHl;
-    this.modeBoardInput.disabled = disabledBoard;
-    setTooltip(
-      this.modeBoardLabelEl,
-      disabledBoard
-        ? this.viewValid === 'unknown'
-          ? BOARD_MODE_UNKNOWN_TOOLTIP
-          : BOARD_MODE_INVALID_TOOLTIP
-        : BOARD_MODE_NORMAL_LABEL_TOOLTIP,
-    );
+    this.modeBoardInput.checked = !isView;
+    this.modeViewInput.checked = isView;
+    this.modeHighlightBtn.setAttribute('aria-pressed', String(isHl));
+    this.updateModeTooltips();
     this.paletteEl.classList.toggle('view_mode', !isHl && isView);
     this.paletteEl.classList.toggle('highlight_mode', isHl);
     this.minesInput.disabled = isHl || !isView;
@@ -1701,16 +1783,7 @@ export class BoardBuilderController {
 
   private setViewValidity(status: ViewValidity): void {
     this.viewValid = status;
-    const disabledBoard = this.mode === 'VIEW' && status !== 'valid';
-    this.modeBoardInput.disabled = disabledBoard;
-    setTooltip(
-      this.modeBoardLabelEl,
-      disabledBoard
-        ? status === 'unknown'
-          ? BOARD_MODE_UNKNOWN_TOOLTIP
-          : BOARD_MODE_INVALID_TOOLTIP
-        : BOARD_MODE_NORMAL_LABEL_TOOLTIP,
-    );
+    this.updateModeTooltips();
     this.callbacks.onValidityChanged?.(this.mode === 'VIEW' ? status : 'valid');
   }
 
@@ -1842,10 +1915,44 @@ export class BoardBuilderController {
       },
       opts,
     );
-    this.modeHighlightInput.addEventListener(
-      'change',
+    this.modeHighlightBtn.addEventListener(
+      'click',
       () => {
-        if (this.modeHighlightInput.checked) this.setHighlightModeActive(true);
+        this.setHighlightModeActive(!this.highlightModeActive);
+      },
+      opts,
+    );
+    this.toolSelectBtn?.addEventListener(
+      'click',
+      () => {
+        this.setDesktopTool(this.desktopTool === 'select' ? 'edit' : 'select');
+      },
+      opts,
+    );
+    this.paletteEl.addEventListener(
+      'pointerdown',
+      e => {
+        if (
+          this.desktopTool === 'select' &&
+          e.target instanceof HTMLElement &&
+          e.target.closest('.builder_brush')
+        ) {
+          this.setDesktopTool('edit');
+        }
+      },
+      opts,
+    );
+    this.panelPasteBtn?.addEventListener(
+      'click',
+      () => {
+        if (!this.clipboard) return;
+        if (this.selection) {
+          this.pasteClipboard();
+        } else if (this.pastePreviewActive) {
+          this.cancelPasteMode();
+        } else {
+          this.enterPasteMode();
+        }
       },
       opts,
     );
@@ -2027,6 +2134,16 @@ export class BoardBuilderController {
       e => this.handleGridPointerDown(e),
       opts,
     );
+    this.gridEl.addEventListener(
+      'pointerleave',
+      () => {
+        this.hoveredCellIndex = undefined;
+        if (this.pasteGhostEl) {
+          this.pasteGhostEl.hidden = true;
+        }
+      },
+      opts,
+    );
     this.win.addEventListener(
       'pointermove',
       e => this.handleGridPointerMove(e),
@@ -2046,6 +2163,11 @@ export class BoardBuilderController {
       e => {
         if (this.touchPressState || this.isTouchControlsActive()) {
           e.preventDefault();
+        }
+        if (this.pastePreviewActive) {
+          e.preventDefault();
+          this.cancelPasteMode();
+          return;
         }
         const idx = this.getCellIndexFromTarget(e.target);
         if (idx >= 0 && this.isIndexInsideSelection(idx)) {
@@ -2087,6 +2209,7 @@ export class BoardBuilderController {
       () => {
         this.finishDrag();
         this.closeSelectionMenu();
+        this.cancelPasteMode();
         this.body.classList.remove('builder-shift-held');
         if (this.altProbabilitiesActive) {
           this.setAltProbabilitiesActive(false);
@@ -2094,6 +2217,160 @@ export class BoardBuilderController {
       },
       opts,
     );
+  }
+
+  private setDesktopTool(tool: 'edit' | 'select'): void {
+    this.desktopTool = tool;
+    this.cancelPasteMode();
+    this.toolSelectBtn?.setAttribute('aria-pressed', String(tool === 'select'));
+    this.body.classList.toggle('builder-select-tool', tool === 'select');
+  }
+
+  private syncClipboardUi(): void {
+    const hasClip = !!this.clipboard;
+    this.body.classList.toggle('has-builder-clipboard', hasClip);
+    if (this.selectionPasteBtn) {
+      this.selectionPasteBtn.disabled = !hasClip;
+    }
+    if (this.selectionMenuPasteBtn) {
+      this.selectionMenuPasteBtn.disabled = !hasClip;
+    }
+    if (this.panelPasteBtn && this.clipboard) {
+      const {width, height} = this.clipboard;
+      setTooltip(
+        this.panelPasteBtn,
+        `Click to place ${width}\u00d7${height} copied cells on the board (or press Ctrl/Cmd+V)`,
+      );
+    }
+  }
+
+  private enterPasteMode(): void {
+    if (!this.clipboard) return;
+    this.closeSelectionMenu();
+    this.closeMobilePicker();
+    this.pastePreviewActive = true;
+    this.body.classList.add('builder-paste-mode');
+    this.buildPasteGhost();
+    if (this.hoveredCellIndex !== undefined) {
+      this.updatePasteGhostPosition(this.hoveredCellIndex);
+    }
+  }
+
+  private cancelPasteMode(): void {
+    this.pastePreviewActive = false;
+    this.body.classList.remove('builder-paste-mode');
+    if (this.pasteGhostEl) {
+      this.pasteGhostEl.remove();
+      this.pasteGhostEl = undefined;
+    }
+  }
+
+  private buildPasteGhost(): void {
+    const clip = this.clipboard;
+    if (!clip) return;
+    this.pasteGhostEl?.remove();
+    const doc = this.win.document;
+    const ghost = doc.createElement('div');
+    ghost.className = 'builder_paste_ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.setProperty('--ghost-cols', String(clip.width));
+    ghost.hidden = true;
+
+    for (let dy = 0; dy < clip.height; dy++) {
+      for (let dx = 0; dx < clip.width; dx++) {
+        const i = dy * clip.width + dx;
+        const cellEl = doc.createElement('div');
+        cellEl.className = 'cell';
+        const hl = clip.highlights[i];
+        if (hl?.primary !== undefined || hl?.secondary !== undefined) {
+          this.applyHighlightStyles(cellEl, hl);
+        }
+        if (!clip.highlightOnly) {
+          if (this.mode === 'VIEW' && clip.viewCells) {
+            const vc = clip.viewCells[i];
+            if (vc.kind === 'wall') {
+              cellEl.classList.add('wall');
+            } else if (vc.kind === 'mine') {
+              cellEl.classList.add('closed', 'mine');
+            } else if (vc.kind === 'flag') {
+              cellEl.classList.add('closed', 'flag');
+            } else if (vc.kind === 'opened') {
+              cellEl.classList.add('open', `n${vc.adjacentMines}`);
+              if (vc.adjacentMines > 0) {
+                cellEl.textContent = String(vc.adjacentMines);
+              }
+            } else {
+              cellEl.classList.add('closed');
+            }
+          } else if (this.mode === 'BOARD' && clip.boardCells) {
+            const bc = clip.boardCells[i];
+            if (bc.isWall) {
+              cellEl.classList.add('wall');
+            } else {
+              if (bc.isMine) cellEl.classList.add('mine');
+              if (bc.openState === OpenState.FLAGGED) {
+                cellEl.classList.add('closed', 'flag');
+              } else if (bc.openState === OpenState.OPENED) {
+                cellEl.classList.add('open');
+              } else {
+                cellEl.classList.add('closed');
+              }
+              if (
+                clip.startOffset &&
+                clip.startOffset.x === dx &&
+                clip.startOffset.y === dy
+              ) {
+                cellEl.classList.add('start_hint');
+              }
+            }
+          }
+        } else {
+          cellEl.classList.add('closed');
+        }
+        ghost.appendChild(cellEl);
+      }
+    }
+    this.body.appendChild(ghost);
+    this.pasteGhostEl = ghost;
+  }
+
+  private updatePasteGhostPosition(idx: number): void {
+    const clip = this.clipboard;
+    const ghost = this.pasteGhostEl;
+    if (!this.pastePreviewActive || !clip || !ghost) return;
+    const cellEl = this.cellElements[idx];
+    if (!cellEl) {
+      ghost.hidden = true;
+      return;
+    }
+    const ax = idx % this.width;
+    const ay = Math.floor(idx / this.width);
+    const rect = cellEl.getBoundingClientRect();
+    ghost.style.left = `${rect.left}px`;
+    ghost.style.top = `${rect.top}px`;
+    ghost.style.setProperty('--ghost-cell', `${rect.width}px`);
+    ghost.classList.toggle(
+      'expands_board',
+      ax + clip.width > this.width || ay + clip.height > this.height,
+    );
+    ghost.hidden = false;
+  }
+
+  private applyHighlightStyles(el: HTMLElement, hl: EditorHighlightCell): void {
+    const norm = normalizeHighlightCell(hl);
+    if (norm.kind === 'single') {
+      el.dataset['hl'] = String(norm.color);
+      el.style.setProperty('--hl-p', `var(--hl-${norm.color})`);
+      el.style.setProperty('--hl-bg', `var(--hl-${norm.color})`);
+    } else if (norm.kind === 'dual') {
+      el.dataset['hl'] = `${norm.primary},${norm.secondary}`;
+      el.style.setProperty('--hl-p', `var(--hl-${norm.primary})`);
+      el.style.setProperty('--hl-s', `var(--hl-${norm.secondary})`);
+      el.style.setProperty(
+        '--hl-bg',
+        `linear-gradient(135deg, var(--hl-${norm.primary}) 50%, var(--hl-${norm.secondary}) 50%)`,
+      );
+    }
   }
 
   private setTouchTool(tool: 'pan' | 'edit' | 'select'): void {
@@ -2974,10 +3251,38 @@ export class BoardBuilderController {
     if (!(touchMode && this.touchTool === 'pan')) {
       e.preventDefault();
     }
+    if (this.pastePreviewActive) {
+      e.preventDefault();
+      if (e.button === 0 && this.clipboard) {
+        const ax = idx % this.width;
+        const ay = Math.floor(idx / this.width);
+        const clipW = this.clipboard.width;
+        const clipH = this.clipboard.height;
+        this.cancelPasteMode();
+        this.pasteClipboardAt(ax, ay);
+        this.setSelection({
+          x0: ax,
+          y0: ay,
+          x1: Math.min(ax + clipW - 1, this.width - 1),
+          y1: Math.min(ay + clipH - 1, this.height - 1),
+        });
+      } else {
+        this.cancelPasteMode();
+      }
+      return;
+    }
+
     const isShiftSelect = e.shiftKey && e.button === 0;
     const isTouchSelect =
       touchMode && e.button === 0 && this.touchTool === 'select';
-    if (isShiftSelect || isTouchSelect) {
+    const isDesktopSelectTool =
+      !touchMode && e.button === 0 && this.desktopTool === 'select';
+    const insideExistingSelection = this.isIndexInsideSelection(idx);
+    if (
+      isShiftSelect ||
+      isTouchSelect ||
+      (isDesktopSelectTool && !insideExistingSelection)
+    ) {
       const x = idx % this.width;
       const y = Math.floor(idx / this.width);
       const isSameSingleCell =
@@ -3132,6 +3437,17 @@ export class BoardBuilderController {
   }
 
   private handleGridPointerMove(e: PointerEvent): void {
+    const hoverEl = this.win.document.elementFromPoint(e.clientX, e.clientY);
+    const hoverIdx = this.getCellIndexFromTarget(hoverEl);
+    this.hoveredCellIndex = hoverIdx >= 0 ? hoverIdx : undefined;
+    if (this.pastePreviewActive) {
+      if (hoverIdx >= 0) {
+        this.updatePasteGhostPosition(hoverIdx);
+      } else if (this.pasteGhostEl) {
+        this.pasteGhostEl.hidden = true;
+      }
+      return;
+    }
     if (this.selectionMoveDrag) {
       const el = this.win.document.elementFromPoint(e.clientX, e.clientY);
       const idx = this.getCellIndexFromTarget(el);
@@ -3458,6 +3774,9 @@ export class BoardBuilderController {
         }
         if (next.kind !== 'flag') {
           this.markStructuralEdit();
+        } else if (this.stashedBoardSnapshot) {
+          this.stashedBoardSnapshot = undefined;
+          this.updateModeTooltips();
         }
         if (this.dragState) {
           this.dragState.changed = true;
@@ -3763,6 +4082,15 @@ export class BoardBuilderController {
     }
     if (
       e.key === 'Escape' &&
+      this.pastePreviewActive &&
+      !this.callbacks.hasOpenOverlay()
+    ) {
+      e.preventDefault();
+      this.cancelPasteMode();
+      return;
+    }
+    if (
+      e.key === 'Escape' &&
       this.selectionMenuOpen &&
       !this.callbacks.hasOpenOverlay()
     ) {
@@ -3813,7 +4141,22 @@ export class BoardBuilderController {
       }
       if (key === 'v' && !e.shiftKey && this.clipboard) {
         e.preventDefault();
-        this.pasteClipboard();
+        this.cancelPasteMode();
+        if (!this.selection && this.hoveredCellIndex !== undefined) {
+          const ax = this.hoveredCellIndex % this.width;
+          const ay = Math.floor(this.hoveredCellIndex / this.width);
+          const clipW = this.clipboard.width;
+          const clipH = this.clipboard.height;
+          this.pasteClipboardAt(ax, ay);
+          this.setSelection({
+            x0: ax,
+            y0: ay,
+            x1: Math.min(ax + clipW - 1, this.width - 1),
+            y1: Math.min(ay + clipH - 1, this.height - 1),
+          });
+        } else {
+          this.pasteClipboard();
+        }
         return;
       }
       if (key === 'z' && !e.shiftKey) {
@@ -3836,6 +4179,12 @@ export class BoardBuilderController {
     this.selection = undefined;
     this.selectionAnchor = undefined;
     this.selectionBar.hidden = true;
+    if (this.desktopTool === 'select') {
+      this.setDesktopTool('edit');
+    }
+    if (this.isTouchControlsActive() && this.touchTool === 'select') {
+      this.setTouchTool('pan');
+    }
   }
 
   private setSelection(sel?: {
@@ -3847,9 +4196,6 @@ export class BoardBuilderController {
     this.selection = sel;
     if (!sel) {
       this.clearSelectionState();
-      if (this.touchTool === 'select') {
-        this.setTouchTool('pan');
-      }
     } else {
       const w = sel.x1 - sel.x0 + 1;
       const h = sel.y1 - sel.y0 + 1;
@@ -3959,12 +4305,7 @@ export class BoardBuilderController {
         startOffset,
       };
     }
-    if (this.selectionPasteBtn) {
-      this.selectionPasteBtn.disabled = false;
-    }
-    if (this.selectionMenuPasteBtn) {
-      this.selectionMenuPasteBtn.disabled = false;
-    }
+    this.syncClipboardUi();
   }
 
   private cutSelection(): void {
@@ -4004,6 +4345,12 @@ export class BoardBuilderController {
     const anchorY = this.selection
       ? this.selection.y0
       : Math.floor(this.focusedIndex / this.width);
+    this.pasteClipboardAt(anchorX, anchorY);
+  }
+
+  private pasteClipboardAt(anchorX: number, anchorY: number): void {
+    const clip = this.clipboard;
+    if (!clip) return;
 
     const neededW = Math.min(
       Math.max(this.width, anchorX + clip.width),
