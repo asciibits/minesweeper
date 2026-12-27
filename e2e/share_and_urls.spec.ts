@@ -324,4 +324,81 @@ test.describe('Share URLs & solver hints', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('Replay mode (?r=) records actions, plays read-only with Next/Back/Play/speed, and exits on Reset', async ({
+    page,
+    browserName,
+  }) => {
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+    await selectBeginnerPreset(page);
+    await startGameAt(page, 4, 4);
+
+    // Find a closed cell to flag and unflag so multiple action types are recorded.
+    const closedCell = page.locator('#minefield .cell:not(.open)').first();
+    await closedCell.click({button: 'right'});
+    await expect(closedCell).toHaveClass(/\bflagged\b/);
+    await page.waitForTimeout(120);
+    await closedCell.click({button: 'right'});
+    await expect(closedCell).not.toHaveClass(/\bflagged\b/);
+
+    // Copy Replay link from Share menu.
+    await page.locator('#share_button').click();
+    await expect(page.locator('#share_replay_copy')).toBeEnabled();
+    await page.locator('#share_replay_copy').click();
+    await expect(page.locator('#share_replay_copy')).toHaveText('Copied!');
+    if (browserName !== 'chromium') {
+      expect(errors).toEqual([]);
+      return;
+    }
+
+    const replayUrl = new URL(
+      await page.evaluate(() => navigator.clipboard.readText()),
+    );
+    expect(replayUrl.searchParams.get('b')).toBeTruthy();
+    expect(replayUrl.searchParams.get('r')).toBeTruthy();
+    expect(replayUrl.searchParams.get('s')).toBeNull();
+
+    // Open Replay URL: board starts at step 0, read-only with Replay tooltip.
+    await gotoGame(page, `${replayUrl.pathname}${replayUrl.search}`);
+    await expect(page.locator('body')).toHaveClass(/\breplay-mode\b/);
+    await expect(page.locator('#auto_play_bar')).toBeVisible();
+    await expect(page.locator('#replay_progress')).toContainText('Replay 0/3');
+    await expect(page.locator('#auto_play_prev')).toBeDisabled();
+    await expect(page.locator('#auto_play_next')).toHaveText('Next');
+    await expect(cellAt(page, 4, 4)).toHaveAttribute(
+      'data-tooltip',
+      /Replay mode.*Reset/i,
+    );
+
+    // Direct cell click must not mutate the board in Replay mode.
+    await cellAt(page, 4, 4).click();
+    await expect(page.locator('#replay_progress')).toContainText('Replay 0/3');
+    await expect(cellAt(page, 4, 4)).not.toHaveClass(/\bopen\b/);
+
+    // Step forward (0 -> 1 -> 2) and backward (2 -> 1 -> 0).
+    await page.locator('#auto_play_next').click();
+    await expect(page.locator('#replay_progress')).toContainText('Replay 1/3');
+    await expect(cellAt(page, 4, 4)).toHaveClass(/\bopen\b/);
+    await page.locator('#auto_play_next').click();
+    await expect(page.locator('#replay_progress')).toContainText('Replay 2/3');
+    await page.locator('#auto_play_prev').click();
+    await expect(page.locator('#replay_progress')).toContainText('Replay 1/3');
+    await page.locator('#auto_play_prev').click();
+    await expect(page.locator('#replay_progress')).toContainText('Replay 0/3');
+
+    // Play at faster speed to completion.
+    await page.locator('#auto_play_faster').click();
+    await expect(page.locator('#auto_play_speed_reset')).toHaveText('2x');
+    await page.locator('#auto_play_until').click();
+    await expect(page.locator('#replay_progress')).toContainText('Replay 3/3');
+
+    // Reset exits Replay mode and strips r= from URL.
+    await page.locator('#reset').click();
+    await expect(page.locator('body')).not.toHaveClass(/\breplay-mode\b/);
+    await expect(page).not.toHaveURL(/[?&]r=/);
+    await expect(cellAt(page, 4, 4)).not.toHaveAttribute('data-tooltip');
+
+    expect(errors).toEqual([]);
+  });
 });

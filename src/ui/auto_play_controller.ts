@@ -7,6 +7,8 @@ import {
   PlayerHintInfo,
   Position,
 } from '../minesweeper/game_engine.js';
+import {KnownBoardState} from '../minesweeper/minesweeper_storage.js';
+import {ReplayActionType} from '../minesweeper/replay_coder.js';
 
 /** Default delay between automated moves (ms). */
 export const DEFAULT_AUTO_PLAY_DELAY_MS = 200;
@@ -44,6 +46,7 @@ export interface AutoPlayElements {
   autoPlayChordStrategySelect: HTMLSelectElement;
   autoPlayIncludeMinesElement: HTMLInputElement;
   autoPlayFlagLevelSelect: HTMLSelectElement;
+  autoPlayPrevButton?: HTMLButtonElement;
   autoPlayNextButton: HTMLButtonElement;
   autoPlaySpeedGroup: HTMLElement;
   autoPlaySlowerButton: HTMLButtonElement;
@@ -61,6 +64,8 @@ export interface AutoPlayCallbacks {
   onRequestBoardEncode: () => void;
   onEnsureSettingsMenuState: () => void;
   onSyncOverScroll: () => void;
+  onReplayAction?: (pos: Position, type: ReplayActionType) => void;
+  onReplayIncomplete?: () => void;
   requestPlayerHint?: (
     config: AutoPlayConfig,
   ) => Promise<PlayerHintInfo | undefined>;
@@ -92,6 +97,8 @@ export class AutoPlayController {
   private activeGameDefaultLevel = DEFAULT_AUTO_PLAY_LEVEL;
   private pendingHintRequestId = 0;
   private playNextInFlight = false;
+  private readonly backStack: KnownBoardState[] = [];
+  private static readonly MAX_BACK_STACK = 100;
 
   constructor(
     private readonly win: Window,
@@ -233,9 +240,38 @@ export class AutoPlayController {
     this.setSpeedIndex(NORMAL_AUTO_PLAY_SPEED_INDEX);
   }
 
+  clearBackStack(): void {
+    this.backStack.length = 0;
+    this.syncControls();
+  }
+
+  private pushBackSnapshot(): void {
+    this.backStack.push(this.game.getBoardState());
+    while (this.backStack.length > AutoPlayController.MAX_BACK_STACK) {
+      this.backStack.shift();
+    }
+  }
+
+  stepBack(): boolean {
+    if (this.mode !== undefined || this.backStack.length === 0) {
+      return false;
+    }
+    const prev = this.backStack.pop()!;
+    this.callbacks.onReplayIncomplete?.();
+    this.game.applyBoardState(prev, {AUTO_PLAYING: true});
+    this.callbacks.onUpdateResetFace();
+    this.callbacks.onRequestBoardEncode();
+    this.syncControls();
+    return true;
+  }
+
   syncControls(): void {
     const runningUntil = this.mode === 'UNTIL';
     const busy = this.mode !== undefined;
+    if (this.elements.autoPlayPrevButton) {
+      this.elements.autoPlayPrevButton.disabled =
+        busy || this.backStack.length === 0;
+    }
     this.elements.autoPlayNextButton.disabled = busy;
     this.elements.autoPlayNextButton.hidden = runningUntil;
     this.elements.autoPlaySpeedGroup.hidden = !runningUntil;
@@ -288,21 +324,28 @@ export class AutoPlayController {
     if (!hint) {
       return;
     }
+    this.pushBackSnapshot();
     if (config.flagLevel !== 'NO_FLAGS') {
       for (const m of hint.mines) {
         if (!this.game.getCellState(m).isFlagged) {
+          this.callbacks.onReplayAction?.(m, 'FLAG');
           this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
         }
       }
     }
     if (hint.isChord) {
+      this.callbacks.onReplayAction?.(hint.position, 'CHORD');
       this.game.chordAutoPlayCell(hint.position);
     } else {
+      this.callbacks.onReplayAction?.(hint.position, 'OPEN');
       this.game.openAutoPlayCell(hint.position);
     }
     if (config.flagLevel === 'FULL_FLAGS') {
       for (const m of this.game.getDirectBasicMines()) {
-        this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
+        if (!this.game.getCellState(m).isFlagged) {
+          this.callbacks.onReplayAction?.(m, 'FLAG');
+          this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
+        }
       }
     }
     const elem = this.callbacks.getCellElement(hint.position);
@@ -401,10 +444,13 @@ export class AutoPlayController {
     const config = this.getConfig();
     const delay = this.getEffectiveUntilDelayMs();
     if (delay === 0) {
+      this.pushBackSnapshot();
+      this.callbacks.onReplayIncomplete?.();
       this.game.autoPlayUntil(targetLevel, config);
       if (this.speedIndex > NORMAL_AUTO_PLAY_SPEED_INDEX) {
         this.speedIndex = NORMAL_AUTO_PLAY_SPEED_INDEX;
       }
+      this.syncControls();
       return;
     }
     if (this.callbacks.requestPlayerHint) {
@@ -615,6 +661,8 @@ export class AutoPlayController {
     this.cancelScroll();
     this.setHighlights(undefined);
     if (pending.phase === 'MINES') {
+      this.pushBackSnapshot();
+      this.callbacks.onReplayAction?.(pending.mines[0], 'FLAG');
       this.game.setCellFlagged(pending.mines[0], true, {AUTO_PLAYING: true});
       const remaining = pending.mines.slice(1);
       this.scheduleUntilStep(
@@ -627,10 +675,13 @@ export class AutoPlayController {
       return;
     }
     if (pending.phase === 'ACTION') {
+      this.pushBackSnapshot();
       this.moves++;
       if (pending.isChord) {
+        this.callbacks.onReplayAction?.(pending.pos, 'CHORD');
         this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
       } else {
+        this.callbacks.onReplayAction?.(pending.pos, 'OPEN');
         this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
       }
       if (
@@ -662,6 +713,8 @@ export class AutoPlayController {
     if (pending.phase === 'BASIC_MINES') {
       const basicMines = pending.basicMines ?? [];
       if (basicMines.length > 0) {
+        this.pushBackSnapshot();
+        this.callbacks.onReplayAction?.(basicMines[0], 'FLAG');
         this.game.setCellFlagged(basicMines[0], true, {AUTO_PLAYING: true});
         const remaining = basicMines.slice(1);
         if (remaining.length > 0) {
@@ -748,26 +801,36 @@ export class AutoPlayController {
     this.setHighlights(undefined);
     const config = this.getConfig();
     if (pending) {
+      this.pushBackSnapshot();
       if (pending.phase === 'MINES' || pending.phase === 'ACTION') {
         if (pending.phase === 'MINES' && config.flagLevel !== 'NO_FLAGS') {
           for (const m of pending.mines) {
+            this.callbacks.onReplayAction?.(m, 'FLAG');
             this.game.setCellFlagged(m, true, {AUTO_PLAYING: true});
           }
         }
         this.moves++;
         if (pending.isChord) {
+          this.callbacks.onReplayAction?.(pending.pos, 'CHORD');
           this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
         } else {
+          this.callbacks.onReplayAction?.(pending.pos, 'OPEN');
           this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
         }
         if (config.flagLevel === 'FULL_FLAGS') {
           for (const bm of this.game.getDirectBasicMines()) {
-            this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
+            if (!this.game.getCellState(bm).isFlagged) {
+              this.callbacks.onReplayAction?.(bm, 'FLAG');
+              this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
+            }
           }
         }
       } else if (pending.phase === 'BASIC_MINES' && pending.basicMines) {
         for (const bm of pending.basicMines) {
-          this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
+          if (!this.game.getCellState(bm).isFlagged) {
+            this.callbacks.onReplayAction?.(bm, 'FLAG');
+            this.game.setCellFlagged(bm, true, {AUTO_PLAYING: true});
+          }
         }
       }
       if (
@@ -776,6 +839,7 @@ export class AutoPlayController {
         !this.game.isComplete() &&
         !this.game.isExploded()
       ) {
+        this.callbacks.onReplayIncomplete?.();
         this.moves += this.game.autoPlayUntil(pending.targetLevel, config, {
           AUTO_PLAYING: true,
         });

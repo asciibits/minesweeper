@@ -2925,11 +2925,34 @@ body:not(.in_progress) .share_button_wrapper {
     sans-serif;
 }
 
-body.auto_play_enabled.in_progress:not(.complete):not(.explode) .auto_play_bar {
+body.auto_play_enabled.in_progress:not(.complete):not(.explode) .auto_play_bar,
+body.replay-mode .auto_play_bar {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+  align-items: center;
   max-width: calc(100vw - 1.3rem);
+}
+
+body.replay-mode #auto_play_level {
+  display: none;
+}
+
+body.replay-mode #minefield .cell {
+  cursor: default;
+}
+
+.replay_progress {
+  font-size: 0.78rem;
+  color: var(--text-subdued);
+  font-variant-numeric: tabular-nums;
+  padding: 0 0.3rem;
+  white-space: nowrap;
+}
+
+body.replay-mode #auto_play_prev,
+body.auto_play_enabled #auto_play_prev {
+  display: inline-flex;
 }
 
 body.mobile_controls.auto_play_enabled.in_progress:not(.complete):not(.explode)

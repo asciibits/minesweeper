@@ -206,6 +206,9 @@ function decodeBase64UrlBytes(input: string): Uint8Array | null {
     out.push(((v0 << 2) | (v1 >>> 4)) & 0xff);
     if (c2 >= 0) {
       out.push((((v1 & 0x0f) << 4) | (v2 >>> 2)) & 0xff);
+      if (c3 < 0 && (v2 & 0x03) !== 0) return null;
+    } else if ((v1 & 0x0f) !== 0) {
+      return null;
     }
     if (c3 >= 0) {
       out.push((((v2 & 0x03) << 6) | v3) & 0xff);

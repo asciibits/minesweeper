@@ -933,6 +933,21 @@
           </button>
         </div>
         <div
+          id="share_replay_row"
+          class="share_row share_play_only"
+          title="Copy a link with the full recorded game replay (&amp;r=) for step-by-step playback"
+        >
+          <span>Replay</span>
+          <button
+            type="button"
+            id="share_replay_copy"
+            class="persistent_button share_copy_button"
+            tabindex="-1"
+          >
+            Copy link
+          </button>
+        </div>
+        <div
           id="open_in_builder_row"
           class="share_row share_play_only"
           title="Open this board in the Board Builder editor"
@@ -2235,8 +2250,19 @@
       id="auto_play_bar"
       class="auto_play_bar"
       role="toolbar"
-      aria-label="Auto Play controls"
+      aria-label="Auto Play and Replay controls"
     >
+      <span id="replay_progress" class="replay_progress" hidden></span>
+      <button
+        type="button"
+        id="auto_play_prev"
+        class="persistent_button auto_play_btn"
+        tabindex="-1"
+        title="Step back one move"
+        disabled
+      >
+        Back
+      </button>
       <button
         type="button"
         id="auto_play_next"

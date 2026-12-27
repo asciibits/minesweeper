@@ -40,10 +40,20 @@ import {
   encodeBoardState,
   encodeHighlights,
   encodeStartState,
+  encodeTiming,
   decodeTiming,
   decodeView,
   ViewCell,
 } from '../minesweeper/minesweeper_storage.js';
+import {
+  ReplayAction,
+  ReplayActionType,
+  buildReplayStepState,
+  decodeReplay,
+  encodeReplay,
+  formatElapsedDuration,
+  formatExactDuration,
+} from '../minesweeper/replay_coder.js';
 import {
   EmojiController,
   ResetEmojiState,
@@ -104,6 +114,7 @@ export async function initUi(win: Window) {
   const boardId = url.searchParams.get('b');
   const view = url.searchParams.get('v');
   const timing = url.searchParams.get('t') ?? undefined;
+  const replayParam = url.searchParams.get('r') ?? undefined;
   const parsedMode = parseModeParam(url);
   if (parsedMode.legacyPracticeUsed) {
     syncModeUrlParam(url, {practiceLevel: parsedMode.practiceLevel});
@@ -117,6 +128,7 @@ export async function initUi(win: Window) {
         url.searchParams.delete('b');
         url.searchParams.delete('s');
         url.searchParams.delete('t');
+        url.searchParams.delete('r');
         syncModeUrlParam(url, {});
         win.history.replaceState({}, '', url);
         ui = new MinesweeperUi(
@@ -201,6 +213,9 @@ export async function initUi(win: Window) {
         builderMode,
         tournamentMode,
         tournamentStore,
+        undefined,
+        undefined,
+        replayParam,
       );
     }
   } else if (view) {
@@ -379,7 +394,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly autoPlayChordStrategySelect: HTMLSelectElement;
   private readonly autoPlayIncludeMinesElement: HTMLInputElement;
   private readonly autoPlayFlagLevelSelect: HTMLSelectElement;
+  private readonly autoPlayPrevButton: HTMLButtonElement;
   private readonly autoPlayNextButton: HTMLButtonElement;
+  private readonly replayProgressElement: HTMLElement;
   private readonly autoPlaySpeedGroup: HTMLElement;
   private readonly autoPlaySlowerButton: HTMLButtonElement;
   private readonly autoPlaySpeedResetButton: HTMLButtonElement;
@@ -402,6 +419,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly shareBoardCopy: HTMLButtonElement;
   private readonly shareStateCopy: HTMLButtonElement;
   private readonly shareViewCopy: HTMLButtonElement;
+  private readonly shareReplayCopy: HTMLButtonElement;
   private readonly shareTournamentMode: HTMLInputElement;
   private readonly openInBuilderLink: HTMLAnchorElement;
   private readonly pauseButton: HTMLButtonElement;
@@ -450,6 +468,35 @@ class MinesweeperUi implements EncodeBoardIdListener {
   >();
   private static readonly TOURNAMENT_DISABLED_TOOLTIP =
     'Disabled during Tournament mode';
+  private static readonly REPLAY_CELL_TOOLTIP =
+    'Replay mode — click Reset to start a new game';
+  private static readonly REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, Infinity];
+  private static readonly REPLAY_SPEED_LABELS = [
+    '0.25x',
+    '0.5x',
+    '1x',
+    '2x',
+    '4x',
+    '8x',
+    '∞',
+  ];
+  private replayActions: ReplayAction[] = [];
+  private replayIncomplete = false;
+  private readonly replayHistoryMap = new Map<
+    number,
+    {actions: ReplayAction[]; incomplete: boolean}
+  >();
+  private replayHistorySeq = 0;
+  private replayActive = false;
+  private replayApplyingStep = false;
+  private replayBoard?: KnownBoardState;
+  private replayDataActions: ReplayAction[] = [];
+  private replayIsLoss = false;
+  private replayTotalMs = 0;
+  private replayStep = 0;
+  private replayPlaying = false;
+  private replayTimer?: ReturnType<typeof setTimeout>;
+  private replaySpeedIndex = 2;
 
   constructor(
     private readonly win: Window,
@@ -465,6 +512,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     ),
     initialTournamentToken?: string,
     initialBlockedNotice?: string,
+    initialReplayParam?: string,
   ) {
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
@@ -584,6 +632,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareBoardCopy = elements.shareBoardCopy;
     this.shareStateCopy = elements.shareStateCopy;
     this.shareViewCopy = elements.shareViewCopy;
+    this.shareReplayCopy = elements.shareReplayCopy;
     this.shareTournamentMode = elements.shareTournamentMode;
     this.openInBuilderLink = elements.openInBuilderLink;
     this.pauseButton = elements.pauseButton;
@@ -707,7 +756,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.autoPlayChordStrategySelect = elements.autoPlayChordStrategySelect;
     this.autoPlayIncludeMinesElement = elements.autoPlayIncludeMinesElement;
     this.autoPlayFlagLevelSelect = elements.autoPlayFlagLevelSelect;
+    this.autoPlayPrevButton = elements.autoPlayPrevButton;
     this.autoPlayNextButton = elements.autoPlayNextButton;
+    this.replayProgressElement = elements.replayProgressElement;
     this.autoPlaySpeedGroup = elements.autoPlaySpeedGroup;
     this.autoPlaySlowerButton = elements.autoPlaySlowerButton;
     this.autoPlaySpeedResetButton = elements.autoPlaySpeedResetButton;
@@ -790,6 +841,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         autoPlayChordStrategySelect: this.autoPlayChordStrategySelect,
         autoPlayIncludeMinesElement: this.autoPlayIncludeMinesElement,
         autoPlayFlagLevelSelect: this.autoPlayFlagLevelSelect,
+        autoPlayPrevButton: this.autoPlayPrevButton,
         autoPlayNextButton: this.autoPlayNextButton,
         autoPlaySpeedGroup: this.autoPlaySpeedGroup,
         autoPlaySlowerButton: this.autoPlaySlowerButton,
@@ -806,6 +858,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
         onRequestBoardEncode: () => this.requestBoardEncode(),
         onEnsureSettingsMenuState: () => this.settingsMenu?.ensureState(),
         onSyncOverScroll: () => this.syncOverScroll(),
+        onReplayAction: (pos, type) => this.recordReplayAction(pos, type),
+        onReplayIncomplete: () => {
+          this.replayIncomplete = true;
+        },
         requestPlayerHint: config => this.requestPlayAutoPlayHint(config),
       },
     );
@@ -1058,21 +1114,50 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.autoPlay.syncSettingsUI();
       this.saveState();
     });
-    this.autoPlayNextButton.addEventListener('click', () =>
-      this.autoPlay.playNextStep(),
-    );
-    this.autoPlaySlowerButton.addEventListener('click', () =>
-      this.autoPlay.setSpeedIndex(this.autoPlay.getSpeedIndex() - 1),
-    );
-    this.autoPlaySpeedResetButton.addEventListener('click', () =>
-      this.autoPlay.resetSpeedToNormal(),
-    );
-    this.autoPlayFasterButton.addEventListener('click', () =>
-      this.autoPlay.setSpeedIndex(this.autoPlay.getSpeedIndex() + 1),
-    );
-    this.autoPlayUntilButton.addEventListener('click', () =>
-      this.autoPlay.toggleUntil(),
-    );
+    this.autoPlayPrevButton.addEventListener('click', () => {
+      if (this.replayActive) {
+        this.stopReplayTimer();
+        this.applyReplayStep(this.replayStep - 1);
+      } else {
+        this.autoPlay.stepBack();
+      }
+    });
+    this.autoPlayNextButton.addEventListener('click', () => {
+      if (this.replayActive) {
+        this.stopReplayTimer();
+        this.applyReplayStep(this.replayStep + 1);
+      } else {
+        this.autoPlay.playNextStep();
+      }
+    });
+    this.autoPlaySlowerButton.addEventListener('click', () => {
+      if (this.replayActive) {
+        this.setReplaySpeedIndex(this.replaySpeedIndex - 1);
+      } else {
+        this.autoPlay.setSpeedIndex(this.autoPlay.getSpeedIndex() - 1);
+      }
+    });
+    this.autoPlaySpeedResetButton.addEventListener('click', () => {
+      if (this.replayActive) {
+        this.setReplaySpeedIndex(2);
+      } else {
+        this.autoPlay.resetSpeedToNormal();
+      }
+    });
+    this.autoPlayFasterButton.addEventListener('click', () => {
+      if (this.replayActive) {
+        this.setReplaySpeedIndex(this.replaySpeedIndex + 1);
+      } else {
+        this.autoPlay.setSpeedIndex(this.autoPlay.getSpeedIndex() + 1);
+      }
+    });
+    this.autoPlayUntilButton.addEventListener('click', () => {
+      if (this.replayActive) {
+        this.toggleReplayPlay();
+      } else {
+        this.autoPlay.toggleUntil();
+      }
+    });
     this.autoPlayLevelSelect.addEventListener('change', () => {
       this.autoPlay.setLevelOverridden(
         Number(this.autoPlayLevelSelect.value) !==
@@ -1422,6 +1507,25 @@ class MinesweeperUi implements EncodeBoardIdListener {
     wireCopyButton(elements.shareBoardCopy, 'board');
     wireCopyButton(elements.shareStateCopy, 'state');
     wireCopyButton(elements.shareViewCopy, 'view');
+    {
+      const defaultLabel = elements.shareReplayCopy.textContent ?? '';
+      let resetTimer: ReturnType<typeof setTimeout> | undefined;
+      elements.shareReplayCopy.addEventListener('click', () => {
+        const href = this.buildReplayShareUrl();
+        if (!href) {
+          this.builder.showToast(
+            'Replay unavailable for this game (missing full action history).',
+          );
+          return;
+        }
+        void this.win.navigator.clipboard?.writeText(href);
+        elements.shareReplayCopy.textContent = 'Copied!';
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          elements.shareReplayCopy.textContent = defaultLabel;
+        }, 1500);
+      });
+    }
     {
       const defaultLabel = elements.shareBuilderCopy.textContent ?? '';
       let resetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1832,7 +1936,41 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.minefieldBoardWrapper.classList.remove('blank');
         });
       }
+    } else if (boardId && initialReplayParam && !initialBuilderMode) {
+      this.setPracticeMode(
+        initialTournamentMode ? undefined : initialPracticeLevel,
+      );
+      try {
+        const rawBoard = decodeBoardState({boardId});
+        const decodedTiming = timing ? decodeTiming(timing) : undefined;
+        const totalMs = Math.max(
+          0,
+          Math.round(decodedTiming?.accumulatedElapsedTime ?? 0),
+        );
+        const replayData = decodeReplay(initialReplayParam, rawBoard, totalMs);
+        this.rebuildMineField(
+          boardId,
+          undefined,
+          undefined,
+          initialTournamentMode ? undefined : initialPracticeLevel,
+        );
+        if (initialTournamentMode) {
+          this.tournamentFinished = true;
+          this.syncTournamentBadge(replayData.isLoss ? 'LOST' : 'WON');
+        }
+        this.enterReplayMode(
+          rawBoard,
+          replayData.actions,
+          replayData.isLoss,
+          totalMs,
+        );
+      } catch (e) {
+        console.error('Failed to load replay from URL:', e);
+        this.builder.showToast('Invalid or incompatible Replay link.');
+        this.rebuildMineField(boardId, viewState);
+      }
     } else if (boardId) {
+      this.replayIncomplete = Boolean(viewState);
       this.setPracticeMode(
         initialTournamentMode ? undefined : initialPracticeLevel,
       );
@@ -1907,6 +2045,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.requestBoardEncode(e.attributes);
         break;
       case BoardEventType.COMPLETE:
+        if (this.replayApplyingStep || this.replayActive) return;
         this.invalidatePlaySolverCache();
         this.stopAutoPlay();
         this.clearHintOverlays();
@@ -1914,12 +2053,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.finishTournamentGame('WON');
         }
         this.updateResetFace();
+        this.updateBoardStats();
         // use settimeout to allow the event queu to flush before rendering
         // the "complete" state. This allows the board_id to be properly set
         // *without* all the exposed flags.
         setTimeout(() => {
+          if (this.replayActive) return;
           this.game.exposeCompletedBoard();
           this.bodyElement.classList.add('complete');
+          this.updateBoardStats();
         }, 0);
         break;
       case BoardEventType.UNCOMPLETE:
@@ -1927,6 +2069,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.bodyElement.classList.remove('complete');
         break;
       case BoardEventType.EXPLODE:
+        if (this.replayApplyingStep || this.replayActive) return;
         this.invalidatePlaySolverCache();
         this.stopAutoPlay();
         this.clearHintOverlays();
@@ -1934,12 +2077,15 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.finishTournamentGame('LOST');
         }
         this.updateResetFace();
+        this.updateBoardStats();
         // use settimeout to allow the event queu to flush before rendering
         // the "explode" state. This allows the board_id to be properly set
         // *without* all the exposed mines.
         setTimeout(() => {
+          if (this.replayActive) return;
           this.game.exposeExplodedBoard();
           this.bodyElement.classList.add('explode');
+          this.updateBoardStats();
         }, 0);
         break;
       case BoardEventType.UNEXPLODE:
@@ -1980,6 +2126,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.mineCountElement.value = String(this.game.getMineCount());
         }
         if (!e.attributes?.['DECODING']) {
+          if (this.replayActive) {
+            this.exitReplayMode();
+          }
+          this.replayActions = [];
+          this.replayIncomplete = false;
+          this.autoPlay.clearBackStack();
           if (this.tournamentMode || this.tournamentFinished) {
             this.exitTournamentMode();
           }
@@ -2572,13 +2724,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const isBuilder = this.builder.isActive();
     const isViewBuilder = isBuilder && this.builder.getMode() === 'VIEW';
     const isViewValid = !isViewBuilder || this.builder.isViewValid();
-    this.shareStateCopy.disabled = this.tournamentMode;
+    this.shareStateCopy.disabled = this.tournamentMode || this.replayActive;
     this.shareViewCopy.disabled =
       this.tournamentMode || (isViewBuilder && !isViewValid);
+    const canCopyReplay =
+      !isBuilder &&
+      !this.tournamentMode &&
+      (this.replayActive ||
+        (!this.replayIncomplete && this.replayActions.length > 0));
+    this.shareReplayCopy.disabled = !canCopyReplay;
     this.shareTournamentMode.checked =
       this.tournamentMode || this.tournamentFinished;
     this.shareTournamentMode.disabled =
-      this.tournamentMode || this.tournamentFinished;
+      this.tournamentMode || this.tournamentFinished || this.replayActive;
     const builderLink = this.updateBuilderLink('open_in_builder_link');
     if (builderLink) {
       builderLink.tabIndex =
@@ -2589,13 +2747,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
     show(this.shareMenu);
     this.shareBoardCopy.tabIndex = isViewBuilder ? -1 : 0;
     this.shareStateCopy.tabIndex =
-      isViewBuilder || this.tournamentMode ? -1 : 0;
+      isViewBuilder || this.tournamentMode || this.replayActive ? -1 : 0;
     this.shareViewCopy.tabIndex =
       !this.tournamentMode && (!isBuilder || isViewBuilder) && isViewValid
         ? 0
         : -1;
+    this.shareReplayCopy.tabIndex = canCopyReplay ? 0 : -1;
     this.shareTournamentMode.tabIndex =
-      isViewBuilder || this.tournamentMode || this.tournamentFinished ? -1 : 0;
+      isViewBuilder ||
+      this.tournamentMode ||
+      this.tournamentFinished ||
+      this.replayActive
+        ? -1
+        : 0;
     this.shareBuilderCopy.tabIndex = isBuilder ? 0 : -1;
     this.sharePngCopy.tabIndex = 0;
     this.sharePngDownload.tabIndex = 0;
@@ -2619,6 +2783,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareBoardCopy.tabIndex = -1;
     this.shareStateCopy.tabIndex = -1;
     this.shareViewCopy.tabIndex = -1;
+    this.shareReplayCopy.tabIndex = -1;
     this.shareTournamentMode.tabIndex = -1;
     this.shareBuilderCopy.tabIndex = -1;
     this.sharePngCopy.tabIndex = -1;
@@ -2646,10 +2811,23 @@ class MinesweeperUi implements EncodeBoardIdListener {
       ...this.getResetEmojiState(),
       isPaused: this.isPaused() && !this.pausedByOverlay,
     });
+    const isFinishedGame =
+      !isBuilder &&
+      (this.game.isComplete() ||
+        this.game.isExploded() ||
+        (this.replayActive &&
+          this.replayStep === this.replayDataActions.length));
+    const finishedMs = this.replayActive
+      ? this.replayTotalMs
+      : this.game.getTimeElapsed();
     const tournamentStamp =
       this.tournamentMode || this.tournamentFinished
-        ? this.formatTournamentStamp()
-        : undefined;
+        ? isFinishedGame
+          ? `${this.formatTournamentStamp()} · ${formatExactDuration(finishedMs)}`
+          : this.formatTournamentStamp()
+        : isFinishedGame
+          ? `Time: ${formatExactDuration(finishedMs)}`
+          : undefined;
     const blob = await exportBoardToPngBlob({
       win: this.win,
       gridEl: this.mineFieldBoard,
@@ -3330,7 +3508,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   /** Update the URL parameters for a new board id */
   private updateBoardId(state?: EncodedBoardState) {
-    if (this.builder.isActive()) {
+    if (this.builder.isActive() || this.replayActive) {
       return;
     }
     if (
@@ -3353,19 +3531,30 @@ class MinesweeperUi implements EncodeBoardIdListener {
       tournamentMode: this.tournamentMode || this.tournamentFinished,
       omitStateForTournament: this.tournamentMode,
     });
+    url.searchParams.delete('r');
     this.applyHighlightUrlParam(url);
     const hlChanged = url.search !== initialSearch;
     if (!changed && !hlChanged) {
       return;
     }
+    const seq = ++this.replayHistorySeq;
+    this.replayHistoryMap.set(seq, {
+      actions: this.replayActions.slice(),
+      incomplete: this.replayIncomplete,
+    });
+    while (this.replayHistoryMap.size > 200) {
+      const oldest = this.replayHistoryMap.keys().next().value;
+      if (oldest !== undefined) this.replayHistoryMap.delete(oldest);
+    }
+    const histState = {historySeq: seq};
     if (
       !this.tournamentMode &&
       (this.allowUndoElement.checked || (initialSearch?.length ?? 0) <= 1)
     ) {
-      this.win.history.pushState({}, '', url);
+      this.win.history.pushState(histState, '', url);
       this.undoDepth++;
     } else {
-      this.win.history.replaceState({}, '', url);
+      this.win.history.replaceState(histState, '', url);
     }
     this.syncMobileUndoButton();
   }
@@ -4441,22 +4630,31 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
   private updateBoardStats() {
     const stats = this.game.getBoardStats();
-    if (!stats) {
-      this.boardStatsElement.textContent = '';
-      return;
-    }
     const parts: string[] = [];
-    if (stats.difficultyScore !== undefined) {
-      parts.push(`Difficulty: ${stats.difficultyScore.toFixed(2)}`);
+    if (
+      this.replayActive &&
+      this.replayStep === this.replayDataActions.length
+    ) {
+      parts.push(`Time: ${formatExactDuration(this.replayTotalMs)}`);
+    } else if (
+      !this.replayActive &&
+      (this.game.isComplete() || this.game.isExploded())
+    ) {
+      parts.push(`Time: ${formatExactDuration(this.game.getTimeElapsed())}`);
     }
-    parts.push(`3BV: ${stats.bbbv}`);
-    if (stats.huntStats) {
-      const {attempts, durationMs} = stats.huntStats;
-      const elapsedSec = Math.max(durationMs / 1000, 0.001);
-      const rate = Math.round(attempts / elapsedSec);
-      parts.push(
-        `Scanned ${attempts} boards in ${elapsedSec.toFixed(1)}s (${rate}/s)`,
-      );
+    if (stats) {
+      if (stats.difficultyScore !== undefined) {
+        parts.push(`Difficulty: ${stats.difficultyScore.toFixed(2)}`);
+      }
+      parts.push(`3BV: ${stats.bbbv}`);
+      if (stats.huntStats) {
+        const {attempts, durationMs} = stats.huntStats;
+        const elapsedSec = Math.max(durationMs / 1000, 0.001);
+        const rate = Math.round(attempts / elapsedSec);
+        parts.push(
+          `Scanned ${attempts} boards in ${elapsedSec.toFixed(1)}s (${rate}/s)`,
+        );
+      }
     }
     this.boardStatsElement.textContent = parts.join(' · ');
   }
@@ -4465,7 +4663,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private togglePause() {
-    if (this.tournamentMode) {
+    if (this.tournamentMode || this.replayActive) {
       return;
     }
     if (this.isPaused()) {
@@ -4521,12 +4719,21 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private processClick(pos: Position, allowChord = false, allowOpen = true) {
+    if (this.replayActive) {
+      return;
+    }
     this.stopAutoPlay();
     this.setActiveCell(this.getCellElement(pos));
     const cell = this.game.getCellState(pos);
     if (cell.isOpened && allowChord) {
+      if (this.isEffectiveChord(pos)) {
+        this.recordReplayAction(pos, 'CHORD');
+      }
       this.game.chordCell(pos);
     } else if (!cell.isFlagged && allowOpen) {
+      if (!cell.isOpened) {
+        this.recordReplayAction(pos, 'OPEN');
+      }
       this.huntStartedAt = Date.now();
       this.huntBubbleMainElement.textContent = '';
       this.huntBubbleBestElement.hidden = true;
@@ -4930,14 +5137,295 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private processFlag(pos: Position) {
+    if (this.replayActive) {
+      return;
+    }
     this.stopAutoPlay();
     this.setActiveCell(this.getCellElement(pos));
     const cell = this.game.getCellState(pos);
     if (cell.isOpened && this.allowFlagChordElement.checked) {
+      if (this.isEffectiveChord(pos)) {
+        this.recordReplayAction(pos, 'CHORD');
+      }
       this.game.chordCell(pos);
-    } else {
+    } else if (!cell.isOpened) {
+      this.recordReplayAction(pos, cell.isFlagged ? 'UNFLAG' : 'FLAG');
       this.game.setCellFlagged(pos, !cell.isFlagged);
     }
+  }
+
+  private isEffectiveChord(pos: Position): boolean {
+    const cell = this.game.getCellState(pos);
+    if (!cell.isOpened || cell.value <= 0) return false;
+    const w = this.game.getWidth();
+    const h = this.game.getHeight();
+    let flags = 0;
+    let unopenedUnflagged = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = pos.x + dx;
+        const ny = pos.y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nb = this.game.getCellState({x: nx, y: ny});
+        if (nb.isWall) continue;
+        if (nb.isFlagged) flags++;
+        else if (!nb.isOpened) unopenedUnflagged++;
+      }
+    }
+    return flags === cell.value && unopenedUnflagged > 0;
+  }
+
+  private recordReplayAction(pos: Position, type: ReplayActionType): void {
+    if (this.replayActive || this.builder.isActive()) return;
+    if (
+      this.replayActions.length > 0 &&
+      (this.game.isComplete() || this.game.isExploded())
+    ) {
+      return;
+    }
+    const elapsedMs =
+      this.replayActions.length === 0
+        ? 0
+        : Math.max(0, Math.round(this.game.getTimeElapsed()));
+    this.replayActions.push({x: pos.x, y: pos.y, type, elapsedMs});
+  }
+
+  private buildReplayShareUrl(): string | undefined {
+    const url = new URL(this.win.location.href);
+    if (this.replayActive && this.replayBoard) {
+      const encoded = encodeReplay(
+        {isLoss: this.replayIsLoss, actions: this.replayDataActions},
+        this.replayBoard,
+        this.replayTotalMs,
+      );
+      if (!encoded) return undefined;
+      url.searchParams.set('r', encoded);
+      url.searchParams.delete('s');
+      const timing = encodeTiming({
+        accumulatedElapsedTime: this.replayTotalMs,
+      });
+      if (timing) url.searchParams.set('t', timing);
+      return url.href;
+    }
+    if (this.replayIncomplete || this.replayActions.length === 0) {
+      return undefined;
+    }
+    const boardState = this.game.getBoardState();
+    const totalMs = Math.max(0, Math.round(this.game.getTimeElapsed()));
+    const encodedBoard = encodeBoardState(boardState);
+    const encodedReplay = encodeReplay(
+      {isLoss: this.game.isExploded(), actions: this.replayActions},
+      boardState,
+      totalMs,
+    );
+    if (!encodedReplay) return undefined;
+    url.searchParams.set('b', encodedBoard.boardId);
+    url.searchParams.delete('s');
+    url.searchParams.delete('v');
+    url.searchParams.set('r', encodedReplay);
+    const timing = encodeTiming({accumulatedElapsedTime: totalMs});
+    if (timing) {
+      url.searchParams.set('t', timing);
+    } else {
+      url.searchParams.delete('t');
+    }
+    syncModeUrlParam(url, {
+      tournamentMode: this.tournamentFinished,
+      practiceLevel: this.tournamentFinished
+        ? undefined
+        : this.activePracticeLevel,
+    });
+    return url.href;
+  }
+
+  private enterReplayMode(
+    board: KnownBoardState,
+    actions: ReplayAction[],
+    isLoss: boolean,
+    totalMs: number,
+  ): void {
+    this.stopAutoPlay(true);
+    this.stopReplayTimer();
+    this.replayActive = true;
+    this.replayBoard = board;
+    this.replayDataActions = actions;
+    this.replayIsLoss = isLoss;
+    this.replayTotalMs = totalMs;
+    this.replayStep = 0;
+    this.replaySpeedIndex = 2;
+    this.bodyElement.classList.add('replay-mode');
+    this.replayProgressElement.hidden = false;
+    this.autoPlaySpeedGroup.hidden = false;
+    this.applyReplayCellTooltips(true);
+    this.applyReplayStep(0);
+  }
+
+  private exitReplayMode(): void {
+    this.stopReplayTimer();
+    if (!this.replayActive) return;
+    this.replayActive = false;
+    this.replayBoard = undefined;
+    this.replayDataActions = [];
+    this.replayIsLoss = false;
+    this.replayTotalMs = 0;
+    this.replayStep = 0;
+    this.bodyElement.classList.remove('replay-mode');
+    this.replayProgressElement.hidden = true;
+    this.replayProgressElement.textContent = '';
+    this.autoPlayNextButton.textContent = 'Play Next';
+    this.autoPlayNextButton.hidden = false;
+    this.autoPlayUntilButton.textContent = 'Play Until';
+    this.autoPlayUntilButton.setAttribute('aria-pressed', 'false');
+    this.applyReplayCellTooltips(false);
+    this.clearReplayHighlight();
+    this.autoPlay.syncControls();
+  }
+
+  private applyReplayCellTooltips(enabled: boolean): void {
+    this.setElementTooltip(
+      this.mineFieldBoard,
+      enabled ? MinesweeperUi.REPLAY_CELL_TOOLTIP : undefined,
+    );
+    for (const el of this.cellElements) {
+      if (enabled && !el.classList.contains('wall')) {
+        this.setElementTooltip(el, MinesweeperUi.REPLAY_CELL_TOOLTIP);
+      } else if (!enabled) {
+        this.setElementTooltip(el, undefined);
+      }
+    }
+  }
+
+  private clearReplayHighlight(): void {
+    for (const el of this.cellElements) {
+      el.classList.remove('auto_play_target');
+    }
+  }
+
+  private applyReplayStep(step: number): void {
+    if (!this.replayActive || !this.replayBoard) return;
+    const total = this.replayDataActions.length;
+    this.replayStep = Math.max(0, Math.min(step, total));
+    const stepState = buildReplayStepState(
+      this.replayBoard,
+      this.replayDataActions,
+      this.replayStep,
+    );
+    this.replayApplyingStep = true;
+    try {
+      this.game.applyBoardState(stepState, {DECODING: true, REPLAYING: true});
+    } finally {
+      this.replayApplyingStep = false;
+    }
+    const isEnd = this.replayStep === total;
+    this.bodyElement.classList.toggle('in_progress', this.replayStep > 0);
+    this.bodyElement.classList.toggle('complete', isEnd && !this.replayIsLoss);
+    this.bodyElement.classList.toggle('explode', isEnd && this.replayIsLoss);
+    this.applyReplayCellTooltips(true);
+    this.clearReplayHighlight();
+    if (this.replayStep > 0) {
+      const last = this.replayDataActions[this.replayStep - 1];
+      const cellEl = this.getCellElement({x: last.x, y: last.y});
+      cellEl?.classList.add('auto_play_target');
+    }
+    const curMs =
+      this.replayStep === 0
+        ? 0
+        : this.replayDataActions[this.replayStep - 1].elapsedMs;
+    this.timerDisplay.setValue(curMs / 1000);
+    this.replayProgressElement.textContent = `Replay ${this.replayStep}/${total} · ${formatElapsedDuration(curMs)} / ${formatElapsedDuration(this.replayTotalMs)}`;
+    this.syncReplayControls();
+    this.updateResetFace();
+    this.updateBoardStats();
+  }
+
+  private syncReplayControls(): void {
+    if (!this.replayActive) return;
+    const total = this.replayDataActions.length;
+    this.autoPlayPrevButton.disabled = this.replayStep <= 0;
+    this.autoPlayNextButton.disabled = this.replayStep >= total;
+    this.autoPlayNextButton.hidden = false;
+    this.autoPlayNextButton.textContent = 'Next';
+    this.autoPlaySpeedGroup.hidden = false;
+    this.autoPlaySlowerButton.disabled = this.replaySpeedIndex <= 0;
+    this.autoPlayFasterButton.disabled =
+      this.replaySpeedIndex >= MinesweeperUi.REPLAY_SPEEDS.length - 1;
+    this.autoPlaySpeedResetButton.textContent =
+      MinesweeperUi.REPLAY_SPEED_LABELS[this.replaySpeedIndex];
+    this.autoPlaySpeedResetButton.setAttribute(
+      'aria-pressed',
+      String(this.replaySpeedIndex !== 2),
+    );
+    this.autoPlayUntilButton.textContent = this.replayPlaying
+      ? 'Pause'
+      : 'Play';
+    this.autoPlayUntilButton.setAttribute(
+      'aria-pressed',
+      String(this.replayPlaying),
+    );
+  }
+
+  private setReplaySpeedIndex(idx: number): void {
+    this.replaySpeedIndex = Math.max(
+      0,
+      Math.min(idx, MinesweeperUi.REPLAY_SPEEDS.length - 1),
+    );
+    this.syncReplayControls();
+    if (this.replayPlaying) {
+      clearTimeout(this.replayTimer);
+      this.scheduleNextReplayStep();
+    }
+  }
+
+  private toggleReplayPlay(): void {
+    if (!this.replayActive) return;
+    if (this.replayPlaying) {
+      this.stopReplayTimer();
+      return;
+    }
+    if (this.replayStep >= this.replayDataActions.length) {
+      this.applyReplayStep(0);
+    }
+    this.replayPlaying = true;
+    this.syncReplayControls();
+    this.scheduleNextReplayStep();
+  }
+
+  private stopReplayTimer(): void {
+    clearTimeout(this.replayTimer);
+    this.replayTimer = undefined;
+    if (this.replayPlaying) {
+      this.replayPlaying = false;
+      this.syncReplayControls();
+    }
+  }
+
+  private scheduleNextReplayStep(): void {
+    if (!this.replayActive || !this.replayPlaying) return;
+    if (this.replayStep >= this.replayDataActions.length) {
+      this.stopReplayTimer();
+      return;
+    }
+    const prevMs =
+      this.replayStep === 0
+        ? 0
+        : this.replayDataActions[this.replayStep - 1].elapsedMs;
+    const nextMs = this.replayDataActions[this.replayStep].elapsedMs;
+    const speed = MinesweeperUi.REPLAY_SPEEDS[this.replaySpeedIndex];
+    const delay =
+      speed === Infinity
+        ? 16
+        : Math.max(10, Math.round(Math.max(0, nextMs - prevMs) / speed));
+    this.replayTimer = setTimeout(() => {
+      this.replayTimer = undefined;
+      if (!this.replayActive || !this.replayPlaying) return;
+      this.applyReplayStep(this.replayStep + 1);
+      if (this.replayStep < this.replayDataActions.length) {
+        this.scheduleNextReplayStep();
+      } else {
+        this.stopReplayTimer();
+      }
+    }, delay);
   }
 
   private initBoardIdWorker() {
@@ -4951,6 +5439,20 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const boardId = url.searchParams.get('b');
       const viewState = url.searchParams.get('s') ?? undefined;
       const view = url.searchParams.get('v') ?? undefined;
+      const replayParam = url.searchParams.get('r') ?? undefined;
+      const seq = (e.state as {historySeq?: number} | null)?.historySeq;
+      const savedHistory =
+        seq !== undefined ? this.replayHistoryMap.get(seq) : undefined;
+      if (savedHistory) {
+        this.replayActions = savedHistory.actions.slice();
+        this.replayIncomplete = savedHistory.incomplete;
+      } else {
+        this.replayActions = [];
+        this.replayIncomplete = Boolean(viewState);
+      }
+      if (this.replayActive && !replayParam) {
+        this.exitReplayMode();
+      }
       const parsedMode = parseModeParam(url);
       if (parsedMode.legacyPracticeUsed) {
         syncModeUrlParam(url, {practiceLevel: parsedMode.practiceLevel});
@@ -5430,9 +5932,15 @@ function getDocumentElements(win: Window) {
   const autoPlayBar = window.document.getElementById(
     'auto_play_bar',
   ) as HTMLElement;
+  const autoPlayPrevButton = window.document.getElementById(
+    'auto_play_prev',
+  ) as HTMLButtonElement;
   const autoPlayNextButton = window.document.getElementById(
     'auto_play_next',
   ) as HTMLButtonElement;
+  const replayProgressElement = window.document.getElementById(
+    'replay_progress',
+  ) as HTMLElement;
   const autoPlaySpeedGroup = window.document.getElementById(
     'auto_play_speed',
   ) as HTMLElement;
@@ -5541,6 +6049,9 @@ function getDocumentElements(win: Window) {
   ) as HTMLButtonElement;
   const shareViewCopy = window.document.getElementById(
     'share_view_copy',
+  ) as HTMLButtonElement;
+  const shareReplayCopy = window.document.getElementById(
+    'share_replay_copy',
   ) as HTMLButtonElement;
   const shareTournamentMode = window.document.getElementById(
     'share_tournament_mode',
@@ -5875,7 +6386,9 @@ function getDocumentElements(win: Window) {
     autoPlayIncludeMinesElement,
     autoPlayFlagLevelSelect,
     autoPlayBar,
+    autoPlayPrevButton,
     autoPlayNextButton,
+    replayProgressElement,
     autoPlaySpeedGroup,
     autoPlaySlowerButton,
     autoPlaySpeedResetButton,
@@ -5892,6 +6405,7 @@ function getDocumentElements(win: Window) {
     shareBoardCopy,
     shareStateCopy,
     shareViewCopy,
+    shareReplayCopy,
     shareTournamentMode,
     tournamentBadgeText,
     mineFieldBoard,
