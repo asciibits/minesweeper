@@ -186,9 +186,7 @@ test.describe('Menus, tab order, overlays & help docs', () => {
     await expect(page.locator('body')).toContainText('Chord Strategy');
     await expect(page.locator('body')).toContainText('Include related Mines');
     await expect(page.locator('body')).toContainText('Flag Level');
-    await expect(
-      page.locator('a.practice_link[href="./?practice=basic"]'),
-    ).toBeVisible();
+    await expect(page.locator('a.practice_link[href="./?m=p1"]')).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

@@ -818,6 +818,19 @@
       </div>
     </div>
 
+    <div
+      id="tournament_badge"
+      class="practice_mode_badge tournament_mode_badge"
+      role="status"
+      aria-live="polite"
+      title="Tournament mode: hints, undo, pause, fate, auto play, and Board Builder are disabled until this game ends"
+    >
+      <span class="tournament_badge_icon" aria-hidden="true"></span>
+      <span id="tournament_badge_text" class="practice_badge_text"
+        >Tournament</span
+      >
+    </div>
+
     <div class="pause_button_wrapper">
       <button
         type="button"
@@ -860,33 +873,50 @@
             tabindex="-1"
           ></button>
         </div>
-        <div
-          class="share_row share_not_view_mode"
-          title="Copy a link to play this same board from the beginning, keeping the starting cell highlight and Practice mode when active (without progress or timer)"
-        >
-          <span>From start</span>
-          <button
-            type="button"
-            id="share_board_copy"
-            class="persistent_button share_copy_button"
-            tabindex="-1"
+        <div class="share_group share_not_view_mode">
+          <div
+            class="share_row"
+            title="Copy a link to play this same board from the beginning, keeping the starting cell highlight and Practice mode when active (without progress or timer)"
           >
-            Copy link
-          </button>
-        </div>
-        <div
-          class="share_row share_not_view_mode"
-          title="Copy a link to resume this board from its current revealed state (includes timer only when finished or exploded)"
-        >
-          <span>Current state</span>
-          <button
-            type="button"
-            id="share_state_copy"
-            class="persistent_button share_copy_button"
-            tabindex="-1"
+            <span>From start</span>
+            <button
+              type="button"
+              id="share_board_copy"
+              class="persistent_button share_copy_button"
+              tabindex="-1"
+            >
+              Copy link
+            </button>
+          </div>
+          <div
+            class="share_row"
+            title="Copy a link to resume this board from its current revealed state (includes timer only when finished or exploded)"
           >
-            Copy link
-          </button>
+            <span>Current state</span>
+            <button
+              type="button"
+              id="share_state_copy"
+              class="persistent_button share_copy_button"
+              tabindex="-1"
+            >
+              Copy link
+            </button>
+          </div>
+          <div
+            class="share_row share_group_option"
+            title="Include Tournament mode (&amp;m=t) in the From start and Current state links so hints, undo, pause, fate, auto play, and Board Builder are locked during play"
+          >
+            <label for="share_tournament_mode" class="switch_label"
+              >Tournament mode</label
+            >
+            <input
+              type="checkbox"
+              id="share_tournament_mode"
+              class="switch_control"
+              tabindex="-1"
+            />
+            <label for="share_tournament_mode" class="switch"></label>
+          </div>
         </div>
         <div
           class="share_row share_view_capable"
@@ -910,7 +940,7 @@
           <span>Board Builder</span>
           <a
             id="open_in_builder_link"
-            href="./?builder=1"
+            href="./?m=b"
             class="persistent_button share_copy_button"
             tabindex="-1"
             style="text-decoration: none; text-align: center"

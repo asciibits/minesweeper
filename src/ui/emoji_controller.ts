@@ -19,6 +19,7 @@ export const EMOJI_NAMES = [
   'smile',
   'sunglasses_face',
   'thinking_face',
+  'trophy',
   'x_eyes',
 ] as const;
 
@@ -62,6 +63,7 @@ export interface ResetEmojiState {
   fateFailed: boolean;
   isAutoPlaying: boolean;
   isPracticeMode: boolean;
+  isTournamentMode?: boolean;
   fateMode: FateMode;
   hintClass:
     | 'guess-estimated'
@@ -83,6 +85,7 @@ function resolveResetEmojiName(state: ResetEmojiState): EmojiName {
   if (state.fateFailed) return 'dizzy_face';
   if (state.isAutoPlaying) return 'cowboy';
   if (state.isPracticeMode) return 'monocle';
+  if (state.isTournamentMode) return 'trophy';
   if (state.fateMode === 'HELL') return 'imp_smile';
   if (state.fateMode === 'HEAVEN') return 'halo';
   if (state.hintClass === 'guess-estimated') return 'dizzy_face';

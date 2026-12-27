@@ -63,9 +63,14 @@ import {
   PRACTICE_LEVEL_LABELS,
   buildBoardUrl,
   buildShareUrl,
-  parseBuilderParam,
-  parsePracticeParam,
+  parseModeParam,
+  syncModeUrlParam,
 } from './url_share_controller.js';
+import {
+  LocalTournamentStore,
+  TournamentStore,
+  isTournamentToken,
+} from './tournament_store.js';
 import {
   BoardBuilderController,
   ViewValidity,
@@ -94,23 +99,110 @@ export async function initUi(win: Window) {
   await initWasm();
   let ui: MinesweeperUi;
 
+  const tournamentStore = new LocalTournamentStore(win.localStorage);
   const url = new URL(win.location.href);
   const boardId = url.searchParams.get('b');
   const view = url.searchParams.get('v');
   const timing = url.searchParams.get('t') ?? undefined;
-  const practiceLevel = parsePracticeParam(url.searchParams.get('practice'));
-  const builderMode = parseBuilderParam(url.searchParams.get('builder'));
+  const parsedMode = parseModeParam(url);
+  if (parsedMode.legacyPracticeUsed) {
+    syncModeUrlParam(url, {practiceLevel: parsedMode.practiceLevel});
+    win.history.replaceState({}, '', url);
+  }
+  const {practiceLevel, builderMode, tournamentMode} = parsedMode;
   if (boardId) {
-    const viewState = url.searchParams.get('s') ?? undefined;
-    ui = new MinesweeperUi(
-      win,
-      boardId,
-      viewState,
-      undefined,
-      timing,
-      practiceLevel,
-      builderMode,
-    );
+    const rawViewState = url.searchParams.get('s') ?? undefined;
+    if (isTournamentToken(boardId)) {
+      if (!tournamentMode) {
+        url.searchParams.delete('b');
+        url.searchParams.delete('s');
+        url.searchParams.delete('t');
+        syncModeUrlParam(url, {});
+        win.history.replaceState({}, '', url);
+        ui = new MinesweeperUi(
+          win,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          false,
+          tournamentStore,
+          undefined,
+          'This board is locked for Tournament mode.',
+        );
+      } else {
+        const resolved = await tournamentStore.resolve(boardId);
+        if (!resolved) {
+          url.searchParams.delete('b');
+          url.searchParams.delete('s');
+          url.searchParams.delete('t');
+          syncModeUrlParam(url, {});
+          win.history.replaceState({}, '', url);
+          ui = new MinesweeperUi(
+            win,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            false,
+            false,
+            tournamentStore,
+            undefined,
+            'Invalid or tampered Tournament link.',
+          );
+        } else {
+          ui = new MinesweeperUi(
+            win,
+            resolved.boardId,
+            resolved.viewState ?? rawViewState,
+            undefined,
+            timing,
+            practiceLevel,
+            false,
+            true,
+            tournamentStore,
+            boardId,
+          );
+        }
+      }
+    } else if (
+      builderMode &&
+      tournamentStore.isBoardLockedForBuilder(boardId)
+    ) {
+      url.searchParams.delete('b');
+      url.searchParams.delete('s');
+      url.searchParams.delete('t');
+      syncModeUrlParam(url, {});
+      win.history.replaceState({}, '', url);
+      ui = new MinesweeperUi(
+        win,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        false,
+        tournamentStore,
+        undefined,
+        'Finish this Tournament board before opening it in Board Builder.',
+      );
+    } else {
+      ui = new MinesweeperUi(
+        win,
+        boardId,
+        rawViewState,
+        undefined,
+        timing,
+        practiceLevel,
+        builderMode,
+        tournamentMode,
+        tournamentStore,
+      );
+    }
   } else if (view) {
     ui = new MinesweeperUi(
       win,
@@ -120,6 +212,8 @@ export async function initUi(win: Window) {
       timing,
       practiceLevel,
       builderMode,
+      false,
+      tournamentStore,
     );
   } else {
     ui = new MinesweeperUi(
@@ -130,6 +224,8 @@ export async function initUi(win: Window) {
       undefined,
       practiceLevel,
       builderMode,
+      false,
+      tournamentStore,
     );
   }
 
@@ -306,6 +402,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private readonly shareBoardCopy: HTMLButtonElement;
   private readonly shareStateCopy: HTMLButtonElement;
   private readonly shareViewCopy: HTMLButtonElement;
+  private readonly shareTournamentMode: HTMLInputElement;
+  private readonly openInBuilderLink: HTMLAnchorElement;
+  private readonly pauseButton: HTMLButtonElement;
+  private readonly tournamentBadgeText: HTMLElement;
   private readonly shareBuilderCopy: HTMLButtonElement;
   private readonly sharePngCopy: HTMLButtonElement;
   private readonly sharePngDownload: HTMLButtonElement;
@@ -337,6 +437,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private fateMode: FateMode = 'NORMAL';
   private fateFailedTimer?: ReturnType<typeof setTimeout>;
   private readonly resourcesReady: Promise<void>;
+  private tournamentMode = false;
+  private tournamentFinished = false;
+  private tournamentBoardId?: string;
+  private tournamentToken?: string;
+  private tournamentBoardKey?: string;
+  private tournamentAttemptCount = 0;
+  private tournamentSavedSnapshot?: ConfigState;
+  private readonly savedTournamentTooltips = new Map<
+    HTMLElement,
+    string | null
+  >();
+  private static readonly TOURNAMENT_DISABLED_TOOLTIP =
+    'Disabled during Tournament mode';
 
   constructor(
     private readonly win: Window,
@@ -346,6 +459,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
     timing?: string,
     initialPracticeLevel?: number,
     initialBuilderMode = false,
+    initialTournamentMode = false,
+    private readonly tournamentStore: TournamentStore = new LocalTournamentStore(
+      win.localStorage,
+    ),
+    initialTournamentToken?: string,
+    initialBlockedNotice?: string,
   ) {
     // Initialize the game engine
     this.huntWorker = new HuntWorker();
@@ -465,6 +584,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareBoardCopy = elements.shareBoardCopy;
     this.shareStateCopy = elements.shareStateCopy;
     this.shareViewCopy = elements.shareViewCopy;
+    this.shareTournamentMode = elements.shareTournamentMode;
+    this.openInBuilderLink = elements.openInBuilderLink;
+    this.pauseButton = elements.pauseButton;
+    this.tournamentBadgeText = elements.tournamentBadgeText;
     this.shareBuilderCopy = elements.shareBuilderCopy;
     this.sharePngCopy = elements.sharePngCopy;
     this.sharePngDownload = elements.sharePngDownload;
@@ -490,6 +613,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.rebuildMineField();
     };
     this.practiceToggleButton.addEventListener('click', () => {
+      if (this.tournamentMode) return;
       if (this.activePracticeLevel !== undefined) {
         handleExitPractice();
       } else {
@@ -880,6 +1004,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
     });
     this.mobileHintToggleButton.addEventListener('click', () => {
+      if (this.tournamentMode) return;
       if (!this.hintController.hasEnabledHintTypes()) {
         this.hintController.mobileHintsActive = false;
         this.syncMobileHintOverlays();
@@ -1076,6 +1201,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.syncOverlayPause();
     });
     this.builderToggleBtn.addEventListener('click', () => {
+      if (this.tournamentMode) return;
       if (this.builder.isActive()) {
         this.exitBuilderMode(true);
       } else {
@@ -1195,37 +1321,102 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.game.getFirstClick() ??
           this.hintController.startHintPos ??
           this.preservedStartPos;
-        const href = this.builder.isActive()
-          ? mode === 'view'
-            ? this.builder.buildViewPlayableUrl()
-            : this.builder.buildPlayableUrl(mode === 'state')
-          : buildShareUrl({
+        const keepTournament =
+          this.tournamentMode ||
+          this.tournamentFinished ||
+          ((mode === 'board' || mode === 'state') &&
+            this.shareTournamentMode.checked);
+        const copyText = (href: string) => {
+          void this.win.navigator.clipboard?.writeText(href);
+          if (this.builder.isActive()) {
+            this.builder.showToast('Playable link copied!');
+          }
+          button.textContent = 'Copied!';
+          clearTimeout(resetTimer);
+          resetTimer = setTimeout(() => {
+            button.textContent = defaultLabel;
+          }, 1500);
+        };
+        if (this.builder.isActive()) {
+          copyText(
+            mode === 'view'
+              ? this.builder.buildViewPlayableUrl()
+              : this.builder.buildPlayableUrl(mode === 'state'),
+          );
+          return;
+        }
+        if (
+          (mode === 'board' || mode === 'state') &&
+          keepTournament &&
+          !this.tournamentFinished
+        ) {
+          const currentUrl = new URL(this.win.location.href);
+          const rawBoardIdFromUrl = currentUrl.searchParams.get('b');
+          const rawBoardId =
+            this.tournamentBoardId ??
+            (rawBoardIdFromUrl && !isTournamentToken(rawBoardIdFromUrl)
+              ? rawBoardIdFromUrl
+              : encodeBoardState(this.game.getBoardState()).boardId);
+          const rawViewState =
+            mode === 'board'
+              ? startPos
+                ? encodeStartState(
+                    this.game.getWidth(),
+                    this.game.getHeight(),
+                    startPos,
+                  )
+                : undefined
+              : (currentUrl.searchParams.get('s') ??
+                (this.game.isStarted()
+                  ? encodeBoardState(this.game.getBoardState()).viewState
+                  : undefined));
+          const tokenPromise =
+            mode === 'board' &&
+            this.tournamentMode &&
+            this.tournamentToken &&
+            isTournamentToken(this.tournamentToken)
+              ? Promise.resolve(this.tournamentToken)
+              : this.tournamentStore.create({
+                  boardId: rawBoardId,
+                  viewState: rawViewState,
+                });
+          void tokenPromise.then(token => {
+            const href = buildShareUrl({
               href: this.win.location.href,
               mode,
-              startViewState:
-                mode === 'board' && startPos
-                  ? encodeStartState(
-                      this.game.getWidth(),
-                      this.game.getHeight(),
-                      startPos,
-                    )
-                  : undefined,
-              includeTiming: this.game.isComplete() || this.game.isExploded(),
-              activePracticeLevel: this.activePracticeLevel,
-              buildVisibleView:
-                mode === 'view'
-                  ? () => this.buildCurrentVisibleView()
-                  : undefined,
+              includeTiming: false,
+              activePracticeLevel: undefined,
+              tournamentMode: true,
+              boardIdOverride: token,
+              omitStateParam: true,
             });
-        void this.win.navigator.clipboard?.writeText(href);
-        if (this.builder.isActive()) {
-          this.builder.showToast('Playable link copied!');
+            copyText(href);
+          });
+          return;
         }
-        button.textContent = 'Copied!';
-        clearTimeout(resetTimer);
-        resetTimer = setTimeout(() => {
-          button.textContent = defaultLabel;
-        }, 1500);
+        const href = buildShareUrl({
+          href: this.win.location.href,
+          mode,
+          startViewState:
+            mode === 'board' && startPos
+              ? encodeStartState(
+                  this.game.getWidth(),
+                  this.game.getHeight(),
+                  startPos,
+                )
+              : undefined,
+          includeTiming: this.game.isComplete() || this.game.isExploded(),
+          activePracticeLevel: keepTournament
+            ? undefined
+            : this.activePracticeLevel,
+          tournamentMode:
+            mode === 'board' || mode === 'state'
+              ? keepTournament
+              : this.tournamentFinished,
+          buildVisibleView:
+            mode === 'view' ? () => this.buildCurrentVisibleView() : undefined,
+        });
+        copyText(href);
       });
     };
     wireCopyButton(elements.shareBoardCopy, 'board');
@@ -1367,6 +1558,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
         });
     }
     elements.openInBuilderLink.addEventListener('click', e => {
+      if (this.tournamentMode) {
+        e.preventDefault();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) {
         return;
       }
@@ -1638,13 +1833,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
         });
       }
     } else if (boardId) {
-      this.setPracticeMode(initialPracticeLevel);
+      this.setPracticeMode(
+        initialTournamentMode ? undefined : initialPracticeLevel,
+      );
       this.rebuildMineField(
         boardId,
         viewState,
         undefined,
-        initialPracticeLevel,
+        initialTournamentMode ? undefined : initialPracticeLevel,
       );
+      if (initialTournamentMode) {
+        this.activateTournamentFromLoadedBoard(
+          boardId,
+          viewState,
+          initialTournamentToken,
+        );
+      }
     } else if (view) {
       this.setPracticeMode(initialPracticeLevel);
       try {
@@ -1690,6 +1894,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
         console.error('Failed to load timing from URL:', e);
       }
     }
+    if (initialBlockedNotice) {
+      this.builder.showToast(initialBlockedNotice);
+    }
   }
 
   private handleBoardEvent(e: BoardEvent) {
@@ -1703,6 +1910,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.invalidatePlaySolverCache();
         this.stopAutoPlay();
         this.clearHintOverlays();
+        if (this.tournamentMode) {
+          this.finishTournamentGame('WON');
+        }
         this.updateResetFace();
         // use settimeout to allow the event queu to flush before rendering
         // the "complete" state. This allows the board_id to be properly set
@@ -1720,6 +1930,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.invalidatePlaySolverCache();
         this.stopAutoPlay();
         this.clearHintOverlays();
+        if (this.tournamentMode) {
+          this.finishTournamentGame('LOST');
+        }
         this.updateResetFace();
         // use settimeout to allow the event queu to flush before rendering
         // the "explode" state. This allows the board_id to be properly set
@@ -1767,6 +1980,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.mineCountElement.value = String(this.game.getMineCount());
         }
         if (!e.attributes?.['DECODING']) {
+          if (this.tournamentMode || this.tournamentFinished) {
+            this.exitTournamentMode();
+          }
           this.bodyElement.classList.remove('in_progress');
           this.bodyElement.classList.remove('explode');
           this.bodyElement.classList.remove('complete');
@@ -1787,6 +2003,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case BoardEventType.FIRST_MOVE:
         this.clearStartHint();
         this.bodyElement.classList.add('in_progress');
+        if (this.tournamentMode) {
+          this.incrementTournamentAttempt();
+        }
         this.updateBoardStats();
         this.syncOverScroll();
         this.updateMobileFlagModeButton();
@@ -1895,7 +2114,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private syncOverlayPause(): void {
     this.menuBackdrop.hidden = !this.hasOpenDropdown();
     this.emojiController.syncStaticEmojiVisibility();
-    if (this.builder.isActive()) {
+    if (this.builder.isActive() || this.tournamentMode) {
       return;
     }
     if (this.hasOpenOverlay()) {
@@ -2093,6 +2312,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
     },
     highlightsOverride?: HighlightBoardState,
   ): void {
+    if (this.tournamentMode || this.tournamentFinished) {
+      this.exitTournamentMode();
+    }
     this.stopAutoPlay(true);
     this.terminatePlaySolverWorker();
     this.clearHintOverlays();
@@ -2140,6 +2362,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
         );
         return;
       }
+    }
+    if (this.tournamentMode || this.tournamentFinished) {
+      this.exitTournamentMode();
     }
     this.stopAutoPlay(true);
     this.terminatePlaySolverWorker();
@@ -2302,9 +2527,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
       id,
     ) as HTMLAnchorElement | null;
     if (builderLink) {
+      if (this.tournamentMode) {
+        builderLink.setAttribute('href', '#');
+        return builderLink;
+      }
       const target = new URL(this.win.location.href);
-      target.searchParams.set('builder', '1');
+      target.searchParams.delete('builder');
       target.searchParams.delete('t');
+      target.searchParams.set('m', 'b');
       const startPos =
         this.game.getFirstClick() ??
         this.hintController.startHintPos ??
@@ -2342,17 +2572,30 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const isBuilder = this.builder.isActive();
     const isViewBuilder = isBuilder && this.builder.getMode() === 'VIEW';
     const isViewValid = !isViewBuilder || this.builder.isViewValid();
-    this.shareViewCopy.disabled = isViewBuilder && !isViewValid;
+    this.shareStateCopy.disabled = this.tournamentMode;
+    this.shareViewCopy.disabled =
+      this.tournamentMode || (isViewBuilder && !isViewValid);
+    this.shareTournamentMode.checked =
+      this.tournamentMode || this.tournamentFinished;
+    this.shareTournamentMode.disabled =
+      this.tournamentMode || this.tournamentFinished;
     const builderLink = this.updateBuilderLink('open_in_builder_link');
     if (builderLink) {
       builderLink.tabIndex =
-        isBuilder || !this.showBuilderModeElement.checked ? -1 : 0;
+        isBuilder || this.tournamentMode || !this.showBuilderModeElement.checked
+          ? -1
+          : 0;
     }
     show(this.shareMenu);
     this.shareBoardCopy.tabIndex = isViewBuilder ? -1 : 0;
-    this.shareStateCopy.tabIndex = isViewBuilder ? -1 : 0;
+    this.shareStateCopy.tabIndex =
+      isViewBuilder || this.tournamentMode ? -1 : 0;
     this.shareViewCopy.tabIndex =
-      (!isBuilder || isViewBuilder) && isViewValid ? 0 : -1;
+      !this.tournamentMode && (!isBuilder || isViewBuilder) && isViewValid
+        ? 0
+        : -1;
+    this.shareTournamentMode.tabIndex =
+      isViewBuilder || this.tournamentMode || this.tournamentFinished ? -1 : 0;
     this.shareBuilderCopy.tabIndex = isBuilder ? 0 : -1;
     this.sharePngCopy.tabIndex = 0;
     this.sharePngDownload.tabIndex = 0;
@@ -2376,6 +2619,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.shareBoardCopy.tabIndex = -1;
     this.shareStateCopy.tabIndex = -1;
     this.shareViewCopy.tabIndex = -1;
+    this.shareTournamentMode.tabIndex = -1;
     this.shareBuilderCopy.tabIndex = -1;
     this.sharePngCopy.tabIndex = -1;
     this.sharePngDownload.tabIndex = -1;
@@ -2402,6 +2646,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
       ...this.getResetEmojiState(),
       isPaused: this.isPaused() && !this.pausedByOverlay,
     });
+    const tournamentStamp =
+      this.tournamentMode || this.tournamentFinished
+        ? this.formatTournamentStamp()
+        : undefined;
     const blob = await exportBoardToPngBlob({
       win: this.win,
       gridEl: this.mineFieldBoard,
@@ -2416,6 +2664,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       probsOverHighlights: this.bodyElement.classList.contains(
         'builder-probs-over-highlights',
       ),
+      tournamentStamp,
     });
     return {
       blob,
@@ -2966,8 +3215,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
    * user's saved `this.fateMode` preference (or `localStorage`).
    */
   private syncEffectiveFateMode() {
-    const effective: FateMode =
-      this.activePracticeLevel !== undefined ? 'HELL' : this.fateMode;
+    const effective: FateMode = this.tournamentMode
+      ? 'NORMAL'
+      : this.activePracticeLevel !== undefined
+        ? 'HELL'
+        : this.fateMode;
     this.game.setFateMode(effective);
   }
 
@@ -3081,19 +3333,35 @@ class MinesweeperUi implements EncodeBoardIdListener {
     if (this.builder.isActive()) {
       return;
     }
+    if (
+      this.tournamentMode &&
+      state?.boardId &&
+      !isTournamentToken(state.boardId)
+    ) {
+      this.tournamentBoardId = state.boardId;
+    }
+    const urlState =
+      this.tournamentMode && this.tournamentToken
+        ? {boardId: this.tournamentToken}
+        : state;
     const {url, changed, initialSearch} = buildBoardUrl({
       href: location.href,
-      state,
+      state: urlState,
       accumulatedElapsedTime: this.game.getAccumulatedElapsedTime(),
       startTime: this.game.getStartTime(),
       activePracticeLevel: this.activePracticeLevel,
+      tournamentMode: this.tournamentMode || this.tournamentFinished,
+      omitStateForTournament: this.tournamentMode,
     });
     this.applyHighlightUrlParam(url);
     const hlChanged = url.search !== initialSearch;
     if (!changed && !hlChanged) {
       return;
     }
-    if (this.allowUndoElement.checked || (initialSearch?.length ?? 0) <= 1) {
+    if (
+      !this.tournamentMode &&
+      (this.allowUndoElement.checked || (initialSearch?.length ?? 0) <= 1)
+    ) {
       this.win.history.pushState({}, '', url);
       this.undoDepth++;
     } else {
@@ -3438,6 +3706,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private saveState() {
+    if (this.tournamentMode) {
+      // Never persist forced Tournament-mode overrides to localStorage.
+      return;
+    }
     const settings = JSON.stringify(this.getSettings());
     if (this.win.localStorage) {
       this.win.localStorage.setItem('settings', settings);
@@ -3830,6 +4102,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       fateFailed: clz.contains('fate-failed'),
       isAutoPlaying: clz.contains('auto-playing'),
       isPracticeMode: clz.contains('practice-mode'),
+      isTournamentMode: this.tournamentMode,
       fateMode: this.fateMode,
       hintClass,
     };
@@ -4192,6 +4465,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private togglePause() {
+    if (this.tournamentMode) {
+      return;
+    }
     if (this.isPaused()) {
       this.resumeGame();
     } else {
@@ -4200,6 +4476,9 @@ class MinesweeperUi implements EncodeBoardIdListener {
   }
 
   private pauseGame() {
+    if (this.tournamentMode) {
+      return;
+    }
     this.stopAutoPlay();
     if (
       this.game.isStarted() &&
@@ -4276,6 +4555,237 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.updateBoardStats();
         });
     }
+  }
+
+  private getTournamentTooltipTarget(el: HTMLElement): HTMLElement {
+    if (el instanceof HTMLInputElement && el.type === 'radio' && el.id) {
+      const label = this.win.document.querySelector(
+        `label[for="${el.id}"]`,
+      ) as HTMLElement | null;
+      if (label) return label;
+    }
+    const row = el.closest(
+      '.hint_row, .no_guess_row, .share_row',
+    ) as HTMLElement | null;
+    if (row) return row;
+    return el;
+  }
+
+  private setTournamentLock(el: HTMLElement, locked: boolean): void {
+    const tipTarget = this.getTournamentTooltipTarget(el);
+    if (locked) {
+      if (!this.savedTournamentTooltips.has(tipTarget)) {
+        this.savedTournamentTooltips.set(
+          tipTarget,
+          tipTarget.dataset['tooltip'] ??
+            tipTarget.getAttribute('title') ??
+            null,
+        );
+      }
+      this.setElementTooltip(
+        tipTarget,
+        MinesweeperUi.TOURNAMENT_DISABLED_TOOLTIP,
+      );
+      if (
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLButtonElement ||
+        el instanceof HTMLSelectElement
+      ) {
+        if (
+          el.id !== 'pause_button' &&
+          el.id !== 'builder_toggle_btn' &&
+          el.id !== 'practice_toggle_button'
+        ) {
+          el.disabled = true;
+        }
+      }
+      el.setAttribute('aria-disabled', 'true');
+    } else {
+      if (this.savedTournamentTooltips.has(tipTarget)) {
+        const orig = this.savedTournamentTooltips.get(tipTarget);
+        this.setElementTooltip(tipTarget, orig ?? undefined);
+        this.savedTournamentTooltips.delete(tipTarget);
+      }
+      if (
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLButtonElement ||
+        el instanceof HTMLSelectElement
+      ) {
+        el.disabled = false;
+      }
+      el.removeAttribute('aria-disabled');
+    }
+  }
+
+  private incrementTournamentAttempt(): void {
+    if (!this.tournamentBoardKey || !this.tournamentBoardId) return;
+    void this.tournamentStore
+      .recordAttempt(this.tournamentBoardKey, this.tournamentBoardId)
+      .then(next => {
+        if (!this.tournamentBoardKey) return;
+        this.tournamentAttemptCount = next;
+        this.syncTournamentBadge();
+      });
+  }
+
+  private formatTournamentStamp(): string {
+    const attemptPart =
+      this.tournamentAttemptCount > 0
+        ? ` · Attempt #${this.tournamentAttemptCount}`
+        : '';
+    return `TOURNAMENT${attemptPart}`;
+  }
+
+  private syncTournamentBadge(outcome?: 'WON' | 'LOST'): void {
+    this.bodyElement.classList.toggle('tournament-mode', this.tournamentMode);
+    this.bodyElement.classList.toggle(
+      'tournament-finished',
+      this.tournamentFinished,
+    );
+    const attempt =
+      this.tournamentAttemptCount > 0 ? ` #${this.tournamentAttemptCount}` : '';
+    const suffix = outcome ? ` · ${outcome === 'WON' ? 'Won' : 'Lost'}` : '';
+    this.tournamentBadgeText.textContent = `Tournament${attempt}${suffix}`;
+  }
+
+  private applyTournamentUiLocks(locked: boolean): void {
+    const controls: HTMLElement[] = [
+      this.enableSingleHintElement,
+      this.enableInferencesElement,
+      this.enableProbabilitiesElement,
+      this.enableAutoFlagElement,
+      this.hintHoldModeElement,
+      this.enableHintFaceElement,
+      this.allowUndoElement,
+      this.enableAutoPlayElement,
+      this.heavenFate,
+      this.normalFate,
+      this.hellFate,
+      this.showBuilderModeElement,
+      this.builderToggleBtn,
+      this.openInBuilderLink,
+      this.practiceToggleButton,
+      this.pauseButton,
+      this.mobileHintToggleButton,
+      this.shareStateCopy,
+      this.shareViewCopy,
+    ];
+    for (const el of controls) {
+      this.setTournamentLock(el, locked);
+    }
+  }
+
+  private activateTournamentFromLoadedBoard(
+    boardId: string,
+    viewState?: string,
+    token?: string,
+  ): void {
+    const startPos = this.hintController.startHintPos;
+    this.tournamentBoardId = boardId;
+    this.tournamentToken = token;
+    this.tournamentBoardKey = startPos
+      ? `${boardId}|${startPos.x},${startPos.y}`
+      : boardId;
+    const activeKey = this.tournamentBoardKey;
+
+    if (this.game.isComplete() || this.game.isExploded()) {
+      this.tournamentMode = false;
+      this.tournamentFinished = true;
+      void this.tournamentStore.finish(
+        token,
+        {boardId},
+        {
+          outcome: this.game.isComplete() ? 'WON' : 'LOST',
+          viewState: viewState ?? '',
+        },
+      );
+      void this.tournamentStore.getAttemptCount(activeKey).then(count => {
+        if (this.tournamentBoardKey !== activeKey) return;
+        this.tournamentAttemptCount = count;
+        this.syncTournamentBadge(this.game.isComplete() ? 'WON' : 'LOST');
+      });
+      this.syncTournamentBadge(this.game.isComplete() ? 'WON' : 'LOST');
+      return;
+    }
+
+    // Snapshot user settings before applying non-persisted Tournament overrides.
+    if (!this.tournamentSavedSnapshot) {
+      this.tournamentSavedSnapshot = this.getSettings();
+    }
+    this.tournamentMode = true;
+    this.tournamentFinished = false;
+    this.stopAutoPlay(true);
+    this.clearHintOverlays();
+    this.hintController.mobileHintsActive = false;
+
+    this.enableSingleHintElement.checked = false;
+    this.enableInferencesElement.checked = false;
+    this.enableProbabilitiesElement.checked = false;
+    this.enableAutoFlagElement.checked = false;
+    this.hintHoldModeElement.checked = false;
+    this.enableHintFaceElement.checked = false;
+    this.allowUndoElement.checked = false;
+    this.enableAutoPlayElement.checked = false;
+    this.normalFate.checked = true;
+    this.showBuilderModeElement.checked = false;
+    this.syncShowBuilderMode();
+    this.syncMobileUndoButton();
+    this.syncEffectiveFateMode();
+    this.applyTournamentUiLocks(true);
+    this.syncTournamentBadge();
+    this.syncResetEmojiAnimation();
+    if (this.game.isStarted()) {
+      this.incrementTournamentAttempt();
+      this.updateBoardId({boardId, viewState});
+    } else {
+      void this.tournamentStore.getAttemptCount(activeKey).then(count => {
+        if (this.tournamentBoardKey !== activeKey) return;
+        this.tournamentAttemptCount = count;
+        this.syncTournamentBadge();
+      });
+      if (token) {
+        this.updateBoardId({boardId, viewState});
+      }
+    }
+  }
+
+  private finishTournamentGame(outcome: 'WON' | 'LOST'): void {
+    if (!this.tournamentMode) return;
+    const token = this.tournamentToken;
+    const boardId = this.tournamentBoardId;
+    this.tournamentMode = false;
+    this.tournamentFinished = true;
+    this.tournamentToken = undefined;
+    if (boardId) {
+      void this.tournamentStore.finish(
+        token,
+        {boardId},
+        {outcome, viewState: ''},
+      );
+    }
+    this.applyTournamentUiLocks(false);
+    if (this.tournamentSavedSnapshot) {
+      this.setSettings(this.tournamentSavedSnapshot);
+      this.tournamentSavedSnapshot = undefined;
+    }
+    this.syncTournamentBadge(outcome);
+    this.syncResetEmojiAnimation();
+    this.requestBoardEncode();
+  }
+
+  private exitTournamentMode(): void {
+    this.tournamentMode = false;
+    this.tournamentFinished = false;
+    this.tournamentBoardId = undefined;
+    this.tournamentToken = undefined;
+    this.tournamentBoardKey = undefined;
+    this.tournamentAttemptCount = 0;
+    this.applyTournamentUiLocks(false);
+    if (this.tournamentSavedSnapshot) {
+      this.setSettings(this.tournamentSavedSnapshot);
+      this.tournamentSavedSnapshot = undefined;
+    }
+    this.syncTournamentBadge();
   }
 
   private setPracticeMode(level: number | undefined) {
@@ -4441,15 +4951,60 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const boardId = url.searchParams.get('b');
       const viewState = url.searchParams.get('s') ?? undefined;
       const view = url.searchParams.get('v') ?? undefined;
-      const builderMode = parseBuilderParam(url.searchParams.get('builder'));
+      const parsedMode = parseModeParam(url);
+      if (parsedMode.legacyPracticeUsed) {
+        syncModeUrlParam(url, {practiceLevel: parsedMode.practiceLevel});
+        this.win.history.replaceState({}, '', url);
+      }
+      const {builderMode, tournamentMode, practiceLevel} = parsedMode;
       const hlRaw = url.searchParams.get('h') ?? undefined;
       this.pendingHighlightsRaw = hlRaw;
       this.activeHighlights = undefined;
       this.hintController.startHintPos = undefined;
-      const practiceLevel = parsePracticeParam(
-        url.searchParams.get('practice'),
-      );
+      if (this.tournamentMode && !tournamentMode) {
+        this.exitTournamentMode();
+      }
+      if (isTournamentToken(boardId)) {
+        if (!tournamentMode) {
+          this.exitTournamentMode();
+          this.builder.showToast('This board is locked for Tournament mode.');
+          const clean = new URL(location.href);
+          clean.searchParams.delete('b');
+          clean.searchParams.delete('s');
+          clean.searchParams.delete('t');
+          syncModeUrlParam(clean, {});
+          this.win.history.replaceState({}, '', clean);
+          return;
+        }
+        void this.tournamentStore.resolve(boardId).then(resolved => {
+          if (!resolved) {
+            this.exitTournamentMode();
+            this.builder.showToast('Invalid or tampered Tournament link.');
+            return;
+          }
+          this.setPracticeMode(undefined);
+          this.tournamentToken = boardId;
+          this.tournamentBoardId = resolved.boardId;
+          boardIdWorker.requestDecode({
+            boardId: resolved.boardId,
+            viewState: resolved.viewState ?? viewState,
+          });
+        });
+        return;
+      }
       if (builderMode) {
+        if (boardId && this.tournamentStore.isBoardLockedForBuilder(boardId)) {
+          this.builder.showToast(
+            'Finish this Tournament board before opening it in Board Builder.',
+          );
+          const clean = new URL(location.href);
+          clean.searchParams.delete('b');
+          clean.searchParams.delete('s');
+          clean.searchParams.delete('t');
+          syncModeUrlParam(clean, {});
+          this.win.history.replaceState({}, '', clean);
+          return;
+        }
         this.setPracticeMode(practiceLevel);
         if (view && !boardId) {
           try {
@@ -4525,8 +5080,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.syncDomCellsFromGame();
       }
       if (boardId) {
-        this.setPracticeMode(practiceLevel);
+        this.setPracticeMode(tournamentMode ? undefined : practiceLevel);
         boardIdWorker.requestDecode({boardId, viewState});
+        if (
+          !tournamentMode &&
+          (this.tournamentMode || this.tournamentFinished)
+        ) {
+          this.exitTournamentMode();
+        }
       } else if (view) {
         this.setPracticeMode(practiceLevel);
         try {
@@ -4586,6 +5147,25 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.clearStartHint();
         }
         this.syncBoardStateUi(isPausedState);
+        const popMode = parseModeParam(new URL(location.href));
+        if (popMode.tournamentMode) {
+          const bId = new URL(location.href).searchParams.get('b');
+          const vSt = new URL(location.href).searchParams.get('s') ?? undefined;
+          if (bId) {
+            if (isTournamentToken(bId)) {
+              void this.tournamentStore.resolve(bId).then(resolved => {
+                if (!resolved) return;
+                this.activateTournamentFromLoadedBoard(
+                  resolved.boardId,
+                  resolved.viewState ?? vSt,
+                  bId,
+                );
+              });
+            } else {
+              this.activateTournamentFromLoadedBoard(bId, vSt);
+            }
+          }
+        }
       },
     });
     boardIdWorker.addEncodeListener(this);
@@ -4962,6 +5542,12 @@ function getDocumentElements(win: Window) {
   const shareViewCopy = window.document.getElementById(
     'share_view_copy',
   ) as HTMLButtonElement;
+  const shareTournamentMode = window.document.getElementById(
+    'share_tournament_mode',
+  ) as HTMLInputElement;
+  const tournamentBadgeText = window.document.getElementById(
+    'tournament_badge_text',
+  ) as HTMLElement;
 
   const mineFieldBoard = win.document.getElementById(
     'minefield',
@@ -5306,6 +5892,8 @@ function getDocumentElements(win: Window) {
     shareBoardCopy,
     shareStateCopy,
     shareViewCopy,
+    shareTournamentMode,
+    tournamentBadgeText,
     mineFieldBoard,
     minefieldScrollElement,
     minefieldBoardWrapper,

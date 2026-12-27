@@ -704,6 +704,47 @@ body:not(.practice-mode) #practice_menu {
   display: none;
 }
 
+#tournament_badge {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  cursor: default;
+  display: none;
+}
+
+body.tournament-mode #tournament_badge,
+body.tournament-finished #tournament_badge {
+  display: inline-flex;
+}
+
+.tournament_badge_icon {
+  display: inline-block;
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+  background-image: url(./images/trophy.svg);
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+body.tournament-mode #open_in_builder_link,
+body.tournament-mode #builder_toggle_btn,
+body.tournament-mode #practice_toggle_button,
+body.tournament-mode #pause_button {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: auto;
+}
+
+@media (max-width: 600px) {
+  body.mobile_controls #tournament_badge {
+    left: calc(4.65rem + (100% - 14.1rem) / 2);
+  }
+}
+
 @media (max-width: 600px) {
   body.mobile_controls #practice_menu {
     left: calc(4.65rem + (100% - 14.1rem) / 2);
@@ -2367,6 +2408,36 @@ body:not(.in_progress) .share_button_wrapper {
 
 .share_row {
   display: contents;
+}
+
+.share_group {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: 0.45rem;
+  box-sizing: border-box;
+  margin: 0 -0.45rem;
+  padding: 0.45rem 0.4rem;
+  border: 0.05rem solid color-mix(in srgb, var(--text-subdued) 65%, transparent);
+  border-radius: 0.4rem;
+  background-color: color-mix(in srgb, var(--text-color) 4%, transparent);
+}
+
+.share_group_option {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.4rem;
+  border-top: 0.05rem solid
+    color-mix(in srgb, var(--text-subdued) 45%, transparent);
+}
+
+.share_group_option > .switch_label {
+  font-size: 0.8rem;
+  color: var(--text-subdued);
 }
 
 .share_png_actions {

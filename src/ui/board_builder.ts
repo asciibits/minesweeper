@@ -1621,6 +1621,7 @@ export class BoardBuilderController {
     url.searchParams.delete('t');
     url.searchParams.delete('start');
     url.searchParams.delete('builder');
+    url.searchParams.delete('m');
     url.searchParams.set('v', encodeView(this.getViewBoardState()));
     this.applyHighlightParam(url);
     syncPracticeUrlParam(url, this.callbacks.getActivePracticeLevel());
@@ -1630,7 +1631,9 @@ export class BoardBuilderController {
   buildBuilderUrl(): string {
     if (this.mode === 'VIEW') {
       const url = new URL(this.buildViewPlayableUrl());
-      url.searchParams.set('builder', '1');
+      url.searchParams.delete('practice');
+      url.searchParams.delete('builder');
+      url.searchParams.set('m', 'b');
       return url.toString();
     }
     const boardState = this.getKnownBoardState();

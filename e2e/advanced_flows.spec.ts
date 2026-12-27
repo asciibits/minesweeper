@@ -218,7 +218,7 @@ test.describe('Advanced flows & regressions', () => {
     page,
   }) => {
     const errors = trackPageErrors(page);
-    const response = await page.goto('/?builder=1');
+    const response = await page.goto('/?m=b');
     expect(response?.status()).toBe(200);
     await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
     await expect(page.locator('#board_menu')).toBeVisible();

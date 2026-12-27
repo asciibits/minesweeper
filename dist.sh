@@ -42,6 +42,7 @@ IMAGES_TO_COPY=(
   ui/images/smile.json
   ui/images/sunglasses_face.json
   ui/images/thinking_face.json
+  ui/images/trophy.json
   ui/images/x_eyes.json
 )
 
@@ -64,6 +65,7 @@ SVGS_TO_MINIFY=(
   ui/images/smile.svg
   ui/images/sunglasses_face.svg
   ui/images/thinking_face.svg
+  ui/images/trophy.svg
   ui/images/x_eyes.svg
 )
 

@@ -24,6 +24,11 @@ export interface BoardPngExportOptions {
   hideHighlights: boolean;
   altProbsActive: boolean;
   probsOverHighlights: boolean;
+  /**
+   * Optional footer stamp for finished Tournament boards (e.g. `TOURNAMENT ·
+   * Attempt #1`).
+   */
+  tournamentStamp?: string;
 }
 
 const imageCache = new Map<string, Promise<HTMLImageElement | undefined>>();
@@ -130,6 +135,7 @@ export async function exportBoardToPngBlob(
     hideHighlights,
     altProbsActive,
     probsOverHighlights,
+    tournamentStamp,
   } = options;
   const doc = win.document;
   const bodyStyles = win.getComputedStyle(doc.body);
@@ -192,6 +198,7 @@ export async function exportBoardToPngBlob(
   const gridOuterW = gridInnerW + gridBevel * 2;
   const gridOuterH = gridInnerH + gridBevel * 2;
   const innerContentW = Math.max(gridOuterW, minInnerW);
+  const stampHeight = tournamentStamp ? 24 : 0;
 
   const canvasW = innerContentW + framePad * 2 + outerBevel * 2;
   const canvasH =
@@ -200,7 +207,8 @@ export async function exportBoardToPngBlob(
     headerHeight +
     headerGap +
     gridOuterH +
-    framePad;
+    framePad +
+    stampHeight;
 
   const canvas = doc.createElement('canvas');
   canvas.width = canvasW * scale;
@@ -524,6 +532,20 @@ export async function exportBoardToPngBlob(
         ctx.restore();
       }
     }
+  }
+
+  if (tournamentStamp) {
+    ctx.save();
+    ctx.font = `700 12px system-ui, -apple-system, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = textColor;
+    ctx.fillText(
+      tournamentStamp,
+      canvasW / 2,
+      canvasH - outerBevel - stampHeight / 2,
+    );
+    ctx.restore();
   }
 
   return await new Promise<Blob>((resolve, reject) => {

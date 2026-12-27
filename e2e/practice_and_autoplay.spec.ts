@@ -21,7 +21,7 @@ test.describe('Practice Mode & Auto Play', () => {
     await expect(page.locator('#practice_mode_badge')).toBeVisible();
     await expect(page.locator('#practice_mode_badge')).toContainText('Pair');
     await expect(page.locator('#minefield .cell')).toHaveCount(12 * 12);
-    await expect(page).toHaveURL(/practice=pair/);
+    await expect(page).toHaveURL(/[?&]m=p2/);
 
     // In Practice Mode, #board_menu_close is first, then #board_practice_exit.
     await page.locator('#board_menu_pulldown').click();
@@ -39,7 +39,7 @@ test.describe('Practice Mode & Auto Play', () => {
     await expect(page.locator('#practice_menu')).toHaveClass(/\bactive\b/);
     await page.locator('.practice_level_btn[data-practice-level="1"]').click();
     await expect(page.locator('#practice_mode_badge')).toContainText('Basic');
-    await expect(page).toHaveURL(/practice=basic/);
+    await expect(page).toHaveURL(/[?&]m=p1/);
 
     // Reload stays in Practice Mode with toggle button still hidden.
     await page.reload();
@@ -54,6 +54,14 @@ test.describe('Practice Mode & Auto Play', () => {
     await expect(page.locator('body')).not.toHaveClass(/\bpractice-mode\b/);
     await expect(page.locator('#practice_toggle_button')).toBeVisible();
     await expect(page.locator('#practice_mode_badge')).toBeHidden();
+    expect(new URL(page.url()).searchParams.get('m')).toBeNull();
+    expect(new URL(page.url()).searchParams.get('practice')).toBeNull();
+
+    // Legacy ?practice=pair URLs still work and immediately rewrite to ?m=p2.
+    await gotoGame(page, '/?practice=pair');
+    await expect(page.locator('body')).toHaveClass(/\bpractice-mode\b/);
+    await expect(page.locator('#practice_mode_badge')).toContainText('Pair');
+    await expect(page).toHaveURL(/[?&]m=p2/);
     expect(new URL(page.url()).searchParams.get('practice')).toBeNull();
 
     expect(errors).toEqual([]);

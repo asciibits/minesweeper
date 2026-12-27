@@ -9,7 +9,7 @@ import {
   trackPageErrors,
 } from './helpers';
 
-async function gotoBuilder(page: Page, path = '/?builder=1') {
+async function gotoBuilder(page: Page, path = '/?m=b') {
   const response = await page.goto(path);
   expect(response?.status()).toBe(200);
   await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
@@ -134,7 +134,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(page.locator('body')).not.toHaveClass(
       /\bbuilder-panel-pinned\b/,
     );
-    await expect(page).not.toHaveURL(/builder=1/);
+    await expect(page).not.toHaveURL(/[?&]m=b/);
 
     expect(errors).toEqual([]);
   });
@@ -741,14 +741,14 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     const builderUrl = await page.evaluate(() =>
       navigator.clipboard.readText(),
     );
-    expect(builderUrl).toContain('builder=1');
+    expect(builderUrl).toContain('m=b');
     expect(builderUrl).toContain('b=');
     await page.keyboard.press('Escape');
 
     // Toggle straight to Play mode via header button: walls stay, focus skips walls, start cell completes board.
     await page.locator('#builder_toggle_btn').click();
     await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
-    await expect(page).not.toHaveURL(/builder=1/);
+    await expect(page).not.toHaveURL(/[?&]m=b/);
 
     const w00 = page.locator('#minefield .cell[x="0"][y="0"]');
     const w10 = page.locator('#minefield .cell[x="1"][y="0"]');
@@ -877,7 +877,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await page.locator('#builder_toggle_btn').click();
     await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
     await expect(page.locator('body')).not.toHaveClass(/\bpractice-mode\b/);
-    await expect(page).not.toHaveURL(/practice=/);
+    await expect(page).not.toHaveURL(/[?&]m=p/);
     expect(
       Number((await page.locator('#timer > div').allTextContents()).join('')),
     ).toBeLessThanOrEqual(1);
@@ -909,7 +909,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     const href = await page
       .locator('#open_in_builder_link')
       .getAttribute('href');
-    expect(href).toContain('builder=1');
+    expect(href).toContain('m=b');
     expect(href).toContain('b=');
 
     await page.locator('#open_in_builder_link').click();
@@ -1330,7 +1330,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await page.locator('#builder_toggle_btn').click();
     await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
     const playUrl = new URL(page.url());
-    expect(playUrl.searchParams.get('builder')).toBeNull();
+    expect(playUrl.searchParams.get('m')).toBeNull();
     expect(playUrl.searchParams.get('v')).toBeTruthy();
     await expect(page.locator('#minefield .cell[x="1"][y="1"]')).toHaveClass(
       /\bopen\b/,
@@ -1650,7 +1650,7 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
 
     try {
       const errors = trackPageErrors(page);
-      await page.goto(`http://127.0.0.1:${port}/ui/index.html?builder=1`);
+      await page.goto(`http://127.0.0.1:${port}/ui/index.html?m=b`);
       await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
       await expect(page.locator('#minefield .cell')).toHaveCount(81);
       await builderCell(page, 0).click();

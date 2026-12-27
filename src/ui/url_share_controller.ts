@@ -54,26 +54,112 @@ export function parseBuilderParam(raw: string | null): boolean {
   return normalized === '1' || normalized === 'true';
 }
 
-export function syncBuilderUrlParam(url: URL, builderMode: boolean): void {
-  if (builderMode) {
-    url.searchParams.set('builder', '1');
-  } else {
-    url.searchParams.delete('builder');
-  }
+export interface ParsedModeParam {
+  builderMode: boolean;
+  tournamentMode: boolean;
+  practiceLevel?: number;
+  /**
+   * True when the deprecated `practice=` param was parsed and should be
+   * rewritten to `m=p<N>`.
+   */
+  legacyPracticeUsed: boolean;
 }
 
 /**
- * Shared helper ensuring the `practice=` query parameter matches current
- * Practice Mode state.
+ * Parses the unified `m=` mode query parameter:
+ *
+ * - `m=b` -> Board Builder
+ * - `m=t` -> Tournament mode
+ * - `m=p1`..`m=p8` -> Practice mode level 1..8
+ *
+ * Continues to accept legacy `practice=<slug|1..8>` when `m=` is absent so
+ * shared links keep working; callers should rewrite them to `m=p<N>`.
+ */
+export function parseModeParam(url: URL): ParsedModeParam {
+  const rawMode = url.searchParams.get('m')?.trim().toLowerCase();
+  if (rawMode === 'b') {
+    return {
+      builderMode: true,
+      tournamentMode: false,
+      legacyPracticeUsed: false,
+    };
+  }
+  if (rawMode === 't') {
+    return {
+      builderMode: false,
+      tournamentMode: true,
+      legacyPracticeUsed: false,
+    };
+  }
+  if (rawMode && rawMode.startsWith('p')) {
+    const level = Number(rawMode.slice(1));
+    if (Number.isInteger(level) && level >= 1 && level <= 8) {
+      return {
+        builderMode: false,
+        tournamentMode: false,
+        practiceLevel: level,
+        legacyPracticeUsed: false,
+      };
+    }
+  }
+  const legacyPractice = parsePracticeParam(url.searchParams.get('practice'));
+  if (legacyPractice !== undefined) {
+    return {
+      builderMode: false,
+      tournamentMode: false,
+      practiceLevel: legacyPractice,
+      legacyPracticeUsed: true,
+    };
+  }
+  return {
+    builderMode: false,
+    tournamentMode: false,
+    legacyPracticeUsed: false,
+  };
+}
+
+/**
+ * Writes the mutually exclusive `m=` mode parameter (`b`, `t`, or `p1..p8`) and
+ * removes legacy `builder=` / `practice=` parameters.
+ */
+export function syncModeUrlParam(
+  url: URL,
+  mode: {
+    builderMode?: boolean;
+    tournamentMode?: boolean;
+    practiceLevel?: number;
+  },
+): void {
+  url.searchParams.delete('builder');
+  url.searchParams.delete('practice');
+  if (mode.builderMode) {
+    url.searchParams.set('m', 'b');
+  } else if (mode.tournamentMode) {
+    url.searchParams.set('m', 't');
+  } else if (mode.practiceLevel !== undefined) {
+    url.searchParams.set('m', `p${mode.practiceLevel}`);
+  } else {
+    url.searchParams.delete('m');
+  }
+}
+
+export function syncBuilderUrlParam(url: URL, builderMode: boolean): void {
+  syncModeUrlParam(url, {builderMode});
+}
+
+/**
+ * Shared helper ensuring the `m=p<N>` query parameter matches current Practice
+ * Mode state (also strips legacy `practice=`).
  */
 export function syncPracticeUrlParam(
   url: URL,
   activePracticeLevel: number | undefined,
 ): void {
+  url.searchParams.delete('practice');
   if (activePracticeLevel !== undefined) {
-    url.searchParams.set('practice', formatPracticeParam(activePracticeLevel));
-  } else {
-    url.searchParams.delete('practice');
+    url.searchParams.set('m', `p${activePracticeLevel}`);
+  } else if (url.searchParams.get('m')?.startsWith('p')) {
+    url.searchParams.delete('m');
   }
 }
 
@@ -86,6 +172,9 @@ export interface BoardUrlUpdateOptions {
   startTime?: number;
   activePracticeLevel?: number;
   builderMode?: boolean;
+  tournamentMode?: boolean;
+  /** When true (active Tournament play), omit `s=` and `t=` from the URL. */
+  omitStateForTournament?: boolean;
 }
 
 /** Builds the updated game URL for `history.pushState` / `history.replaceState`. */
@@ -99,29 +188,37 @@ export function buildBoardUrl(options: BoardUrlUpdateOptions): {
   if (options.state?.boardId) {
     url.searchParams.set('b', options.state.boardId);
     url.searchParams.delete('v');
-    if (options.state.viewState) {
-      url.searchParams.set('s', options.state.viewState);
-    } else {
+    if (options.omitStateForTournament) {
       url.searchParams.delete('s');
-    }
-    const timing = options.builderMode
-      ? undefined
-      : encodeTiming({
-          accumulatedElapsedTime: options.accumulatedElapsedTime,
-          startTime: options.startTime,
-        });
-    if (timing) {
-      url.searchParams.set('t', timing);
-    } else {
       url.searchParams.delete('t');
+    } else {
+      if (options.state.viewState) {
+        url.searchParams.set('s', options.state.viewState);
+      } else {
+        url.searchParams.delete('s');
+      }
+      const timing = options.builderMode
+        ? undefined
+        : encodeTiming({
+            accumulatedElapsedTime: options.accumulatedElapsedTime,
+            startTime: options.startTime,
+          });
+      if (timing) {
+        url.searchParams.set('t', timing);
+      } else {
+        url.searchParams.delete('t');
+      }
     }
   } else {
     url.searchParams.delete('b');
     url.searchParams.delete('s');
     url.searchParams.delete('t');
   }
-  syncPracticeUrlParam(url, options.activePracticeLevel);
-  syncBuilderUrlParam(url, !!options.builderMode);
+  syncModeUrlParam(url, {
+    builderMode: !!options.builderMode,
+    tournamentMode: !!options.tournamentMode,
+    practiceLevel: options.activePracticeLevel,
+  });
   url.searchParams.delete('elapsed_time');
   url.searchParams.delete('start_time');
   url.searchParams.delete('start');
@@ -134,6 +231,11 @@ export interface ShareUrlOptions {
   startViewState?: string;
   includeTiming: boolean;
   activePracticeLevel?: number;
+  tournamentMode?: boolean;
+  /** Replaces `b=` (used to place a masked Tournament token in the share URL). */
+  boardIdOverride?: string;
+  /** Drops `s=` from the share URL (used when state is packed inside `b=`). */
+  omitStateParam?: boolean;
   buildVisibleView?: () => {
     width: number;
     height: number;
@@ -152,23 +254,48 @@ export function buildShareUrl(options: ShareUrlOptions): string {
   url.searchParams.delete('start');
   if (options.mode === 'board') {
     url.searchParams.delete('t');
-    if (options.startViewState) {
+    if (options.boardIdOverride) {
+      url.searchParams.set('b', options.boardIdOverride);
+    }
+    if (options.omitStateParam) {
+      url.searchParams.delete('s');
+    } else if (options.startViewState) {
       url.searchParams.set('s', options.startViewState);
     } else {
       url.searchParams.delete('s');
     }
+    syncModeUrlParam(url, {
+      tournamentMode: !!options.tournamentMode,
+      practiceLevel: options.tournamentMode
+        ? undefined
+        : options.activePracticeLevel,
+    });
   } else if (options.mode === 'state') {
+    if (options.boardIdOverride) {
+      url.searchParams.set('b', options.boardIdOverride);
+    }
+    if (options.omitStateParam) {
+      url.searchParams.delete('s');
+    }
     if (!options.includeTiming) {
       url.searchParams.delete('t');
     }
+    syncModeUrlParam(url, {
+      tournamentMode: !!options.tournamentMode,
+      practiceLevel: options.tournamentMode
+        ? undefined
+        : options.activePracticeLevel,
+    });
   } else {
     url.searchParams.delete('b');
     url.searchParams.delete('s');
     url.searchParams.delete('t');
+    syncModeUrlParam(url, {
+      practiceLevel: options.activePracticeLevel,
+    });
     if (options.buildVisibleView) {
       url.searchParams.set('v', encodeView(options.buildVisibleView()));
     }
   }
-  syncPracticeUrlParam(url, options.activePracticeLevel);
   return url.href;
 }
