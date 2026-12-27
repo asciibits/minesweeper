@@ -1079,8 +1079,21 @@ export class WasmGameEngine implements GameEngine {
       this.stopClock();
       this.accumulatedElapsedMs = 0;
       this.emitBoardEvent(BoardEventType.TIME_ELAPSED, attributes);
-    } else if (needsReset && state.elapsedTime) {
-      this.accumulatedElapsedMs = state.elapsedTime;
+    } else {
+      if (state.startPos) {
+        if (
+          !this.firstClick ||
+          this.firstClick.x !== state.startPos.x ||
+          this.firstClick.y !== state.startPos.y
+        ) {
+          this.firstClick = {x: state.startPos.x, y: state.startPos.y};
+          this.huntedDifficultyScore = undefined;
+          this.difficultyEvaluated = false;
+        }
+      }
+      if (needsReset && state.elapsedTime) {
+        this.accumulatedElapsedMs = state.elapsedTime;
+      }
     }
     if (this.complete || this.exploded) {
       this.stopClock();

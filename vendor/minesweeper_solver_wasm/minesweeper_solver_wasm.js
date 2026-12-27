@@ -2008,6 +2008,43 @@ export class Game {
         }
     }
     /**
+     * Evaluates the remaining difficulty of this `Game` from its currently visible state by
+     * opening the simplest logical move at each step (matching `Board.evaluate_difficulty()` and
+     * `HuntedBoard.difficulty_score()`).
+     *
+     * Ignores prior solver-derived `CLEARED`/`INF_MINE` inferences and stale `Basic` stats, and
+     * normalizes by total board area (`width * height`) so an empty board + `start` matches the
+     * same board with `start` expanded. For an unopened game, defers to the first safe non-wall
+     * cell in row-major order starting from `(0, 0)`.
+     * @returns {BoardDifficulty | undefined}
+     */
+    evaluate_remaining_difficulty() {
+        const ret = wasm.game_evaluate_remaining_difficulty(this.__wbg_ptr);
+        return ret === 0 ? undefined : BoardDifficulty.__wrap(ret);
+    }
+    /**
+     * Like `evaluate_remaining_difficulty()`, governed by `options`.
+     * @param {SolveOptions} options
+     * @returns {BoardDifficulty | undefined}
+     */
+    evaluate_remaining_difficulty_with_options(options) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.game_evaluate_remaining_difficulty_with_options(this.__wbg_ptr, options.__wbg_ptr);
+        return ret === 0 ? undefined : BoardDifficulty.__wrap(ret);
+    }
+    /**
+     * Like `evaluate_remaining_difficulty()`, bounding solving to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @returns {BoardDifficulty | undefined}
+     */
+    evaluate_remaining_difficulty_with_timeout(timeout_ms) {
+        const ret = wasm.game_evaluate_remaining_difficulty_with_timeout(this.__wbg_ptr, timeout_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : BoardDifficulty.__wrap(ret[0]);
+    }
+    /**
      * Expands all currently inferred safe cells (flood-filling zeros) and returns `true` if any
      * were opened.
      * @returns {boolean}

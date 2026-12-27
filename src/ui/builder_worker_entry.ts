@@ -6,6 +6,7 @@ import initWasm, {
   DiagnoseOptions,
   DiagnosisStatus,
   Dimensions,
+  Game as WasmGame,
   Hint,
   HintOptions,
   InvalidDiagnosis,
@@ -28,6 +29,8 @@ import {
   PlayPlayerHintResponse,
   PlayProbabilitiesRequest,
   PlayProbabilitiesResponse,
+  PlayRemainingDifficultyRequest,
+  PlayRemainingDifficultyResponse,
   ViewBudgetPhase,
   ViewConflictInfo,
   ViewDiagnosisStatus,
@@ -681,6 +684,73 @@ function handlePlayProbabilities(
   }
 }
 
+function handlePlayRemainingDifficulty(
+  req: PlayRemainingDifficultyRequest,
+): PlayRemainingDifficultyResponse {
+  const budget = PHASE_BUDGETS[req.phase];
+  const minePoints: Point[] = [];
+  const wallPoints: Point[] = [];
+  const openedPoints: Point[] = [];
+  let game: WasmGame | undefined;
+  let dims: Dimensions | undefined;
+  try {
+    for (let y = 0, idx = 0; y < req.height; y++) {
+      for (let x = 0; x < req.width; x++, idx++) {
+        const cell = req.cells[idx];
+        if (!cell) continue;
+        if (cell.isWall) {
+          wallPoints.push(new Point(x, y));
+        } else {
+          if (cell.isMine) {
+            minePoints.push(new Point(x, y));
+          }
+          if (cell.openState === OpenState.OPENED) {
+            openedPoints.push(new Point(x, y));
+          }
+        }
+      }
+    }
+    dims = new Dimensions(req.width, req.height);
+    game = WasmGame.from_points_with_walls(dims, minePoints, wallPoints);
+    if (openedPoints.length > 0) {
+      game.expose_points(openedPoints);
+    }
+    const diff = game.evaluate_remaining_difficulty_with_timeout(
+      budget.probTimeoutMs,
+    );
+    if (!diff) {
+      return {
+        type: 'PLAY_REMAINING_DIFFICULTY',
+        jobId: req.jobId,
+        phase: req.phase,
+        needsPhase2: req.phase === 1,
+      };
+    }
+    try {
+      return {
+        type: 'PLAY_REMAINING_DIFFICULTY',
+        jobId: req.jobId,
+        phase: req.phase,
+        remainingDifficulty: diff.difficulty_score(),
+        needsPhase2: false,
+      };
+    } finally {
+      diff.free();
+    }
+  } catch {
+    return {
+      type: 'PLAY_REMAINING_DIFFICULTY',
+      jobId: req.jobId,
+      phase: req.phase,
+      needsPhase2: false,
+    };
+  } finally {
+    game?.free();
+    // from_points_with_walls / expose_points take ownership of Points in wasm-bindgen
+    // only on consumed arrays; freeing is handled inside the bindings.
+  }
+}
+
 if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
   onmessage = async (e: MessageEvent<BuilderWorkerRequest>) => {
     const req = e.data;
@@ -704,6 +774,9 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
         break;
       case 'PLAY_PROBABILITIES':
         response = handlePlayProbabilities(req);
+        break;
+      case 'PLAY_REMAINING_DIFFICULTY':
+        response = handlePlayRemainingDifficulty(req);
         break;
     }
     postMessage(response);

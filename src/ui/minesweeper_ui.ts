@@ -284,9 +284,17 @@ class MinesweeperUi implements EncodeBoardIdListener {
     probs: (CellProbabilityInfo | undefined)[];
     complete: boolean;
   };
+  private cachedPlayRemainingDifficulty?: {
+    version: number;
+    score: number | undefined;
+    complete: boolean;
+  };
   private inFlightPlayHintStatusVersion?: number;
   private inFlightPlayPlayerHintVersion?: number;
   private inFlightPlayProbsVersion?: number;
+  private inFlightPlayRemainingDifficultyVersion?: number;
+  private lastDisplayedRemainingDifficulty?: number;
+  private remainingDifficultyScheduled = false;
   private playJobCallbacks = new Map<
     number,
     (msg: PlayWorkerResponse) => void
@@ -854,7 +862,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
         getCellElement: pos => this.getCellElement(pos),
         isPaused: () => this.isPaused(),
         onSyncResetEmoji: () => this.syncResetEmojiAnimation(),
-        onUpdateResetFace: () => this.updateResetFace(),
+        onUpdateResetFace: () => {
+          this.updateResetFace();
+          if (!this.autoPlay.isRunningUntil()) {
+            this.schedulePlayRemainingDifficulty();
+          }
+        },
         onRequestBoardEncode: () => this.requestBoardEncode(),
         onEnsureSettingsMenuState: () => this.settingsMenu?.ensureState(),
         onSyncOverScroll: () => this.syncOverScroll(),
@@ -2047,6 +2060,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case BoardEventType.COMPLETE:
         if (this.replayApplyingStep || this.replayActive) return;
         this.invalidatePlaySolverCache();
+        this.lastDisplayedRemainingDifficulty = undefined;
         this.stopAutoPlay();
         this.clearHintOverlays();
         if (this.tournamentMode) {
@@ -2067,10 +2081,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
       case BoardEventType.UNCOMPLETE:
         this.invalidatePlaySolverCache();
         this.bodyElement.classList.remove('complete');
+        this.schedulePlayRemainingDifficulty();
         break;
       case BoardEventType.EXPLODE:
         if (this.replayApplyingStep || this.replayActive) return;
         this.invalidatePlaySolverCache();
+        this.lastDisplayedRemainingDifficulty = undefined;
         this.stopAutoPlay();
         this.clearHintOverlays();
         if (this.tournamentMode) {
@@ -2093,6 +2109,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.bodyElement.classList.remove('explode');
         this.game.clearWrongStates();
         this.syncMobileHintOverlays();
+        this.schedulePlayRemainingDifficulty();
         break;
       case BoardEventType.TIME_ELAPSED:
         this.updateTimer();
@@ -2106,6 +2123,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         const prevScrollLeft = this.minefieldScrollElement.scrollLeft;
         const prevScrollTop = this.minefieldScrollElement.scrollTop;
         this.invalidatePlaySolverCache();
+        this.lastDisplayedRemainingDifficulty = undefined;
         this.updateMinesRemaining();
         this.updateTimer();
         this.updateBoardStats();
@@ -2167,6 +2185,8 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.requestBoardEncode(e.attributes);
         if (!this.autoPlay.isRunningUntil()) {
           this.updateResetFace();
+          this.updateBoardStats();
+          this.schedulePlayRemainingDifficulty();
         }
         this.syncMobileHintOverlays();
         break;
@@ -2820,14 +2840,24 @@ class MinesweeperUi implements EncodeBoardIdListener {
     const finishedMs = this.replayActive
       ? this.replayTotalMs
       : this.game.getTimeElapsed();
-    const tournamentStamp =
-      this.tournamentMode || this.tournamentFinished
-        ? isFinishedGame
+    const startDiff = isBuilder
+      ? this.builder.getDifficultyScore()
+      : this.game.getBoardStats()?.difficultyScore;
+    const stampParts: string[] = [];
+    if (this.tournamentMode || this.tournamentFinished) {
+      stampParts.push(
+        isFinishedGame
           ? `${this.formatTournamentStamp()} · ${formatExactDuration(finishedMs)}`
-          : this.formatTournamentStamp()
-        : isFinishedGame
-          ? `Time: ${formatExactDuration(finishedMs)}`
-          : undefined;
+          : this.formatTournamentStamp(),
+      );
+    } else if (isFinishedGame) {
+      stampParts.push(`Time: ${formatExactDuration(finishedMs)}`);
+    }
+    if (startDiff !== undefined) {
+      stampParts.push(`Difficulty: ${startDiff.toFixed(2)}`);
+    }
+    const footerStamp =
+      stampParts.length > 0 ? stampParts.join(' · ') : undefined;
     const blob = await exportBoardToPngBlob({
       win: this.win,
       gridEl: this.mineFieldBoard,
@@ -2842,7 +2872,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       probsOverHighlights: this.bodyElement.classList.contains(
         'builder-probs-over-highlights',
       ),
-      tournamentStamp,
+      footerStamp,
     });
     return {
       blob,
@@ -3944,9 +3974,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.cachedPlayHintStatus = undefined;
     this.cachedPlayPlayerHint = undefined;
     this.cachedPlayProbs = undefined;
+    this.cachedPlayRemainingDifficulty = undefined;
     this.inFlightPlayHintStatusVersion = undefined;
     this.inFlightPlayPlayerHintVersion = undefined;
     this.inFlightPlayProbsVersion = undefined;
+    this.inFlightPlayRemainingDifficultyVersion = undefined;
     this.playHintStatusCb = undefined;
     this.playPlayerHintCb = undefined;
     this.playProbsCb = undefined;
@@ -4061,6 +4093,74 @@ class MinesweeperUi implements EncodeBoardIdListener {
       },
       {prioritize: true},
     );
+  }
+
+  private schedulePlayRemainingDifficulty(): void {
+    if (this.remainingDifficultyScheduled) return;
+    this.remainingDifficultyScheduled = true;
+    queueMicrotask(() => {
+      this.remainingDifficultyScheduled = false;
+      this.dispatchPlayRemainingDifficulty(1, this.playBoardVersion);
+    });
+  }
+
+  private dispatchPlayRemainingDifficulty(phase: 1 | 2, version: number): void {
+    if (
+      this.builder?.isActive() ||
+      this.tournamentMode ||
+      !this.game.isStarted() ||
+      this.game.isComplete() ||
+      this.game.isExploded() ||
+      (this.replayActive &&
+        (this.replayStep === 0 ||
+          this.replayStep === this.replayDataActions.length))
+    ) {
+      return;
+    }
+    if (
+      phase === 1 &&
+      ((this.cachedPlayRemainingDifficulty?.version === version &&
+        this.cachedPlayRemainingDifficulty.complete) ||
+        this.inFlightPlayRemainingDifficultyVersion === version)
+    ) {
+      return;
+    }
+    const boardState = this.game.getBoardState();
+    const worker = this.ensurePlaySolverWorker();
+    const jobId = worker.nextJobId();
+    this.inFlightPlayRemainingDifficultyVersion = version;
+    this.playJobCallbacks.set(jobId, msg => {
+      if (
+        msg.type !== 'PLAY_REMAINING_DIFFICULTY' ||
+        version !== this.playBoardVersion
+      ) {
+        return;
+      }
+      const complete = phase === 2 || !msg.needsPhase2;
+      if (complete) {
+        this.inFlightPlayRemainingDifficultyVersion = undefined;
+      }
+      this.cachedPlayRemainingDifficulty = {
+        version,
+        score: msg.remainingDifficulty,
+        complete,
+      };
+      if (msg.remainingDifficulty !== undefined) {
+        this.lastDisplayedRemainingDifficulty = msg.remainingDifficulty;
+      }
+      this.updateBoardStats();
+      if (phase === 1 && msg.needsPhase2) {
+        this.dispatchPlayRemainingDifficulty(2, version);
+      }
+    });
+    worker.submitPlay({
+      type: 'PLAY_REMAINING_DIFFICULTY',
+      jobId,
+      phase,
+      width: boardState.width,
+      height: boardState.height,
+      cells: boardState.cellData,
+    });
   }
 
   private dispatchPlayProbabilities(phase: 1 | 2, version: number): void {
@@ -4631,10 +4731,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private updateBoardStats() {
     const stats = this.game.getBoardStats();
     const parts: string[] = [];
-    if (
-      this.replayActive &&
-      this.replayStep === this.replayDataActions.length
-    ) {
+    const isFinishedReplay =
+      this.replayActive && this.replayStep === this.replayDataActions.length;
+    const isFinished =
+      isFinishedReplay || this.game.isComplete() || this.game.isExploded();
+    if (isFinishedReplay) {
       parts.push(`Time: ${formatExactDuration(this.replayTotalMs)}`);
     } else if (
       !this.replayActive &&
@@ -4643,8 +4744,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
       parts.push(`Time: ${formatExactDuration(this.game.getTimeElapsed())}`);
     }
     if (stats) {
-      if (stats.difficultyScore !== undefined) {
-        parts.push(`Difficulty: ${stats.difficultyScore.toFixed(2)}`);
+      const startDiff = stats.difficultyScore;
+      const showRemaining =
+        !this.tournamentMode && !isFinished && this.game.isStarted();
+      const remDiff = showRemaining
+        ? this.cachedPlayRemainingDifficulty?.version === this.playBoardVersion
+          ? this.cachedPlayRemainingDifficulty.score
+          : this.lastDisplayedRemainingDifficulty
+        : undefined;
+      if (remDiff !== undefined && startDiff !== undefined) {
+        parts.push(
+          `Difficulty: ${remDiff.toFixed(2)} / ${startDiff.toFixed(2)}`,
+        );
+      } else if (remDiff !== undefined) {
+        parts.push(`Difficulty: ${remDiff.toFixed(2)}`);
+      } else if (startDiff !== undefined) {
+        parts.push(`Difficulty: ${startDiff.toFixed(2)}`);
       }
       parts.push(`3BV: ${stats.bbbv}`);
       if (stats.huntStats) {
@@ -5336,6 +5451,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.replayProgressElement.textContent = `Replay ${this.replayStep}/${total} · ${formatElapsedDuration(curMs)} / ${formatElapsedDuration(this.replayTotalMs)}`;
     this.syncReplayControls();
     this.updateResetFace();
+    if (this.replayStep === 0 || this.replayStep === total) {
+      this.lastDisplayedRemainingDifficulty = undefined;
+    } else {
+      this.schedulePlayRemainingDifficulty();
+    }
     this.updateBoardStats();
   }
 

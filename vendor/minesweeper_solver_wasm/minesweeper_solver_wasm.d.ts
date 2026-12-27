@@ -885,6 +885,25 @@ export class Game {
      */
     ensure_safe_with_timeout(point: Point, timeout_ms: number, fill_random: Function): void;
     /**
+     * Evaluates the remaining difficulty of this `Game` from its currently visible state by
+     * opening the simplest logical move at each step (matching `Board.evaluate_difficulty()` and
+     * `HuntedBoard.difficulty_score()`).
+     *
+     * Ignores prior solver-derived `CLEARED`/`INF_MINE` inferences and stale `Basic` stats, and
+     * normalizes by total board area (`width * height`) so an empty board + `start` matches the
+     * same board with `start` expanded. For an unopened game, defers to the first safe non-wall
+     * cell in row-major order starting from `(0, 0)`.
+     */
+    evaluate_remaining_difficulty(): BoardDifficulty | undefined;
+    /**
+     * Like `evaluate_remaining_difficulty()`, governed by `options`.
+     */
+    evaluate_remaining_difficulty_with_options(options: SolveOptions): BoardDifficulty | undefined;
+    /**
+     * Like `evaluate_remaining_difficulty()`, bounding solving to `timeout_ms` milliseconds.
+     */
+    evaluate_remaining_difficulty_with_timeout(timeout_ms: number): BoardDifficulty | undefined;
+    /**
      * Expands all currently inferred safe cells (flood-filling zeros) and returns `true` if any
      * were opened.
      */
@@ -2373,6 +2392,9 @@ export interface InitOutput {
     readonly game_ensure_safe: (a: number, b: number, c: any) => [number, number];
     readonly game_ensure_safe_with_options: (a: number, b: number, c: number, d: any) => [number, number];
     readonly game_ensure_safe_with_timeout: (a: number, b: number, c: number, d: any) => [number, number];
+    readonly game_evaluate_remaining_difficulty: (a: number) => number;
+    readonly game_evaluate_remaining_difficulty_with_options: (a: number, b: number) => number;
+    readonly game_evaluate_remaining_difficulty_with_timeout: (a: number, b: number) => [number, number, number];
     readonly game_expand_inferred_safe: (a: number) => number;
     readonly game_expand_point: (a: number, b: number, c: number) => [number, number];
     readonly game_expand_points: (a: number, b: number, c: number) => [number, number];

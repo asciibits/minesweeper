@@ -258,6 +258,8 @@ test.describe('Share URLs & solver hints', () => {
     await expect(page.locator('#tournament_badge_text')).toHaveText(
       'Tournament #1',
     );
+    // Tournament mode hides remaining difficulty (no `rem / start` in status line).
+    await expect(page.locator('#board_stats')).not.toContainText(' / ');
     await expect
       .poll(() => new URL(page.url()).searchParams.get('s'))
       .toBeNull();

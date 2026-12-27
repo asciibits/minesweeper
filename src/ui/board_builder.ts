@@ -481,6 +481,7 @@ export class BoardBuilderController {
   private builderWorker?: BuilderWorker;
   private cachedProbs?: ProbEntry[];
   private activeJobId = 0;
+  private lastDifficultyScore?: number;
   private wheelCommitTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   private abortController?: AbortController;
@@ -5196,6 +5197,14 @@ export class BoardBuilderController {
     }
   }
 
+  /**
+   * Returns the latest analyzed starting difficulty score in Mine Layout mode,
+   * or `undefined` when unavailable or stale.
+   */
+  getDifficultyScore(): number | undefined {
+    return this.mode === 'BOARD' ? this.lastDifficultyScore : undefined;
+  }
+
   private applyBoardWorkerResponse(msg: AnalyzeBoardResponse): void {
     if (msg.probs !== undefined) {
       this.cachedProbs = msg.probs;
@@ -5204,15 +5213,19 @@ export class BoardBuilderController {
       this.updateAllCells(this.cachedProbs);
     }
     if (!msg.ok || msg.bbbv === undefined) {
+      this.lastDifficultyScore = undefined;
       this.boardStatsEl.textContent = 'Analysis unavailable';
       return;
     }
     const suffix = msg.needsPhase2 ? ' · Analyzing…' : '';
     if (!msg.hasStart) {
+      this.lastDifficultyScore = undefined;
       this.boardStatsEl.textContent = `3BV: ${msg.bbbv} · Set a start cell for difficulty & peak level${suffix}`;
     } else if (!msg.startValid) {
+      this.lastDifficultyScore = undefined;
       this.boardStatsEl.textContent = `3BV: ${msg.bbbv} · Invalid start cell`;
     } else {
+      this.lastDifficultyScore = msg.score ?? 0;
       const peakLabel =
         msg.peak !== undefined
           ? (PRACTICE_LEVEL_LABELS[msg.peak] ?? String(msg.peak))
@@ -5453,6 +5466,7 @@ export class BoardBuilderController {
   }
 
   private runViewAnalysis(): void {
+    this.lastDifficultyScore = undefined;
     const jobId = this.ensureBuilderWorker().nextJobId();
     this.activeJobId = jobId;
     this.scheduleAnalyzingLabel();
@@ -5469,6 +5483,7 @@ export class BoardBuilderController {
   }
 
   private runAnalysis(): void {
+    this.lastDifficultyScore = undefined;
     const jobId = this.ensureBuilderWorker().nextJobId();
     this.activeJobId = jobId;
     this.scheduleAnalyzingLabel();

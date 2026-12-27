@@ -25,10 +25,10 @@ export interface BoardPngExportOptions {
   altProbsActive: boolean;
   probsOverHighlights: boolean;
   /**
-   * Optional footer stamp for finished Tournament boards (e.g. `TOURNAMENT ·
-   * Attempt #1`).
+   * Optional footer stamp (e.g. `TOURNAMENT · Attempt #1 · Difficulty: 3.87` or
+   * `Difficulty: 3.87`).
    */
-  tournamentStamp?: string;
+  footerStamp?: string;
 }
 
 const imageCache = new Map<string, Promise<HTMLImageElement | undefined>>();
@@ -135,7 +135,7 @@ export async function exportBoardToPngBlob(
     hideHighlights,
     altProbsActive,
     probsOverHighlights,
-    tournamentStamp,
+    footerStamp,
   } = options;
   const doc = win.document;
   const bodyStyles = win.getComputedStyle(doc.body);
@@ -198,7 +198,7 @@ export async function exportBoardToPngBlob(
   const gridOuterW = gridInnerW + gridBevel * 2;
   const gridOuterH = gridInnerH + gridBevel * 2;
   const innerContentW = Math.max(gridOuterW, minInnerW);
-  const stampHeight = tournamentStamp ? 24 : 0;
+  const stampHeight = footerStamp ? 24 : 0;
 
   const canvasW = innerContentW + framePad * 2 + outerBevel * 2;
   const canvasH =
@@ -534,14 +534,14 @@ export async function exportBoardToPngBlob(
     }
   }
 
-  if (tournamentStamp) {
+  if (footerStamp) {
     ctx.save();
     ctx.font = `700 12px system-ui, -apple-system, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = textColor;
     ctx.fillText(
-      tournamentStamp,
+      footerStamp,
       canvasW / 2,
       canvasH - outerBevel - stampHeight / 2,
     );

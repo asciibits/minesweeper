@@ -523,4 +523,42 @@ describe('WasmGameEngine', () => {
     expect(engine.getBoardState().cellData[3].isMine).toBeFalse();
     expect(engine.getBoardState().cellData[2].isMine).toBeTrue();
   });
+
+  it('preserves startPos and evaluates starting difficulty on applyBoardState', () => {
+    const engine = new WasmGameEngine();
+    // 4x2 board with mine at (0,0); (3,1) is a zero opening with difficulty 0.
+    const cellData = Array.from({length: 8}, (_, i) => ({
+      isMine: i === 0,
+      openState: i === 7 ? OpenState.OPENED : OpenState.CLOSED,
+    }));
+    engine.applyBoardState({
+      width: 4,
+      height: 2,
+      cellData,
+      startPos: {x: 3, y: 1},
+    });
+    expect(engine.isStarted()).toBeTrue();
+    expect(engine.getFirstClick()).toEqual({x: 3, y: 1});
+    expect(engine.getBoardStats()?.difficultyScore).toBe(0);
+
+    // Updating startPos on the same mine layout updates firstClick cleanly.
+    engine.applyBoardState({
+      width: 4,
+      height: 2,
+      cellData,
+      startPos: {x: 1, y: 0},
+    });
+    expect(engine.getFirstClick()).toEqual({x: 1, y: 0});
+    expect(engine.getBoardStats()?.difficultyScore).toBeDefined();
+
+    // Unopened board clears firstClick and stats.
+    engine.applyBoardState({
+      width: 4,
+      height: 2,
+      cellData: cellData.map(c => ({...c, openState: OpenState.CLOSED})),
+      startPos: {x: 3, y: 1},
+    });
+    expect(engine.getFirstClick()).toBeUndefined();
+    expect(engine.getBoardStats()).toBeUndefined();
+  });
 });

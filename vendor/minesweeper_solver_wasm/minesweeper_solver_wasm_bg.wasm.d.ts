@@ -183,6 +183,9 @@ export const game_ensure_mine_with_timeout: (a: number, b: number, c: number, d:
 export const game_ensure_safe: (a: number, b: number, c: any) => [number, number];
 export const game_ensure_safe_with_options: (a: number, b: number, c: number, d: any) => [number, number];
 export const game_ensure_safe_with_timeout: (a: number, b: number, c: number, d: any) => [number, number];
+export const game_evaluate_remaining_difficulty: (a: number) => number;
+export const game_evaluate_remaining_difficulty_with_options: (a: number, b: number) => number;
+export const game_evaluate_remaining_difficulty_with_timeout: (a: number, b: number) => [number, number, number];
 export const game_expand_inferred_safe: (a: number) => number;
 export const game_expand_point: (a: number, b: number, c: number) => [number, number];
 export const game_expand_points: (a: number, b: number, c: number) => [number, number];

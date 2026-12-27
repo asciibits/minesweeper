@@ -65,12 +65,22 @@ export interface PlayProbabilitiesRequest {
   cells: ViewCell[];
 }
 
+export interface PlayRemainingDifficultyRequest {
+  type: 'PLAY_REMAINING_DIFFICULTY';
+  jobId: number;
+  phase: 1 | 2;
+  width: number;
+  height: number;
+  cells: KnownCell[];
+}
+
 export type BuilderWorkerRequest =
   | AnalyzeBoardRequest
   | AnalyzeViewRequest
   | PlayHintStatusRequest
   | PlayPlayerHintRequest
-  | PlayProbabilitiesRequest;
+  | PlayProbabilitiesRequest
+  | PlayRemainingDifficultyRequest;
 
 export interface AnalyzeBoardResponse {
   type: 'ANALYZE_BOARD';
@@ -147,11 +157,25 @@ export interface PlayProbabilitiesResponse {
   needsPhase2: boolean;
 }
 
+export interface PlayRemainingDifficultyResponse {
+  type: 'PLAY_REMAINING_DIFFICULTY';
+  jobId: number;
+  phase: 1 | 2;
+  remainingDifficulty?: number;
+  needsPhase2: boolean;
+}
+
 export type PlayWorkerRequest =
-  PlayHintStatusRequest | PlayPlayerHintRequest | PlayProbabilitiesRequest;
+  | PlayHintStatusRequest
+  | PlayPlayerHintRequest
+  | PlayProbabilitiesRequest
+  | PlayRemainingDifficultyRequest;
 
 export type PlayWorkerResponse =
-  PlayHintStatusResponse | PlayPlayerHintResponse | PlayProbabilitiesResponse;
+  | PlayHintStatusResponse
+  | PlayPlayerHintResponse
+  | PlayProbabilitiesResponse
+  | PlayRemainingDifficultyResponse;
 
 export type BuilderWorkerResponse =
   AnalyzeBoardResponse | AnalyzeViewResponse | PlayWorkerResponse;
@@ -208,7 +232,8 @@ export class BuilderWorker {
     return (
       type === 'PLAY_HINT_STATUS' ||
       type === 'PLAY_PLAYER_HINT' ||
-      type === 'PLAY_PROBABILITIES'
+      type === 'PLAY_PROBABILITIES' ||
+      type === 'PLAY_REMAINING_DIFFICULTY'
     );
   }
 
@@ -235,7 +260,8 @@ export class BuilderWorker {
       if (
         msg.type === 'PLAY_HINT_STATUS' ||
         msg.type === 'PLAY_PLAYER_HINT' ||
-        msg.type === 'PLAY_PROBABILITIES'
+        msg.type === 'PLAY_PROBABILITIES' ||
+        msg.type === 'PLAY_REMAINING_DIFFICULTY'
       ) {
         if (
           msg.jobId < this.minPlayJobId ||
@@ -290,7 +316,9 @@ export class BuilderWorker {
       head.jobId !== req.jobId &&
       now - head.startedAt >= CANCEL_RESTART_THRESHOLD_MS &&
       (head.type === req.type ||
-        (opts?.prioritize && head.type === 'PLAY_HINT_STATUS'))
+        (opts?.prioritize &&
+          (head.type === 'PLAY_HINT_STATUS' ||
+            head.type === 'PLAY_REMAINING_DIFFICULTY')))
     ) {
       this.restartWorker();
     }

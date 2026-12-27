@@ -59,6 +59,10 @@ test.describe('Core gameplay & keyboard navigation', () => {
     await startGameAt(page, 4, 4);
     await expect(page.locator('#minefield .cell.open').first()).toBeVisible();
     await expect(page.locator('#board_stats')).toContainText(/3BV/i);
+    // Worker updates status line with `Difficulty: remaining / starting` (or starting only on instant win).
+    await expect(page.locator('#board_stats')).toContainText(
+      /Difficulty:\s*\d+\.\d{2}(?:\s*\/\s*\d+\.\d{2})?/,
+    );
     const url = new URL(page.url());
     expect(url.searchParams.get('b')).toBeTruthy();
 
