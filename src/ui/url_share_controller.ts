@@ -54,6 +54,31 @@ export function parseBuilderParam(raw: string | null): boolean {
   return normalized === '1' || normalized === 'true';
 }
 
+export interface ParsedCriteriaParam {
+  noGuess: boolean;
+}
+
+/**
+ * Parses the provisional `c=` criteria query parameter. Currently supports
+ * `c=ng` (case-insensitive) for no-guess view sampling; unknown values are
+ * ignored cleanly. Intended to evolve into a compact `HuntCriteria` encoding.
+ */
+export function parseCriteriaParam(raw: string | null): ParsedCriteriaParam {
+  return {noGuess: raw?.trim().toLowerCase() === 'ng'};
+}
+
+/** Sets or clears the provisional `c=` criteria query parameter on `url`. */
+export function syncCriteriaUrlParam(
+  url: URL,
+  criteria: {noGuess?: boolean} | undefined,
+): void {
+  if (criteria?.noGuess) {
+    url.searchParams.set('c', 'ng');
+  } else {
+    url.searchParams.delete('c');
+  }
+}
+
 export interface ParsedModeParam {
   builderMode: boolean;
   tournamentMode: boolean;
@@ -188,6 +213,7 @@ export function buildBoardUrl(options: BoardUrlUpdateOptions): {
   if (options.state?.boardId) {
     url.searchParams.set('b', options.state.boardId);
     url.searchParams.delete('v');
+    url.searchParams.delete('c');
     if (options.omitStateForTournament) {
       url.searchParams.delete('s');
       url.searchParams.delete('t');
@@ -213,6 +239,7 @@ export function buildBoardUrl(options: BoardUrlUpdateOptions): {
     url.searchParams.delete('b');
     url.searchParams.delete('s');
     url.searchParams.delete('t');
+    url.searchParams.delete('c');
   }
   syncModeUrlParam(url, {
     builderMode: !!options.builderMode,
@@ -254,6 +281,8 @@ export function buildShareUrl(options: ShareUrlOptions): string {
   url.searchParams.delete('start');
   if (options.mode === 'board') {
     url.searchParams.delete('t');
+    url.searchParams.delete('v');
+    url.searchParams.delete('c');
     if (options.boardIdOverride) {
       url.searchParams.set('b', options.boardIdOverride);
     }
@@ -271,6 +300,8 @@ export function buildShareUrl(options: ShareUrlOptions): string {
         : options.activePracticeLevel,
     });
   } else if (options.mode === 'state') {
+    url.searchParams.delete('v');
+    url.searchParams.delete('c');
     if (options.boardIdOverride) {
       url.searchParams.set('b', options.boardIdOverride);
     }

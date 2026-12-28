@@ -15,7 +15,12 @@ import initWasm, {
   Point,
   SolveOptions,
 } from 'minesweeper_solver_wasm';
-import {OpenState, ViewCell} from '../minesweeper/minesweeper_storage.js';
+import {
+  KnownBoardState,
+  KnownCell,
+  OpenState,
+  ViewCell,
+} from '../minesweeper/minesweeper_storage.js';
 import {
   AnalyzeBoardRequest,
   AnalyzeBoardResponse,
@@ -31,11 +36,14 @@ import {
   PlayProbabilitiesResponse,
   PlayRemainingDifficultyRequest,
   PlayRemainingDifficultyResponse,
+  SampleViewBoardRequest,
+  SampleViewBoardResponse,
   ViewBudgetPhase,
   ViewConflictInfo,
   ViewDiagnosisStatus,
 } from '../minesweeper/builder_worker.js';
 import {AutoPlayConfig} from '../minesweeper/game_engine.js';
+import {fillRandomBytes} from '../util/random.js';
 
 let wasmReady: Promise<unknown> | undefined;
 
@@ -751,6 +759,194 @@ function handlePlayRemainingDifficulty(
   }
 }
 
+function checkCandidateNoGuess(
+  candidate: KnownBoardState,
+  viewCells: ViewCell[],
+  timeoutMs: number,
+): 'ok' | 'needs_guess' | 'timeout' {
+  const minePoints: Point[] = [];
+  const wallPoints: Point[] = [];
+  const openedPoints: Point[] = [];
+  let game: WasmGame | undefined;
+  try {
+    for (let y = 0, idx = 0; y < candidate.height; y++) {
+      for (let x = 0; x < candidate.width; x++, idx++) {
+        const c = candidate.cellData[idx];
+        const v = viewCells[idx];
+        if (c?.isWall || v?.kind === 'wall') {
+          wallPoints.push(new Point(x, y));
+        } else {
+          if (c?.isMine) {
+            minePoints.push(new Point(x, y));
+          }
+          if (v?.kind === 'opened' || v?.kind === 'mine') {
+            openedPoints.push(new Point(x, y));
+          }
+        }
+      }
+    }
+    const dims = new Dimensions(candidate.width, candidate.height);
+    game = WasmGame.from_points_with_walls(dims, minePoints, wallPoints);
+    if (openedPoints.length > 0) {
+      game.expose_points(openedPoints);
+    }
+    const diff = game.evaluate_remaining_difficulty_with_timeout(timeoutMs);
+    if (!diff) {
+      return 'timeout';
+    }
+    try {
+      return diff.guesses() === 0 ? 'ok' : 'needs_guess';
+    } finally {
+      diff.free();
+    }
+  } catch {
+    return 'needs_guess';
+  } finally {
+    game?.free();
+  }
+}
+
+function handleSampleViewBoard(
+  req: SampleViewBoardRequest,
+): SampleViewBoardResponse {
+  const budget = PHASE_BUDGETS[req.phase];
+  let reusedFallbackFromGuess = Boolean(req.candidateRejectedAsGuess);
+
+  if (req.candidateState && !req.candidateRejectedAsGuess) {
+    if (!req.noGuess) {
+      return {
+        type: 'SAMPLE_VIEW_BOARD',
+        jobId: req.jobId,
+        phase: req.phase,
+        ok: true,
+        state: req.candidateState,
+        reused: true,
+        needsPhase2: false,
+      };
+    }
+    const check = checkCandidateNoGuess(
+      req.candidateState,
+      req.viewCells,
+      budget.probTimeoutMs,
+    );
+    if (check === 'ok') {
+      return {
+        type: 'SAMPLE_VIEW_BOARD',
+        jobId: req.jobId,
+        phase: req.phase,
+        ok: true,
+        state: req.candidateState,
+        reused: true,
+        needsPhase2: false,
+      };
+    }
+    if (check === 'timeout' && req.phase === 1) {
+      return {
+        type: 'SAMPLE_VIEW_BOARD',
+        jobId: req.jobId,
+        phase: req.phase,
+        ok: false,
+        reason: 'timeout',
+        needsPhase2: true,
+      };
+    }
+    if (check === 'needs_guess') {
+      reusedFallbackFromGuess = true;
+    }
+  }
+
+  const size = req.width * req.height;
+  const cellData: KnownCell[] = req.viewCells.map(c => {
+    switch (c.kind) {
+      case 'wall':
+        return {isMine: false, isWall: true, openState: OpenState.CLOSED};
+      case 'mine':
+        return {isMine: true, openState: OpenState.OPENED};
+      case 'opened':
+        return {isMine: false, openState: OpenState.OPENED};
+      case 'flag':
+        return {isMine: false, openState: OpenState.FLAGGED};
+      case 'unknown':
+        return {isMine: false, openState: OpenState.CLOSED};
+    }
+  });
+  const {cells} = collectViewSolverCells(
+    req.viewCells,
+    req.width,
+    req.height,
+    new Set(),
+    false,
+  );
+  let field: MineField | undefined;
+  let board: Board | undefined;
+  try {
+    field = MineField.from_cells(
+      new Dimensions(req.width, req.height),
+      req.mineCount,
+      cells,
+    );
+    board = req.noGuess
+      ? field.sample_no_guess_board_with_timeout(
+          budget.sampleTimeoutMs,
+          fillRandomBytes,
+        )
+      : field.sample_board_with_timeout(
+          budget.sampleTimeoutMs,
+          fillRandomBytes,
+        );
+    const minePoints = board.mines();
+    for (const p of minePoints) {
+      const idx = p.y * req.width + p.x;
+      p.free();
+      if (idx >= 0 && idx < size && !cellData[idx].isWall) {
+        cellData[idx].isMine = true;
+        if (
+          cellData[idx].openState === OpenState.OPENED &&
+          req.viewCells[idx].kind !== 'mine'
+        ) {
+          cellData[idx].openState = OpenState.CLOSED;
+        }
+      }
+    }
+    return {
+      type: 'SAMPLE_VIEW_BOARD',
+      jobId: req.jobId,
+      phase: req.phase,
+      ok: true,
+      state: {width: req.width, height: req.height, cellData},
+      reused: false,
+      reusedFallbackFromGuess,
+      needsPhase2: false,
+    };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const infeasible = msg.includes('No valid board');
+    if (infeasible) {
+      return {
+        type: 'SAMPLE_VIEW_BOARD',
+        jobId: req.jobId,
+        phase: req.phase,
+        ok: false,
+        reusedFallbackFromGuess,
+        reason: req.noGuess ? 'no_guess_impossible' : 'infeasible',
+        needsPhase2: false,
+      };
+    }
+    return {
+      type: 'SAMPLE_VIEW_BOARD',
+      jobId: req.jobId,
+      phase: req.phase,
+      ok: false,
+      reusedFallbackFromGuess,
+      reason: 'timeout',
+      needsPhase2: req.phase === 1,
+    };
+  } finally {
+    board?.free();
+    field?.free();
+  }
+}
+
 if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
   onmessage = async (e: MessageEvent<BuilderWorkerRequest>) => {
     const req = e.data;
@@ -765,6 +961,9 @@ if (typeof window === 'undefined' && typeof onmessage !== 'undefined') {
         break;
       case 'ANALYZE_VIEW':
         response = handleAnalyzeView(req);
+        break;
+      case 'SAMPLE_VIEW_BOARD':
+        response = handleSampleViewBoard(req);
         break;
       case 'PLAY_HINT_STATUS':
         response = handlePlayHintStatus(req);

@@ -1644,13 +1644,15 @@ function sampleFrontierMines(
       let seed = 0x5f3759df;
       board = field.sample_board_with_timeout(
         SAMPLE_BOARD_TIMEOUT_MS,
-        (buf: Uint8Array) => {
+        (byteCount: number) => {
+          const buf = new Uint8Array(byteCount);
           for (let i = 0; i < buf.length; i++) {
             seed ^= seed << 13;
             seed ^= seed >>> 17;
             seed ^= seed << 5;
             buf[i] = seed & 0xff;
           }
+          return buf;
         },
       );
       const mineMap = board.mine_map();

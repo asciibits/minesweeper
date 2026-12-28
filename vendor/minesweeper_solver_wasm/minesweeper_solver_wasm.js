@@ -761,6 +761,9 @@ export class BoardHunter {
     }
     /**
      * Returns a heuristic estimate of attempts and duration for this hunter's config & criteria.
+     *
+     * Note: for hunters created via `BoardHunter.from_mine_field()`, this estimate assumes fresh
+     * random boards and does **not** condition on already-revealed clues.
      * @returns {HuntEstimate}
      */
     estimate() {
@@ -776,6 +779,30 @@ export class BoardHunter {
     estimate_with_us_per_cell(us_per_cell) {
         const ret = wasm.boardhunter_estimate_with_us_per_cell(this.__wbg_ptr, us_per_cell);
         return HuntEstimate.__wrap(ret);
+    }
+    /**
+     * Creates a [`BoardHunter`] that searches over valid `Board` completions of `field`
+     * matching `criteria` (evaluated from `field`'s committed visible state).
+     *
+     * - Prior solver-derived `CLEARED`/`INF_MINE` inferences and stale `Basic` stats are ignored.
+     * - `criteria.start()` is ignored when any cell is already `Opened`; for an unopened field,
+     *   candidates defer to the first safe non-wall cell in row-major order from `(0, 0)`.
+     * - `estimate()` and `estimate_with_us_per_cell()` assume fresh random boards and are **not**
+     *   conditioned on revealed clues.
+     * - When `criteria.max_guesses() == 0` and an already-opened field has no logical safe move,
+     *   hunting immediately returns an unsatisfiable error instead of timing out.
+     * @param {MineField} field
+     * @param {HuntCriteria} criteria
+     * @returns {BoardHunter}
+     */
+    static from_mine_field(field, criteria) {
+        _assertClass(field, MineField);
+        _assertClass(criteria, HuntCriteria);
+        const ret = wasm.boardhunter_from_mine_field(field.__wbg_ptr, criteria.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return BoardHunter.__wrap(ret[0]);
     }
     /**
      * Height of candidate boards in cells.
@@ -4463,8 +4490,8 @@ export class MineField {
         }
     }
     /**
-     * Samples a random valid `Board` consistent with this `MineField`'s visible clues, walls,
-     * and optional `mine_count`.
+     * Samples a random valid [`Board`] consistent with this [`MineField`]'s visible clues, walls,
+     * and optional `mine_count`, using `fill_random: (byteCount: number) => Uint8Array`.
      * @param {Function} fill_random
      * @returns {Board}
      */
@@ -4497,6 +4524,51 @@ export class MineField {
      */
     sample_board_with_timeout(timeout_ms, fill_random) {
         const ret = wasm.minefield_sample_board_with_timeout(this.__wbg_ptr, timeout_ms, fill_random);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Board.__wrap(ret[0]);
+    }
+    /**
+     * Samples a random valid `Board` consistent with this `MineField` that is completely
+     * solvable without guessing from the committed visible state, using
+     * `fill_random: (byteCount: number) => Uint8Array`.
+     *
+     * Lightweight one-shot wrapper around `BoardHunter.from_mine_field()` with
+     * `HuntCriteria.no_guess()`. Returns an error immediately if the current visible state is
+     * contradictory or already stalled on a guess.
+     * @param {Function} fill_random
+     * @returns {Board}
+     */
+    sample_no_guess_board(fill_random) {
+        const ret = wasm.minefield_sample_no_guess_board(this.__wbg_ptr, fill_random);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Board.__wrap(ret[0]);
+    }
+    /**
+     * Like `sample_no_guess_board`, governed by `options`.
+     * @param {SolveOptions} options
+     * @param {Function} fill_random
+     * @returns {Board}
+     */
+    sample_no_guess_board_with_options(options, fill_random) {
+        _assertClass(options, SolveOptions);
+        const ret = wasm.minefield_sample_no_guess_board_with_options(this.__wbg_ptr, options.__wbg_ptr, fill_random);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Board.__wrap(ret[0]);
+    }
+    /**
+     * Like `sample_no_guess_board`, bounding solving and sampling to `timeout_ms` milliseconds.
+     * @param {number} timeout_ms
+     * @param {Function} fill_random
+     * @returns {Board}
+     */
+    sample_no_guess_board_with_timeout(timeout_ms, fill_random) {
+        const ret = wasm.minefield_sample_no_guess_board_with_timeout(this.__wbg_ptr, timeout_ms, fill_random);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }

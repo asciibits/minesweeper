@@ -3352,7 +3352,9 @@ body:not(.builder-mode) .mobile_builder_only,
 body.builder-mode .share_play_only,
 body.builder-mode:not(.builder-view-mode) .share_view_capable,
 body.builder-mode.builder-view-mode .share_not_view_mode,
-body.builder-mode.builder-view-mode #builder_auto_flood_row {
+body.builder-mode.builder-view-mode #builder_auto_flood_row,
+body.builder-mode:not(.builder-view-mode) #builder_require_no_guess_row,
+body.builder-highlight-mode #builder_require_no_guess_row {
   display: none;
 }
 

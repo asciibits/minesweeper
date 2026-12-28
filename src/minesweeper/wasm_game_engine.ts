@@ -1104,21 +1104,25 @@ export class WasmGameEngine implements GameEngine {
   applyViewBoardState(
     viewState: ViewBoardState,
     attributes?: Record<string, unknown>,
+    options?: {noGuess?: boolean},
   ): void {
     const field = new MineField(
       new Dimensions(viewState.width, viewState.height),
       viewState.mineCount,
     );
     const cells: Cell[] = [];
+    const exposed: Point[] = [];
     for (let y = 0; y < viewState.height; y++) {
       for (let x = 0; x < viewState.width; x++) {
         const cell = viewState.cells[y * viewState.width + x];
         if (cell?.kind === 'opened') {
           cells.push(Cell.opened(new Point(x, y), cell.adjacentMines));
+          exposed.push(new Point(x, y));
         } else if (cell?.kind === 'wall') {
           cells.push(Cell.wall(new Point(x, y)));
         } else if (cell?.kind === 'mine') {
           cells.push(Cell.mine(new Point(x, y)));
+          exposed.push(new Point(x, y));
         }
       }
     }
@@ -1127,11 +1131,23 @@ export class WasmGameEngine implements GameEngine {
       if (cells.length > 0) {
         field.set_cells(cells);
       }
-      nextWasmGame = WasmGame.from_mine_field_with_timeout(
-        field,
-        3000,
-        fillRandomBytes,
-      );
+      if (options?.noGuess) {
+        const board = field.sample_no_guess_board_with_timeout(
+          5000,
+          fillRandomBytes,
+        );
+        try {
+          nextWasmGame = WasmGame.from_board_with_exposed(board, exposed);
+        } finally {
+          // from_board_with_exposed consumes board via wasm-bindgen
+        }
+      } else {
+        nextWasmGame = WasmGame.from_mine_field_with_timeout(
+          field,
+          3000,
+          fillRandomBytes,
+        );
+      }
     } finally {
       field.free();
     }

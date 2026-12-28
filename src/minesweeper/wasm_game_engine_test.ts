@@ -561,4 +561,54 @@ describe('WasmGameEngine', () => {
     expect(engine.getFirstClick()).toBeUndefined();
     expect(engine.getBoardStats()).toBeUndefined();
   });
+
+  it('supports noGuess sampling in applyViewBoardState and fails on stalled guesses', () => {
+    const engine = new WasmGameEngine();
+    // Valid no-guess: 2x1, 1 mine, right cell opened as 1 -> left cell must be mine.
+    engine.applyViewBoardState(
+      {
+        width: 2,
+        height: 1,
+        mineCount: 1,
+        cells: [{kind: 'unknown'}, {kind: 'opened', adjacentMines: 1}],
+      },
+      undefined,
+      {noGuess: true},
+    );
+    expect(engine.getBoardState().cellData[0].isMine).toBeTrue();
+    expect(engine.getCellState({x: 1, y: 0}).isOpened).toBeTrue();
+
+    // Stalled 50/50: 3x1, 1 mine, middle cell opened as 1 -> no logical safe move.
+    expect(() =>
+      engine.applyViewBoardState(
+        {
+          width: 3,
+          height: 1,
+          mineCount: 1,
+          cells: [
+            {kind: 'unknown'},
+            {kind: 'opened', adjacentMines: 1},
+            {kind: 'unknown'},
+          ],
+        },
+        undefined,
+        {noGuess: true},
+      ),
+    ).toThrowError(/No valid board/);
+
+    // Direct noGuess load preserves exposed mines (does not cover them up).
+    engine.applyViewBoardState(
+      {
+        width: 2,
+        height: 1,
+        mineCount: 1,
+        cells: [{kind: 'mine'}, {kind: 'opened', adjacentMines: 1}],
+      },
+      undefined,
+      {noGuess: true},
+    );
+    expect(engine.getCellState({x: 0, y: 0}).isOpened).toBeTrue();
+    expect(engine.getCellState({x: 0, y: 0}).value).toBe(-2);
+    expect(engine.isExploded()).toBeTrue();
+  });
 });

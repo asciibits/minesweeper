@@ -5,7 +5,7 @@ import {
   PlayerHintInfo,
   Position,
 } from './game_engine.js';
-import {KnownCell, ViewCell} from './minesweeper_storage.js';
+import {KnownBoardState, KnownCell, ViewCell} from './minesweeper_storage.js';
 import {error} from '../util/logging.js';
 
 export type BuilderProbEntry =
@@ -74,9 +74,23 @@ export interface PlayRemainingDifficultyRequest {
   cells: KnownCell[];
 }
 
+export interface SampleViewBoardRequest {
+  type: 'SAMPLE_VIEW_BOARD';
+  jobId: number;
+  phase: 1 | 2;
+  width: number;
+  height: number;
+  mineCount: number;
+  viewCells: ViewCell[];
+  noGuess: boolean;
+  candidateState?: KnownBoardState;
+  candidateRejectedAsGuess?: boolean;
+}
+
 export type BuilderWorkerRequest =
   | AnalyzeBoardRequest
   | AnalyzeViewRequest
+  | SampleViewBoardRequest
   | PlayHintStatusRequest
   | PlayPlayerHintRequest
   | PlayProbabilitiesRequest
@@ -177,8 +191,26 @@ export type PlayWorkerResponse =
   | PlayProbabilitiesResponse
   | PlayRemainingDifficultyResponse;
 
+export type SampleViewFailureReason =
+  'infeasible' | 'no_guess_impossible' | 'timeout';
+
+export interface SampleViewBoardResponse {
+  type: 'SAMPLE_VIEW_BOARD';
+  jobId: number;
+  phase: 1 | 2;
+  ok: boolean;
+  state?: KnownBoardState;
+  reused?: boolean;
+  reusedFallbackFromGuess?: boolean;
+  reason?: SampleViewFailureReason;
+  needsPhase2: boolean;
+}
+
 export type BuilderWorkerResponse =
-  AnalyzeBoardResponse | AnalyzeViewResponse | PlayWorkerResponse;
+  | AnalyzeBoardResponse
+  | AnalyzeViewResponse
+  | SampleViewBoardResponse
+  | PlayWorkerResponse;
 
 const CANCEL_RESTART_THRESHOLD_MS = 200;
 
@@ -200,6 +232,7 @@ export class BuilderWorker {
   private worker?: Worker;
   private latestJobId = 0;
   private latestBuilderJobId = 0;
+  private latestSampleJobId = 0;
   private minPlayJobId = 0;
   private latestPlayJobIdByType: Partial<
     Record<PlayWorkerRequest['type'], number>
@@ -210,12 +243,17 @@ export class BuilderWorker {
     startedAt: number;
   }> = [];
   private onMessage?: (msg: AnalyzeBoardResponse | AnalyzeViewResponse) => void;
+  private onSampleMessage?: (msg: SampleViewBoardResponse) => void;
   private onPlayMessage?: (msg: PlayWorkerResponse) => void;
 
   setListener(
     cb: (msg: AnalyzeBoardResponse | AnalyzeViewResponse) => void,
   ): void {
     this.onMessage = cb;
+  }
+
+  setSampleListener(cb: (msg: SampleViewBoardResponse) => void): void {
+    this.onSampleMessage = cb;
   }
 
   setPlayListener(cb: (msg: PlayWorkerResponse) => void): void {
@@ -270,6 +308,11 @@ export class BuilderWorker {
           return;
         }
         this.onPlayMessage?.(msg);
+      } else if (msg.type === 'SAMPLE_VIEW_BOARD') {
+        if (msg.jobId !== this.latestSampleJobId) {
+          return;
+        }
+        this.onSampleMessage?.(msg);
       } else {
         if (msg.jobId !== this.latestBuilderJobId) {
           return;
@@ -299,12 +342,45 @@ export class BuilderWorker {
     this.latestJobId = Math.max(this.latestJobId, req.jobId);
     if (this.isPlayType(req.type)) {
       this.latestPlayJobIdByType[req.type] = req.jobId;
+    } else if (req.type === 'SAMPLE_VIEW_BOARD') {
+      this.latestSampleJobId = Math.max(this.latestSampleJobId, req.jobId);
     } else {
       this.latestBuilderJobId = Math.max(this.latestBuilderJobId, req.jobId);
     }
     const worker = this.ensureWorker();
     this.inFlightQueue.push({jobId: req.jobId, type: req.type, startedAt: now});
     worker.postMessage(req);
+  }
+
+  submitSample(req: SampleViewBoardRequest): void {
+    const now = Date.now();
+    const head = this.inFlightQueue[0];
+    if (
+      this.worker &&
+      head &&
+      head.jobId !== req.jobId &&
+      now - head.startedAt >= CANCEL_RESTART_THRESHOLD_MS
+    ) {
+      this.restartWorker();
+    }
+    this.latestJobId = Math.max(this.latestJobId, req.jobId);
+    this.latestSampleJobId = Math.max(this.latestSampleJobId, req.jobId);
+    const worker = this.ensureWorker();
+    this.inFlightQueue.push({jobId: req.jobId, type: req.type, startedAt: now});
+    worker.postMessage(req);
+  }
+
+  cancelSample(): void {
+    this.latestSampleJobId = ++this.latestJobId;
+    const head = this.inFlightQueue[0];
+    if (
+      this.worker &&
+      head &&
+      head.type === 'SAMPLE_VIEW_BOARD' &&
+      Date.now() - head.startedAt >= CANCEL_RESTART_THRESHOLD_MS
+    ) {
+      this.restartWorker();
+    }
   }
 
   submitPlay(req: PlayWorkerRequest, opts?: {prioritize?: boolean}): void {
@@ -346,6 +422,7 @@ export class BuilderWorker {
   terminate(): void {
     this.latestJobId++;
     this.latestBuilderJobId = this.latestJobId;
+    this.latestSampleJobId = this.latestJobId;
     this.minPlayJobId = this.latestJobId + 1;
     this.latestPlayJobIdByType = {};
     this.restartWorker();

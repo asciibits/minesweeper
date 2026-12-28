@@ -5,8 +5,10 @@ import {
   buildBoardUrl,
   buildShareUrl,
   formatPracticeParam,
+  parseCriteriaParam,
   parseModeParam,
   parsePracticeParam,
+  syncCriteriaUrlParam,
   syncModeUrlParam,
   syncPracticeUrlParam,
 } from './url_share_controller.js';
@@ -230,5 +232,37 @@ describe('url_share_controller', () => {
     expect(viewUrl.searchParams.get('s')).toBeNull();
     expect(viewUrl.searchParams.get('t')).toBeNull();
     expect(viewUrl.searchParams.get('start')).toBeNull();
+  });
+
+  it('parses, syncs, and clears the provisional c=ng criteria param', () => {
+    expect(parseCriteriaParam('ng')).toEqual({noGuess: true});
+    expect(parseCriteriaParam(' NG ')).toEqual({noGuess: true});
+    expect(parseCriteriaParam('unknown')).toEqual({noGuess: false});
+    expect(parseCriteriaParam(null)).toEqual({noGuess: false});
+
+    const url = new URL('https://example.com/?v=V1&m=b');
+    syncCriteriaUrlParam(url, {noGuess: true});
+    expect(url.searchParams.get('c')).toBe('ng');
+    syncCriteriaUrlParam(url, {noGuess: false});
+    expect(url.searchParams.get('c')).toBeNull();
+
+    // Board URLs strip c= and v=.
+    const {url: boardUrl} = buildBoardUrl({
+      href: 'https://example.com/?v=V1&c=ng&m=b',
+      state: {boardId: 'B1', viewState: 'S1'},
+      accumulatedElapsedTime: 0,
+    });
+    expect(boardUrl.searchParams.get('c')).toBeNull();
+    expect(boardUrl.searchParams.get('v')).toBeNull();
+
+    const shareBoard = new URL(
+      buildShareUrl({
+        href: 'https://example.com/?v=V1&c=ng',
+        mode: 'board',
+        includeTiming: false,
+      }),
+    );
+    expect(shareBoard.searchParams.get('c')).toBeNull();
+    expect(shareBoard.searchParams.get('v')).toBeNull();
   });
 });

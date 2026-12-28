@@ -24,6 +24,7 @@ import {
 import {
   PRACTICE_LEVEL_LABELS,
   buildBoardUrl,
+  syncCriteriaUrlParam,
   syncPracticeUrlParam,
 } from './url_share_controller.js';
 import {formatProbabilityLabel} from './hint_controller.js';
@@ -36,6 +37,7 @@ import {
   AnalyzeBoardResponse,
   AnalyzeViewResponse,
   BuilderWorker,
+  SampleViewBoardResponse,
 } from '../minesweeper/builder_worker.js';
 import {
   MineScribeCellEntry,
@@ -83,6 +85,10 @@ const BOARD_MODE_INVALID_TOOLTIP =
   "Mine Layout mode doesn't work with an inconsistent board.";
 const BOARD_MODE_UNKNOWN_TOOLTIP =
   'Mine Layout mode is unavailable because the solver timed out generating a matching board.';
+const NO_GUESS_IMPOSSIBLE_MESSAGE =
+  'No no-guess board matches this visible state (it may already require a guess).';
+const NO_GUESS_TIMEOUT_MESSAGE =
+  'Timed out finding a no-guess board. Try relaxing Require no-guess or adjusting the board.';
 const MINES_BOARD_MODE_TOOLTIP =
   'Computed automatically from placed mines in Mine Layout mode.';
 const MINES_VIEW_MODE_TOOLTIP =
@@ -102,11 +108,6 @@ function setTooltip(el: HTMLElement | null, text: string | undefined): void {
   } else {
     delete el.dataset['tooltip'];
   }
-}
-
-function classifySampleError(err: unknown): 'infeasible' | 'timeout' {
-  const msg = err instanceof Error ? err.message : String(err);
-  return msg.includes('No valid board') ? 'infeasible' : 'timeout';
 }
 
 const BOARD_BRUSHES: BrushSpec<BoardBrush>[] = [
@@ -323,6 +324,82 @@ function viewCellsEqual(a: ViewCell, b: ViewCell): boolean {
   );
 }
 
+/**
+ * Checks whether a stashed `Mine Layout` snapshot still satisfies every hard
+ * constraint in the current `Visible State` view (dimensions, mine count,
+ * walls, exposed mines, and revealed counts). Flags are ignored because they
+ * are player marks and never constrain mine placement.
+ */
+function isSnapshotConsistentWithView(
+  snap: KnownBoardState,
+  viewCells: readonly ViewCell[],
+  viewMineCount: number,
+  width: number,
+  height: number,
+): boolean {
+  if (snap.width !== width || snap.height !== height) return false;
+  let mines = 0;
+  for (let y = 0, idx = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, idx++) {
+      const s = snap.cellData[idx];
+      const v = viewCells[idx];
+      if (v.kind === 'wall') {
+        if (!s?.isWall) return false;
+        continue;
+      }
+      if (s?.isWall) return false;
+      if (s?.isMine) mines++;
+      if (v.kind === 'mine') {
+        if (!s?.isMine) return false;
+      } else if (v.kind === 'opened') {
+        if (s?.isMine) return false;
+        let adj = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            if (nx < 0 || nx >= width) continue;
+            const n = snap.cellData[ny * width + nx];
+            if (n && !n.isWall && n.isMine) adj++;
+          }
+        }
+        if (adj !== v.adjacentMines) return false;
+      }
+    }
+  }
+  return mines === viewMineCount;
+}
+
+/**
+ * Copies the current `Visible State` open/flag/exposed-mine presentation onto a
+ * consistent `KnownBoardState` while preserving every underlying mine and
+ * wall.
+ */
+function overlayViewOpenStates(
+  snap: KnownBoardState,
+  viewCells: readonly ViewCell[],
+): KnownBoardState {
+  const cellData: KnownCell[] = snap.cellData.map((c, idx) => {
+    const v = viewCells[idx];
+    if (v?.kind === 'wall' || c.isWall) {
+      return {isMine: false, isWall: true, openState: OpenState.CLOSED};
+    }
+    if (v?.kind === 'mine') {
+      return {isMine: true, openState: OpenState.OPENED};
+    }
+    if (v?.kind === 'opened') {
+      return {isMine: false, openState: OpenState.OPENED};
+    }
+    if (v?.kind === 'flag') {
+      return {isMine: c.isMine, openState: OpenState.FLAGGED};
+    }
+    return {isMine: c.isMine, openState: OpenState.CLOSED};
+  });
+  return {width: snap.width, height: snap.height, cellData};
+}
+
 function clampDim(value: number, fallback: number): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.min(Math.max(Math.trunc(value), 1), MAX_DIM);
@@ -482,6 +559,14 @@ export class BoardBuilderController {
   private cachedProbs?: ProbEntry[];
   private activeJobId = 0;
   private lastDifficultyScore?: number;
+  private requireNoGuess = false;
+  private samplingView = false;
+  private pendingSampleJobId?: number;
+  private pendingSampleCandidate?: {
+    state: KnownBoardState;
+    startPos?: Position;
+  };
+  private pendingSampleResolve?: (res: SampleViewBoardResponse) => void;
   private wheelCommitTimer?: ReturnType<typeof setTimeout>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   private abortController?: AbortController;
@@ -504,6 +589,7 @@ export class BoardBuilderController {
   private readonly minesFieldsetEl: HTMLElement | null;
   private readonly autoFloodInput: HTMLInputElement;
   private readonly showProbsInput: HTMLInputElement;
+  private readonly requireNoGuessInput: HTMLInputElement | null;
   private readonly mobileToolBtn: HTMLButtonElement;
   private readonly mobilePrimaryBtn: HTMLButtonElement;
   private readonly mobilePickerEl: HTMLElement;
@@ -566,6 +652,9 @@ export class BoardBuilderController {
     this.showProbsInput = doc.getElementById(
       'builder_show_probs',
     ) as HTMLInputElement;
+    this.requireNoGuessInput = doc.getElementById(
+      'builder_require_no_guess',
+    ) as HTMLInputElement | null;
     this.mobileToolBtn = doc.getElementById(
       'mobile_builder_tool',
     ) as HTMLButtonElement;
@@ -1144,12 +1233,17 @@ export class BoardBuilderController {
   activateView(
     viewState: ViewBoardState,
     highlights?: HighlightBoardState,
+    options?: {requireNoGuess?: boolean},
   ): void {
     this.active = true;
     this.mode = 'VIEW';
     this.highlightModeActive = false;
     this.dirty = false;
     this.stashedBoardSnapshot = undefined;
+    this.requireNoGuess = Boolean(options?.requireNoGuess);
+    if (this.requireNoGuessInput) {
+      this.requireNoGuessInput.checked = this.requireNoGuess;
+    }
     this.altProbabilitiesActive = false;
     this.autoFloodZeros = this.autoFloodInput.checked;
     this.showProbabilities = this.showProbsInput.checked;
@@ -1198,6 +1292,21 @@ export class BoardBuilderController {
     }
     this.builderWorker?.terminate();
     this.builderWorker = undefined;
+    this.pendingSampleJobId = undefined;
+    this.pendingSampleCandidate = undefined;
+    if (this.pendingSampleResolve) {
+      const resolve = this.pendingSampleResolve;
+      this.pendingSampleResolve = undefined;
+      resolve({
+        type: 'SAMPLE_VIEW_BOARD',
+        jobId: -1,
+        phase: 1,
+        ok: false,
+        reason: 'timeout',
+        needsPhase2: false,
+      });
+    }
+    this.samplingView = false;
     this.cachedProbs = undefined;
     this.cellConfidence = [];
     this.syncConfidenceUi();
@@ -1286,12 +1395,19 @@ export class BoardBuilderController {
   loadFromViewState(
     viewState: ViewBoardState,
     highlights?: HighlightBoardState,
+    options?: {requireNoGuess?: boolean},
   ): void {
     const prevW = this.width;
     const prevH = this.height;
     const prevMode = this.mode;
     this.mode = 'VIEW';
     this.stashedBoardSnapshot = undefined;
+    if (options?.requireNoGuess !== undefined) {
+      this.requireNoGuess = options.requireNoGuess;
+      if (this.requireNoGuessInput) {
+        this.requireNoGuessInput.checked = this.requireNoGuess;
+      }
+    }
     this.loadViewState(viewState);
     this.loadHighlights(highlights);
     this.syncModeUi();
@@ -1347,12 +1463,8 @@ export class BoardBuilderController {
       this.updateAllCells();
       this.runViewAnalysis();
     } else {
-      const snap = this.stashedBoardSnapshot;
-      if (
-        snap &&
-        snap.state.width === this.width &&
-        snap.state.height === this.height
-      ) {
+      const snap = this.getStashedBoardSnapshot();
+      if (!this.requireNoGuess && snap) {
         this.stashedBoardSnapshot = undefined;
         this.mode = 'BOARD';
         this.invalidCellIndices.clear();
@@ -1369,7 +1481,7 @@ export class BoardBuilderController {
         return;
       }
       this.flushPendingAnalysis();
-      if (this.viewValid !== 'valid') {
+      if (!snap && this.viewValid !== 'valid') {
         this.modeViewInput.checked = true;
         this.modeBoardInput.checked = false;
         this.showToast(
@@ -1379,36 +1491,185 @@ export class BoardBuilderController {
         );
         return;
       }
-      const converted = this.viewToBoardState();
-      if (!converted.sampled) {
-        this.modeViewInput.checked = true;
-        this.modeBoardInput.checked = false;
-        if (converted.reason === 'infeasible') {
+      this.modeViewInput.checked = true;
+      this.modeBoardInput.checked = false;
+      void this.transitionViewToBoard();
+      return;
+    }
+    this.pushUrlState();
+  }
+
+  getRequireNoGuess(): boolean {
+    return this.requireNoGuess;
+  }
+
+  getStashedBoardSnapshot():
+    {state: KnownBoardState; startPos?: Position} | undefined {
+    const snap = this.stashedBoardSnapshot;
+    if (
+      snap &&
+      isSnapshotConsistentWithView(
+        snap.state,
+        this.viewCells,
+        this.viewMineCount,
+        this.width,
+        this.height,
+      )
+    ) {
+      const state = overlayViewOpenStates(snap.state, this.viewCells);
+      const startIdx = snap.startPos
+        ? snap.startPos.y * this.width + snap.startPos.x
+        : -1;
+      const startKind =
+        startIdx >= 0 ? this.viewCells[startIdx]?.kind : undefined;
+      const startPos =
+        snap.startPos && startKind !== 'wall' && startKind !== 'mine'
+          ? {...snap.startPos}
+          : undefined;
+      return {state, startPos};
+    }
+    return undefined;
+  }
+
+  formatSampleFailureToast(
+    reason: SampleViewBoardResponse['reason'],
+    noGuess: boolean,
+  ): string {
+    if (reason === 'no_guess_impossible') {
+      return NO_GUESS_IMPOSSIBLE_MESSAGE;
+    }
+    if (reason === 'infeasible') {
+      return 'No valid board matches this view (inconsistent constraints).';
+    }
+    return noGuess ? NO_GUESS_TIMEOUT_MESSAGE : BOARD_MODE_UNKNOWN_TOOLTIP;
+  }
+
+  sampleCurrentViewBoard(): Promise<SampleViewBoardResponse> {
+    if (this.pendingSampleResolve) {
+      this.pendingSampleResolve({
+        type: 'SAMPLE_VIEW_BOARD',
+        jobId: -1,
+        phase: 1,
+        ok: false,
+        reason: 'timeout',
+        needsPhase2: false,
+      });
+      this.pendingSampleResolve = undefined;
+    }
+    const snap = this.getStashedBoardSnapshot();
+    const noGuess = this.requireNoGuess;
+    this.samplingView = true;
+    this.pendingSampleCandidate = snap;
+    return new Promise<SampleViewBoardResponse>(resolve => {
+      this.pendingSampleResolve = resolve;
+      this.submitSampleViewBoard(1, noGuess, snap?.state, false);
+    });
+  }
+
+  private submitSampleViewBoard(
+    phase: 1 | 2,
+    noGuess: boolean,
+    candidateState: KnownBoardState | undefined,
+    candidateRejectedAsGuess: boolean,
+  ): void {
+    const worker = this.ensureBuilderWorker();
+    const jobId = worker.nextJobId();
+    this.pendingSampleJobId = jobId;
+    if (phase === 2) {
+      this.showToast(
+        noGuess
+          ? 'Searching for a no-guess board…'
+          : 'Searching for a matching board…',
+        6000,
+      );
+    }
+    worker.submitSample({
+      type: 'SAMPLE_VIEW_BOARD',
+      jobId,
+      phase,
+      width: this.width,
+      height: this.height,
+      mineCount: this.viewMineCount,
+      viewCells: this.viewCells.map(cloneViewCell),
+      noGuess,
+      candidateState,
+      candidateRejectedAsGuess,
+    });
+  }
+
+  private handleSampleWorkerResponse(msg: SampleViewBoardResponse): void {
+    if (!this.active || msg.jobId !== this.pendingSampleJobId) {
+      return;
+    }
+    if (!msg.ok && msg.needsPhase2 && msg.phase === 1) {
+      this.submitSampleViewBoard(
+        2,
+        this.requireNoGuess,
+        msg.reusedFallbackFromGuess
+          ? undefined
+          : this.pendingSampleCandidate?.state,
+        Boolean(msg.reusedFallbackFromGuess),
+      );
+      return;
+    }
+    this.pendingSampleJobId = undefined;
+    this.samplingView = false;
+    const resolve = this.pendingSampleResolve;
+    this.pendingSampleResolve = undefined;
+    resolve?.(msg);
+  }
+
+  private async transitionViewToBoard(): Promise<void> {
+    if (this.samplingView) return;
+    const snap = this.getStashedBoardSnapshot();
+    const noGuess = this.requireNoGuess;
+    const res = await this.sampleCurrentViewBoard();
+    if (!this.active || this.mode !== 'VIEW') return;
+    if (!res.ok || !res.state) {
+      this.modeViewInput.checked = true;
+      this.modeBoardInput.checked = false;
+      if (res.reason === 'infeasible' || res.reason === 'no_guess_impossible') {
+        if (res.reason === 'infeasible') {
           this.setViewValidity('invalid');
-          this.showToast(
-            'No valid board matches this view (inconsistent constraints).',
-          );
-        } else {
+        }
+        this.showToast(this.formatSampleFailureToast(res.reason, noGuess));
+      } else {
+        if (!noGuess) {
           this.setViewValidity('unknown');
-          this.showToast(BOARD_MODE_UNKNOWN_TOOLTIP);
           if (!this.boardStatsEl.textContent?.includes('timed out')) {
             this.boardStatsEl.textContent = `${this.boardStatsEl.textContent ?? ''} · Solver timed out`;
           }
         }
-        return;
+        this.showToast(this.formatSampleFailureToast(res.reason, noGuess));
       }
-      this.stashedBoardSnapshot = undefined;
-      this.mode = 'BOARD';
-      this.invalidCellIndices.clear();
-      this.invalidWitnessIndices.clear();
-      this.invalidMineIndices.clear();
-      this.viewValid = 'valid';
-      this.loadState(converted.state, this.startPos);
-      this.clearSelectionState();
-      this.syncModeUi();
-      this.renderPalette();
-      this.updateAllCells();
-      this.scheduleAnalysis();
+      return;
+    }
+    this.stashedBoardSnapshot = undefined;
+    this.mode = 'BOARD';
+    this.invalidCellIndices.clear();
+    this.invalidWitnessIndices.clear();
+    this.invalidMineIndices.clear();
+    this.viewValid = 'valid';
+    this.loadState(
+      res.state,
+      res.reused && snap ? snap.startPos : this.startPos,
+    );
+    this.clearSelectionState();
+    this.syncModeUi();
+    this.renderPalette();
+    this.updateAllCells();
+    this.scheduleAnalysis();
+    if (res.reused) {
+      this.showToast('Restored original mine layout.');
+    } else if (res.reusedFallbackFromGuess) {
+      this.showToast(
+        'Original mines required a guess; generated a no-guess layout (Ctrl+Z to revert).',
+      );
+    } else if (noGuess) {
+      this.showToast(
+        'Generated a matching no-guess mine layout (Ctrl+Z to revert).',
+      );
+    } else {
       this.showToast('Generated a matching mine layout (Ctrl+Z to revert).');
     }
     this.pushUrlState();
@@ -1624,6 +1885,7 @@ export class BoardBuilderController {
     url.searchParams.delete('builder');
     url.searchParams.delete('m');
     url.searchParams.set('v', encodeView(this.getViewBoardState()));
+    syncCriteriaUrlParam(url, {noGuess: this.requireNoGuess});
     this.applyHighlightParam(url);
     syncPracticeUrlParam(url, this.callbacks.getActivePracticeLevel());
     return url.toString();
@@ -1664,7 +1926,7 @@ export class BoardBuilderController {
     }
   }
 
-  showToast(message: string): void {
+  showToast(message: string, durationMs = 2000): void {
     this.toastEl.classList.remove('builder_toast_error');
     this.toastEl.textContent = message;
     this.toastEl.hidden = false;
@@ -1674,7 +1936,7 @@ export class BoardBuilderController {
     this.toastTimer = setTimeout(() => {
       this.toastEl.hidden = true;
       this.toastTimer = undefined;
-    }, 2000);
+    }, durationMs);
   }
 
   showPersistentError(message: string): void {
@@ -1699,8 +1961,20 @@ export class BoardBuilderController {
   }
 
   private markStructuralEdit(): void {
-    if (this.mode === 'VIEW' && this.stashedBoardSnapshot) {
+    if (
+      this.mode === 'VIEW' &&
+      this.stashedBoardSnapshot &&
+      !isSnapshotConsistentWithView(
+        this.stashedBoardSnapshot.state,
+        this.viewCells,
+        this.viewMineCount,
+        this.width,
+        this.height,
+      )
+    ) {
       this.stashedBoardSnapshot = undefined;
+    }
+    if (this.mode === 'VIEW') {
       this.updateModeTooltips();
     }
     if (!this.dirty) {
@@ -1711,7 +1985,9 @@ export class BoardBuilderController {
 
   private updateModeTooltips(): void {
     const isView = this.mode === 'VIEW';
-    const disabledBoard = isView && this.viewValid !== 'valid';
+    const hasConsistentSnap = isView && Boolean(this.getStashedBoardSnapshot());
+    const disabledBoard =
+      isView && !hasConsistentSnap && this.viewValid !== 'valid';
     this.modeBoardInput.disabled = disabledBoard;
     setTooltip(
       this.modeBoardLabelEl,
@@ -1720,9 +1996,13 @@ export class BoardBuilderController {
           ? BOARD_MODE_UNKNOWN_TOOLTIP
           : BOARD_MODE_INVALID_TOOLTIP
         : isView
-          ? this.stashedBoardSnapshot
-            ? 'Return to Mine Layout (restores your original mines)'
-            : 'Generate a random mine layout matching this visible state'
+          ? this.requireNoGuess
+            ? hasConsistentSnap
+              ? 'Switch to Mine Layout (reuses original mines if no-guess, otherwise generates a no-guess layout)'
+              : 'Generate a no-guess mine layout matching this visible state'
+            : hasConsistentSnap
+              ? 'Return to Mine Layout (restores your original mines)'
+              : 'Generate a random mine layout matching this visible state'
           : BOARD_MODE_NORMAL_LABEL_TOOLTIP,
     );
     setTooltip(
@@ -1838,11 +2118,15 @@ export class BoardBuilderController {
           cells.push({kind: 'wall'});
         } else {
           if (c.isMine) mineCount++;
-          if (c.openState === OpenState.OPENED && !c.isMine) {
-            cells.push({
-              kind: 'opened',
-              adjacentMines: this.countAdjacentMines(x, y),
-            });
+          if (c.openState === OpenState.OPENED) {
+            if (c.isMine) {
+              cells.push({kind: 'mine'});
+            } else {
+              cells.push({
+                kind: 'opened',
+                adjacentMines: this.countAdjacentMines(x, y),
+              });
+            }
           } else if (c.openState === OpenState.FLAGGED) {
             cells.push({kind: 'flag'});
           } else {
@@ -1852,66 +2136,6 @@ export class BoardBuilderController {
       }
     }
     return {width: this.width, height: this.height, mineCount, cells};
-  }
-
-  private viewToBoardState():
-    | {state: KnownBoardState; sampled: true}
-    | {sampled: false; reason: 'infeasible' | 'timeout'} {
-    const size = this.width * this.height;
-    const cellData: KnownCell[] = this.viewCells.map(c => {
-      switch (c.kind) {
-        case 'wall':
-          return {isMine: false, isWall: true, openState: OpenState.CLOSED};
-        case 'mine':
-          return {isMine: true, openState: OpenState.CLOSED};
-        case 'opened':
-          return {isMine: false, openState: OpenState.OPENED};
-        case 'flag':
-          return {isMine: false, openState: OpenState.FLAGGED};
-        case 'unknown':
-          return {isMine: false, openState: OpenState.CLOSED};
-      }
-    });
-    if (this.viewValid !== 'valid') {
-      return {
-        sampled: false,
-        reason: this.viewValid === 'unknown' ? 'timeout' : 'infeasible',
-      };
-    }
-    const {cells} = this.collectViewSolverCells(false);
-    let field: MineField | undefined;
-    let board: Board | undefined;
-    try {
-      field = MineField.from_cells(
-        new Dimensions(this.width, this.height),
-        this.viewMineCount,
-        cells,
-      );
-      board = field.sample_board_with_timeout(
-        1500,
-        (buf: Uint8Array<ArrayBuffer>) => this.win.crypto.getRandomValues(buf),
-      );
-      const minePoints = board.mines();
-      for (const p of minePoints) {
-        const idx = p.y * this.width + p.x;
-        p.free();
-        if (idx >= 0 && idx < size && !cellData[idx].isWall) {
-          cellData[idx].isMine = true;
-          if (cellData[idx].openState === OpenState.OPENED) {
-            cellData[idx].openState = OpenState.CLOSED;
-          }
-        }
-      }
-      return {
-        state: {width: this.width, height: this.height, cellData},
-        sampled: true,
-      };
-    } catch (e) {
-      return {sampled: false, reason: classifySampleError(e)};
-    } finally {
-      board?.free();
-      field?.free();
-    }
   }
 
   private bindEvents(): void {
@@ -2005,6 +2229,15 @@ export class BoardBuilderController {
             this.runAnalysis();
           }
         }
+      },
+      opts,
+    );
+    this.requireNoGuessInput?.addEventListener(
+      'change',
+      () => {
+        this.requireNoGuess = this.requireNoGuessInput!.checked;
+        this.updateModeTooltips();
+        this.pushUrlState();
       },
       opts,
     );
@@ -3932,8 +4165,7 @@ export class BoardBuilderController {
         }
         if (next.kind !== 'flag') {
           this.markStructuralEdit();
-        } else if (this.stashedBoardSnapshot) {
-          this.stashedBoardSnapshot = undefined;
+        } else {
           this.updateModeTooltips();
         }
         if (this.dragState) {
@@ -5164,6 +5396,9 @@ export class BoardBuilderController {
     if (!this.builderWorker) {
       this.builderWorker = new BuilderWorker();
       this.builderWorker.setListener(msg => this.handleWorkerResponse(msg));
+      this.builderWorker.setSampleListener(msg =>
+        this.handleSampleWorkerResponse(msg),
+      );
     }
     return this.builderWorker;
   }

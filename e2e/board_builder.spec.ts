@@ -644,10 +644,38 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await expect(builderCell(page, 80)).toHaveClass(/\bmine\b/);
     await expect(page.locator('#builder_toast')).toBeHidden();
 
-    // Switch to Visible State, make an edit (mark (0,0) as 0), then return: samples & shows toast.
+    // Switch to Visible State, make a consistent edit (mark (0,0) as 0):
+    // original mine at (8,8) is preserved without resampling, with (0,0) kept open.
     await page.locator('label[for="builder_mode_view"]').click();
     await page
       .locator('#builder_palette .builder_brush[data-brush="OPEN_0"]')
+      .click();
+    await builderCell(page, 0).click();
+    await expect(
+      page.locator('label[for="builder_mode_board"]'),
+    ).toHaveAttribute('data-tooltip', /restores your original mines/i);
+    await page.locator('label[for="builder_mode_board"]').click();
+    await expect(page.locator('#builder_mode_board')).toBeChecked();
+    await expect(builderCell(page, 80)).toHaveClass(/\bmine\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bopen\b/);
+
+    // Flagging a cell in Visible State also keeps the consistent snapshot and preserves the flag.
+    await page.locator('label[for="builder_mode_view"]').click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="FLAG"]')
+      .click();
+    await builderCell(page, 10).click();
+    await expect(
+      page.locator('label[for="builder_mode_board"]'),
+    ).toHaveAttribute('data-tooltip', /restores your original mines/i);
+    await page.locator('label[for="builder_mode_board"]').click();
+    await expect(builderCell(page, 80)).toHaveClass(/\bmine\b/);
+    await expect(builderCell(page, 10)).toHaveClass(/\bflagged\b/);
+
+    // Making an inconsistent edit (marking (0,0) as 1 when no mine is adjacent) clears the stash and samples.
+    await page.locator('label[for="builder_mode_view"]').click();
+    await page
+      .locator('#builder_palette .builder_brush[data-brush="OPEN_1"]')
       .click();
     await builderCell(page, 0).click();
     await expect(
@@ -656,17 +684,6 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     await page.locator('label[for="builder_mode_board"]').click();
     await expect(page.locator('#builder_mode_board')).toBeChecked();
     await expect(page.locator('#builder_toast')).toContainText(/Generated/i);
-
-    // Flagging a cell in Visible State also clears the stash so returning samples.
-    await builderCell(page, 80).click();
-    await page.locator('label[for="builder_mode_view"]').click();
-    await page
-      .locator('#builder_palette .builder_brush[data-brush="FLAG"]')
-      .click();
-    await builderCell(page, 0).click();
-    await expect(
-      page.locator('label[for="builder_mode_board"]'),
-    ).toHaveAttribute('data-tooltip', /random/i);
 
     expect(errors).toEqual([]);
   });
@@ -2243,6 +2260,100 @@ test.describe('Integrated Board Builder (?builder=1)', () => {
     const match = /^(\d+)×(\d+)$/.exec(label?.trim() ?? '');
     expect(match).not.toBeNull();
     expect(Number(match![1])).toBeGreaterThan(15);
+    expect(errors).toEqual([]);
+  });
+
+  test('Visible State Require no-guess (c=ng) enforces no-guess and reuses snapshot without resampling', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#show_builder_mode_row .switch').click();
+    await page.keyboard.press('Escape');
+    await gotoBuilder(page);
+
+    // Require no-guess row is hidden in Mine Layout mode.
+    await expect(page.locator('#builder_require_no_guess_row')).toBeHidden();
+
+    // Build a 3x1 board with 1 mine at (0,0) and (1,0) opened -> forced 50/50 guess.
+    await page.locator('#width').fill('3');
+    await page.locator('#height').fill('1');
+    await page.locator('#height').press('Enter');
+    await expect(page.locator('#minefield .cell')).toHaveCount(3);
+    await builderCell(page, 0).click(); // mine at (0,0)
+    await page.locator('.builder_brush[data-brush="OPEN"]').click();
+    await builderCell(page, 1).click(); // open (1,0) = 1
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('b'))
+      .toBeTruthy();
+    const originalBoardId = new URL(page.url()).searchParams.get('b');
+
+    // Switch Mine Layout -> Visible State -> Play this Board (no-guess OFF):
+    // must reuse stored mines (preserving exact b= instead of resampling to ?v=).
+    await page.locator('label[for="builder_mode_view"]').click();
+    await expect(page.locator('#builder_require_no_guess_row')).toBeVisible();
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-mode\b/);
+    expect(new URL(page.url()).searchParams.get('b')).toBe(originalBoardId);
+    expect(new URL(page.url()).searchParams.get('v')).toBeNull();
+
+    // Go back to Builder -> Visible State and enable Require no-guess (sets c=ng).
+    await page.locator('#share_button').click();
+    await page.locator('#open_in_builder_link').click();
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
+    await page.locator('label[for="builder_mode_view"]').click();
+    await page.locator('label[for="builder_require_no_guess"].switch').click();
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('c'))
+      .toBe('ng');
+
+    // Stalled 50/50 position cannot satisfy no-guess: stays in Visible State with toast.
+    await page.locator('label[for="builder_mode_board"]').click();
+    await expect(page.locator('#builder_toast')).toContainText(
+      /No no-guess board matches/i,
+    );
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-view-mode\b/);
+
+    // Play this board also refuses the stalled 50/50 when Require no-guess is ON.
+    await page.locator('#builder_toggle_btn').click();
+    await expect(page.locator('#builder_toast')).toContainText(
+      /No no-guess board matches/i,
+    );
+    await expect(page.locator('body')).toHaveClass(/\bbuilder-mode\b/);
+
+    // Resize to a valid forced no-guess view (2x1, 1 mine, right cell already opened = 1).
+    await page.locator('#width').fill('2');
+    await page.locator('#width').press('Enter');
+    await expect(page.locator('#minefield .cell')).toHaveCount(2);
+    await expect(page.locator('#board_stats')).toContainText('Valid');
+
+    // Switching to Mine Layout succeeds and strips c=ng.
+    await page.locator('label[for="builder_mode_board"]').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-view-mode\b/);
+    expect(new URL(page.url()).searchParams.get('c')).toBeNull();
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+
+    // Exposed mine placed in Visible State stays uncovered (.open.mine) in Mine Layout
+    // and remains uncovered when switching Mine Layout -> Visible State -> Mine Layout.
+    await page.locator('label[for="builder_mode_view"]').click();
+    await page.locator('.builder_brush[data-brush="MINE"]').click();
+    await builderCell(page, 0).click();
+    await expect(builderCell(page, 0)).toHaveClass(/\bopen\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    await page.locator('label[for="builder_mode_board"]').click();
+    await expect(page.locator('body')).not.toHaveClass(/\bbuilder-view-mode\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bopen\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bclosed\b/);
+    await page.locator('label[for="builder_mode_view"]').click();
+    await expect(builderCell(page, 0)).toHaveClass(/\bopen\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bclosed\b/);
+    await page.locator('label[for="builder_mode_board"]').click();
+    await expect(builderCell(page, 0)).toHaveClass(/\bopen\b/);
+    await expect(builderCell(page, 0)).toHaveClass(/\bmine\b/);
+    await expect(builderCell(page, 0)).not.toHaveClass(/\bclosed\b/);
     expect(errors).toEqual([]);
   });
 });

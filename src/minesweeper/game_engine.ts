@@ -262,6 +262,7 @@ export interface GameEngine {
   applyViewBoardState(
     viewState: ViewBoardState,
     attributes?: Record<string, unknown>,
+    options?: {noGuess?: boolean},
   ): void;
 
   addBoardListener(listener: GameBoardListener): void;
