@@ -336,13 +336,29 @@ test.describe('Share URLs & solver hints', () => {
     await selectBeginnerPreset(page);
     await startGameAt(page, 4, 4);
 
-    // Find a closed cell to flag and unflag so multiple action types are recorded.
-    const closedCell = page.locator('#minefield .cell:not(.open)').first();
+    // Exercise G auto-flag (must record FLAG so subsequent unflag/chord doesn't crash encodeReplay).
+    await page.keyboard.press('g');
+    const autoFlagged = page.locator('#minefield .cell.flagged');
+    const autoFlagCount = await autoFlagged.count();
+    if (autoFlagCount > 0) {
+      await autoFlagged.first().click({button: 'right'});
+      await expect(autoFlagged).toHaveCount(autoFlagCount - 1);
+    }
+
+    // Find a closed unflagged cell to flag and unflag so multiple action types are recorded.
+    const closedCandidate = page
+      .locator('#minefield .cell:not(.open):not(.flagged)')
+      .first();
+    const closedX = Number(await closedCandidate.getAttribute('x'));
+    const closedY = Number(await closedCandidate.getAttribute('y'));
+    const closedCell = cellAt(page, closedX, closedY);
     await closedCell.click({button: 'right'});
     await expect(closedCell).toHaveClass(/\bflagged\b/);
     await page.waitForTimeout(120);
     await closedCell.click({button: 'right'});
     await expect(closedCell).not.toHaveClass(/\bflagged\b/);
+
+    const expectedTotal = 3 + autoFlagCount + (autoFlagCount > 0 ? 1 : 0);
 
     // Copy Replay link from Share menu.
     await page.locator('#share_button').click();
@@ -365,7 +381,9 @@ test.describe('Share URLs & solver hints', () => {
     await gotoGame(page, `${replayUrl.pathname}${replayUrl.search}`);
     await expect(page.locator('body')).toHaveClass(/\breplay-mode\b/);
     await expect(page.locator('#auto_play_bar')).toBeVisible();
-    await expect(page.locator('#replay_progress')).toContainText('Replay 0/3');
+    await expect(page.locator('#replay_progress')).toContainText(
+      `Replay 0/${expectedTotal}`,
+    );
     await expect(page.locator('#auto_play_prev')).toBeDisabled();
     await expect(page.locator('#auto_play_next')).toHaveText('Next');
     await expect(cellAt(page, 4, 4)).toHaveAttribute(
@@ -375,25 +393,37 @@ test.describe('Share URLs & solver hints', () => {
 
     // Direct cell click must not mutate the board in Replay mode.
     await cellAt(page, 4, 4).click();
-    await expect(page.locator('#replay_progress')).toContainText('Replay 0/3');
+    await expect(page.locator('#replay_progress')).toContainText(
+      `Replay 0/${expectedTotal}`,
+    );
     await expect(cellAt(page, 4, 4)).not.toHaveClass(/\bopen\b/);
 
     // Step forward (0 -> 1 -> 2) and backward (2 -> 1 -> 0).
     await page.locator('#auto_play_next').click();
-    await expect(page.locator('#replay_progress')).toContainText('Replay 1/3');
+    await expect(page.locator('#replay_progress')).toContainText(
+      `Replay 1/${expectedTotal}`,
+    );
     await expect(cellAt(page, 4, 4)).toHaveClass(/\bopen\b/);
     await page.locator('#auto_play_next').click();
-    await expect(page.locator('#replay_progress')).toContainText('Replay 2/3');
+    await expect(page.locator('#replay_progress')).toContainText(
+      `Replay 2/${expectedTotal}`,
+    );
     await page.locator('#auto_play_prev').click();
-    await expect(page.locator('#replay_progress')).toContainText('Replay 1/3');
+    await expect(page.locator('#replay_progress')).toContainText(
+      `Replay 1/${expectedTotal}`,
+    );
     await page.locator('#auto_play_prev').click();
-    await expect(page.locator('#replay_progress')).toContainText('Replay 0/3');
+    await expect(page.locator('#replay_progress')).toContainText(
+      `Replay 0/${expectedTotal}`,
+    );
 
     // Play at faster speed to completion.
     await page.locator('#auto_play_faster').click();
     await expect(page.locator('#auto_play_speed_reset')).toHaveText('2x');
     await page.locator('#auto_play_until').click();
-    await expect(page.locator('#replay_progress')).toContainText('Replay 3/3');
+    await expect(page.locator('#replay_progress')).toContainText(
+      `Replay ${expectedTotal}/${expectedTotal}`,
+    );
 
     // Reset exits Replay mode and strips r= from URL.
     await page.locator('#reset').click();

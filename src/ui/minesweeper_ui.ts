@@ -921,6 +921,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
         hasOpenOverlay: () => this.hasOpenOverlay(),
         isPaused: () => this.isPaused(),
         onStopAutoPlay: () => this.stopAutoPlay(),
+        onReplayAction: (pos, type) => this.recordReplayAction(pos, type),
         requestSingleHint: onResult => this.requestPlaySingleHint(onResult),
         requestProbabilities: onResult =>
           this.requestPlayProbabilities(onResult),
@@ -1426,97 +1427,127 @@ class MinesweeperUi implements EncodeBoardIdListener {
           this.tournamentFinished ||
           ((mode === 'board' || mode === 'state') &&
             this.shareTournamentMode.checked);
+        const setTempButtonLabel = (
+          target: HTMLButtonElement,
+          label: string,
+        ) => {
+          target.textContent = label;
+          clearTimeout(resetTimer);
+          resetTimer = setTimeout(() => {
+            target.textContent = defaultLabel;
+          }, 1500);
+        };
         const copyText = (href: string) => {
-          void this.win.navigator.clipboard?.writeText(href);
+          const write = this.win.navigator.clipboard?.writeText(href);
+          if (!write) {
+            this.builder.showToast('Clipboard unavailable.');
+            setTempButtonLabel(button, 'Error');
+            return;
+          }
+          setTempButtonLabel(button, 'Copied!');
           if (this.builder.isActive()) {
             this.builder.showToast('Playable link copied!');
           }
-          button.textContent = 'Copied!';
-          clearTimeout(resetTimer);
-          resetTimer = setTimeout(() => {
-            button.textContent = defaultLabel;
-          }, 1500);
+          write.catch(err => {
+            console.error('Failed to copy share link:', err);
+            this.builder.showToast('Failed to copy link to clipboard.');
+            setTempButtonLabel(button, 'Error');
+          });
         };
-        if (this.builder.isActive()) {
-          copyText(
-            mode === 'view'
-              ? this.builder.buildViewPlayableUrl()
-              : this.builder.buildPlayableUrl(mode === 'state'),
-          );
-          return;
-        }
-        if (
-          (mode === 'board' || mode === 'state') &&
-          keepTournament &&
-          !this.tournamentFinished
-        ) {
-          const currentUrl = new URL(this.win.location.href);
-          const rawBoardIdFromUrl = currentUrl.searchParams.get('b');
-          const rawBoardId =
-            this.tournamentBoardId ??
-            (rawBoardIdFromUrl && !isTournamentToken(rawBoardIdFromUrl)
-              ? rawBoardIdFromUrl
-              : encodeBoardState(this.game.getBoardState()).boardId);
-          const rawViewState =
-            mode === 'board'
-              ? startPos
+        try {
+          if (this.builder.isActive()) {
+            copyText(
+              mode === 'view'
+                ? this.builder.buildViewPlayableUrl()
+                : this.builder.buildPlayableUrl(mode === 'state'),
+            );
+            return;
+          }
+          if (
+            (mode === 'board' || mode === 'state') &&
+            keepTournament &&
+            !this.tournamentFinished
+          ) {
+            const currentUrl = new URL(this.win.location.href);
+            const rawBoardIdFromUrl = currentUrl.searchParams.get('b');
+            const rawBoardId =
+              this.tournamentBoardId ??
+              (rawBoardIdFromUrl && !isTournamentToken(rawBoardIdFromUrl)
+                ? rawBoardIdFromUrl
+                : encodeBoardState(this.game.getBoardState()).boardId);
+            const rawViewState =
+              mode === 'board'
+                ? startPos
+                  ? encodeStartState(
+                      this.game.getWidth(),
+                      this.game.getHeight(),
+                      startPos,
+                    )
+                  : undefined
+                : (currentUrl.searchParams.get('s') ??
+                  (this.game.isStarted()
+                    ? encodeBoardState(this.game.getBoardState()).viewState
+                    : undefined));
+            const tokenPromise =
+              mode === 'board' &&
+              this.tournamentMode &&
+              this.tournamentToken &&
+              isTournamentToken(this.tournamentToken)
+                ? Promise.resolve(this.tournamentToken)
+                : this.tournamentStore.create({
+                    boardId: rawBoardId,
+                    viewState: rawViewState,
+                  });
+            void tokenPromise
+              .then(token => {
+                const href = buildShareUrl({
+                  href: this.win.location.href,
+                  mode,
+                  includeTiming: false,
+                  activePracticeLevel: undefined,
+                  tournamentMode: true,
+                  boardIdOverride: token,
+                  omitStateParam: true,
+                });
+                copyText(href);
+              })
+              .catch(err => {
+                console.error('Failed to build tournament share link:', err);
+                this.builder.showToast('Failed to create share link.');
+                setTempButtonLabel(button, 'Error');
+              });
+            return;
+          }
+          const href = buildShareUrl({
+            href: this.win.location.href,
+            mode,
+            startViewState:
+              mode === 'board' && startPos
                 ? encodeStartState(
                     this.game.getWidth(),
                     this.game.getHeight(),
                     startPos,
                   )
-                : undefined
-              : (currentUrl.searchParams.get('s') ??
-                (this.game.isStarted()
-                  ? encodeBoardState(this.game.getBoardState()).viewState
-                  : undefined));
-          const tokenPromise =
-            mode === 'board' &&
-            this.tournamentMode &&
-            this.tournamentToken &&
-            isTournamentToken(this.tournamentToken)
-              ? Promise.resolve(this.tournamentToken)
-              : this.tournamentStore.create({
-                  boardId: rawBoardId,
-                  viewState: rawViewState,
-                });
-          void tokenPromise.then(token => {
-            const href = buildShareUrl({
-              href: this.win.location.href,
-              mode,
-              includeTiming: false,
-              activePracticeLevel: undefined,
-              tournamentMode: true,
-              boardIdOverride: token,
-              omitStateParam: true,
-            });
-            copyText(href);
+                : undefined,
+            includeTiming: this.game.isComplete() || this.game.isExploded(),
+            activePracticeLevel: keepTournament
+              ? undefined
+              : this.activePracticeLevel,
+            tournamentMode:
+              mode === 'board' || mode === 'state'
+                ? keepTournament
+                : this.tournamentFinished,
+            buildVisibleView:
+              mode === 'view'
+                ? () => this.buildCurrentVisibleView()
+                : undefined,
           });
-          return;
+          copyText(href);
+        } catch (err) {
+          console.error('Failed to build share link:', err);
+          this.builder.showToast('Failed to create share link.');
+          setTempButtonLabel(button, 'Error');
         }
-        const href = buildShareUrl({
-          href: this.win.location.href,
-          mode,
-          startViewState:
-            mode === 'board' && startPos
-              ? encodeStartState(
-                  this.game.getWidth(),
-                  this.game.getHeight(),
-                  startPos,
-                )
-              : undefined,
-          includeTiming: this.game.isComplete() || this.game.isExploded(),
-          activePracticeLevel: keepTournament
-            ? undefined
-            : this.activePracticeLevel,
-          tournamentMode:
-            mode === 'board' || mode === 'state'
-              ? keepTournament
-              : this.tournamentFinished,
-          buildVisibleView:
-            mode === 'view' ? () => this.buildCurrentVisibleView() : undefined,
-        });
-        copyText(href);
       });
     };
     wireCopyButton(elements.shareBoardCopy, 'board');
@@ -1525,34 +1556,76 @@ class MinesweeperUi implements EncodeBoardIdListener {
     {
       const defaultLabel = elements.shareReplayCopy.textContent ?? '';
       let resetTimer: ReturnType<typeof setTimeout> | undefined;
+      const setTempLabel = (label: string) => {
+        elements.shareReplayCopy.textContent = label;
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          elements.shareReplayCopy.textContent = defaultLabel;
+        }, 1500);
+      };
       elements.shareReplayCopy.addEventListener('click', () => {
-        const href = this.buildReplayShareUrl();
+        let href: string | undefined;
+        try {
+          href = this.buildReplayShareUrl();
+        } catch (err) {
+          console.error('Failed to encode replay link:', err);
+          this.builder.showToast('Failed to create replay link.');
+          setTempLabel('Error');
+          return;
+        }
         if (!href) {
           this.builder.showToast(
             'Replay unavailable for this game (missing full action history).',
           );
           return;
         }
-        void this.win.navigator.clipboard?.writeText(href);
-        elements.shareReplayCopy.textContent = 'Copied!';
-        clearTimeout(resetTimer);
-        resetTimer = setTimeout(() => {
-          elements.shareReplayCopy.textContent = defaultLabel;
-        }, 1500);
+        const write = this.win.navigator.clipboard?.writeText(href);
+        if (!write) {
+          this.builder.showToast('Clipboard unavailable.');
+          setTempLabel('Error');
+          return;
+        }
+        setTempLabel('Copied!');
+        write.catch(err => {
+          console.error('Failed to copy replay link:', err);
+          this.builder.showToast('Failed to copy replay link to clipboard.');
+          setTempLabel('Error');
+        });
       });
     }
     {
       const defaultLabel = elements.shareBuilderCopy.textContent ?? '';
       let resetTimer: ReturnType<typeof setTimeout> | undefined;
-      elements.shareBuilderCopy.addEventListener('click', () => {
-        const href = this.builder.buildBuilderUrl();
-        void this.win.navigator.clipboard?.writeText(href);
-        this.builder.showToast('Builder link copied!');
-        elements.shareBuilderCopy.textContent = 'Copied!';
+      const setTempLabel = (label: string) => {
+        elements.shareBuilderCopy.textContent = label;
         clearTimeout(resetTimer);
         resetTimer = setTimeout(() => {
           elements.shareBuilderCopy.textContent = defaultLabel;
         }, 1500);
+      };
+      elements.shareBuilderCopy.addEventListener('click', () => {
+        let href: string;
+        try {
+          href = this.builder.buildBuilderUrl();
+        } catch (err) {
+          console.error('Failed to build Builder link:', err);
+          this.builder.showToast('Failed to create Builder link.');
+          setTempLabel('Error');
+          return;
+        }
+        const write = this.win.navigator.clipboard?.writeText(href);
+        if (!write) {
+          this.builder.showToast('Clipboard unavailable.');
+          setTempLabel('Error');
+          return;
+        }
+        this.builder.showToast('Builder link copied!');
+        setTempLabel('Copied!');
+        write.catch(err => {
+          console.error('Failed to copy Builder link:', err);
+          this.builder.showToast('Failed to copy Builder link to clipboard.');
+          setTempLabel('Error');
+        });
       });
     }
     {
@@ -1620,9 +1693,19 @@ class MinesweeperUi implements EncodeBoardIdListener {
       elements.shareAsciiCopy.addEventListener('click', () => {
         try {
           const spec = this.builder.exportAsciiSpec();
-          void this.win.navigator.clipboard?.writeText(spec);
-          this.builder.showToast('ASCII spec copied!');
-          elements.shareAsciiCopy.textContent = 'Copied!';
+          const write = this.win.navigator.clipboard?.writeText(spec);
+          if (!write) {
+            this.builder.showToast('Clipboard unavailable.');
+            elements.shareAsciiCopy.textContent = 'Error';
+          } else {
+            this.builder.showToast('ASCII spec copied!');
+            elements.shareAsciiCopy.textContent = 'Copied!';
+            write.catch(err => {
+              console.error('Failed to copy ASCII spec:', err);
+              this.builder.showToast('Failed to copy ASCII spec.');
+              elements.shareAsciiCopy.textContent = 'Error';
+            });
+          }
         } catch (e) {
           console.error('Failed to export ASCII spec:', e);
           this.builder.showToast('Failed to export ASCII spec.');
@@ -1869,9 +1952,14 @@ class MinesweeperUi implements EncodeBoardIdListener {
     });
 
     // read in the current settings, if available
-    const settings = JSON.parse(
-      win.localStorage?.getItem('settings') ?? 'null',
-    ) as ConfigState | null;
+    let settings: ConfigState | null = null;
+    try {
+      settings = JSON.parse(
+        win.localStorage?.getItem('settings') ?? 'null',
+      ) as ConfigState | null;
+    } catch (err) {
+      console.error('Failed to read saved settings:', err);
+    }
     this.setSettings(settings);
 
     // initialize the tabIndex for the menus
@@ -4008,8 +4096,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
       return;
     }
     const settings = JSON.stringify(this.getSettings());
-    if (this.win.localStorage) {
-      this.win.localStorage.setItem('settings', settings);
+    try {
+      if (this.win.localStorage) {
+        this.win.localStorage.setItem('settings', settings);
+      }
+    } catch (err) {
+      console.error('Failed to save settings:', err);
     }
   }
 
@@ -4924,9 +5016,16 @@ class MinesweeperUi implements EncodeBoardIdListener {
       }
       this.game.chordCell(pos);
     } else if (!cell.isFlagged && allowOpen) {
-      if (!cell.isOpened) {
-        this.recordReplayAction(pos, 'OPEN');
-      }
+      const recordedAction = !cell.isOpened
+        ? this.recordReplayAction(pos, 'OPEN')
+        : undefined;
+      const rollbackRecordedOpen = () => {
+        if (!recordedAction) return;
+        const idx = this.replayActions.lastIndexOf(recordedAction);
+        if (idx !== -1) {
+          this.replayActions.splice(idx, 1);
+        }
+      };
       this.huntStartedAt = Date.now();
       this.huntBubbleMainElement.textContent = '';
       this.huntBubbleBestElement.hidden = true;
@@ -4943,8 +5042,22 @@ class MinesweeperUi implements EncodeBoardIdListener {
         this.huntThoughtBubbleElement.hidden = false;
         this.stopHuntElement.hidden = false;
       }, 100);
-      void Promise.resolve(this.game.openCell(pos))
+      let openResult: void | Promise<void>;
+      try {
+        openResult = this.game.openCell(pos);
+      } catch (err) {
+        rollbackRecordedOpen();
+        this.clearHuntState();
+        this.syncResetEmojiAnimation();
+        this.updateBoardStats();
+        if (!(err instanceof Error && err.message === 'Hunt cancelled')) {
+          this.logError(err);
+        }
+        return;
+      }
+      void Promise.resolve(openResult)
         .catch(err => {
+          rollbackRecordedOpen();
           if (!(err instanceof Error && err.message === 'Hunt cancelled')) {
             this.logError(err);
           }
@@ -5310,6 +5423,10 @@ class MinesweeperUi implements EncodeBoardIdListener {
               this.startPracticeGame(targetLevel, retriesLeft - 1);
               return;
             }
+            // Intermediate moves inside advanceToLevelWithBasicFlags aren't recorded.
+            this.replayIncomplete = true;
+          } else {
+            this.recordReplayAction(startPos, 'OPEN');
           }
           this.requestBoardEncode();
           this.updateResetFace();
@@ -5369,19 +5486,28 @@ class MinesweeperUi implements EncodeBoardIdListener {
     return flags === cell.value && unopenedUnflagged > 0;
   }
 
-  private recordReplayAction(pos: Position, type: ReplayActionType): void {
-    if (this.replayActive || this.builder.isActive()) return;
+  private recordReplayAction(
+    pos: Position,
+    type: ReplayActionType,
+  ): ReplayAction | undefined {
+    if (this.replayActive || this.builder.isActive()) return undefined;
+    if (this.replayActions.length === 0 && type !== 'OPEN') {
+      this.replayIncomplete = true;
+      return undefined;
+    }
     if (
       this.replayActions.length > 0 &&
       (this.game.isComplete() || this.game.isExploded())
     ) {
-      return;
+      return undefined;
     }
     const elapsedMs =
       this.replayActions.length === 0
         ? 0
         : Math.max(0, Math.round(this.game.getTimeElapsed()));
-    this.replayActions.push({x: pos.x, y: pos.y, type, elapsedMs});
+    const action: ReplayAction = {x: pos.x, y: pos.y, type, elapsedMs};
+    this.replayActions.push(action);
+    return action;
   }
 
   private buildReplayShareUrl(): string | undefined {
@@ -5841,7 +5967,12 @@ class MinesweeperUi implements EncodeBoardIdListener {
         }
         this.game.applyBoardState(state, {DECODING: true});
         const timingParam = new URL(location.href).searchParams.get('t');
-        const decodedTiming = decodeTiming(timingParam ?? undefined);
+        let decodedTiming;
+        try {
+          decodedTiming = decodeTiming(timingParam ?? undefined);
+        } catch (err) {
+          console.error('Failed to decode timing from URL:', err);
+        }
         if (decodedTiming) {
           this.game.setTiming(
             decodedTiming.accumulatedElapsedTime,

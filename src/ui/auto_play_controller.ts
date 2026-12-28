@@ -334,9 +334,13 @@ export class AutoPlayController {
       }
     }
     if (hint.isChord) {
+      this.recordAutoUnflagsForChord(hint.position);
       this.callbacks.onReplayAction?.(hint.position, 'CHORD');
       this.game.chordAutoPlayCell(hint.position);
     } else {
+      if (this.game.getCellState(hint.position).isFlagged) {
+        this.callbacks.onReplayAction?.(hint.position, 'UNFLAG');
+      }
       this.callbacks.onReplayAction?.(hint.position, 'OPEN');
       this.game.openAutoPlayCell(hint.position);
     }
@@ -678,9 +682,13 @@ export class AutoPlayController {
       this.pushBackSnapshot();
       this.moves++;
       if (pending.isChord) {
+        this.recordAutoUnflagsForChord(pending.pos);
         this.callbacks.onReplayAction?.(pending.pos, 'CHORD');
         this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
       } else {
+        if (this.game.getCellState(pending.pos).isFlagged) {
+          this.callbacks.onReplayAction?.(pending.pos, 'UNFLAG');
+        }
         this.callbacks.onReplayAction?.(pending.pos, 'OPEN');
         this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
       }
@@ -811,9 +819,13 @@ export class AutoPlayController {
         }
         this.moves++;
         if (pending.isChord) {
+          this.recordAutoUnflagsForChord(pending.pos);
           this.callbacks.onReplayAction?.(pending.pos, 'CHORD');
           this.game.chordAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
         } else {
+          if (this.game.getCellState(pending.pos).isFlagged) {
+            this.callbacks.onReplayAction?.(pending.pos, 'UNFLAG');
+          }
           this.callbacks.onReplayAction?.(pending.pos, 'OPEN');
           this.game.openAutoPlayCell(pending.pos, {AUTO_PLAYING: true});
         }
@@ -847,6 +859,32 @@ export class AutoPlayController {
     }
     if (this.mode === 'UNTIL') {
       this.stop();
+    }
+  }
+
+  private recordAutoUnflagsForChord(pos: Position): void {
+    if (!this.callbacks.onReplayAction) return;
+    const state = this.game.getBoardState();
+    const w = state.width;
+    const h = state.height;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = pos.x + dx;
+        const ny = pos.y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const np = {x: nx, y: ny};
+        const cell = this.game.getCellState(np);
+        const known = state.cellData[ny * w + nx];
+        if (
+          !cell.isOpened &&
+          !cell.isWall &&
+          cell.isFlagged &&
+          !known?.isMine
+        ) {
+          this.callbacks.onReplayAction(np, 'UNFLAG');
+        }
+      }
     }
   }
 }

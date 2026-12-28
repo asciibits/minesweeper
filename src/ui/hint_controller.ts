@@ -33,6 +33,7 @@ export interface HintCallbacks {
   hasOpenOverlay: () => boolean;
   isPaused: () => boolean;
   onStopAutoPlay: () => void;
+  onReplayAction?: (pos: Position, type: 'FLAG') => void;
   requestSingleHint?: (
     onResult: (hint: PlayerHintInfo | undefined) => void,
   ) => void;
@@ -189,7 +190,10 @@ export class HintController {
       return;
     }
     for (const m of basicMines) {
-      this.game.setCellFlagged(m, true);
+      if (!this.game.getCellState(m).isFlagged) {
+        this.callbacks.onReplayAction?.(m, 'FLAG');
+        this.game.setCellFlagged(m, true);
+      }
     }
   }
 
