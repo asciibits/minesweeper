@@ -48,6 +48,7 @@ export class InputPanController {
   private longPressTimer?: ReturnType<typeof setTimeout>;
   private pinchStartDist?: number;
   private pinchStartZoom = 1;
+  private pinchAnchorFrac?: {x: number; y: number};
 
   constructor(
     private readonly win: Window,
@@ -210,9 +211,25 @@ export class InputPanController {
     this.win.addEventListener('touchcancel', onTouchEnd, {passive: true});
   }
 
+  zoomAroundViewportCenter(zoom: number): void {
+    const el = this.minefieldScrollElement;
+    const rect = el.getBoundingClientRect();
+    const centerX = rect.left + el.clientWidth / 2;
+    const centerY = rect.top + el.clientHeight / 2;
+    const frac = this.captureBoardAnchor(centerX, centerY);
+    this.callbacks.setBoardZoom(zoom);
+    if (frac) {
+      this.restoreBoardAnchor(frac, centerX, centerY);
+    }
+  }
+
   initBoardPinchZoom(): void {
     const getDist = (t1: Touch, t2: Touch) =>
-      Math.hypot(t2.screenX - t1.screenX, t2.screenY - t1.screenY);
+      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    const getMidpoint = (t1: Touch, t2: Touch) => ({
+      x: (t1.clientX + t2.clientX) / 2,
+      y: (t1.clientY + t2.clientY) / 2,
+    });
 
     this.mineFieldBoard.addEventListener(
       'touchstart',
@@ -222,8 +239,12 @@ export class InputPanController {
           e.touches.length === 2
         ) {
           this.startTouchPan();
-          this.pinchStartDist = getDist(e.touches[0], e.touches[1]);
+          const t1 = e.touches[0];
+          const t2 = e.touches[1];
+          this.pinchStartDist = getDist(t1, t2);
           this.pinchStartZoom = this.callbacks.getBoardZoom();
+          const mid = getMidpoint(t1, t2);
+          this.pinchAnchorFrac = this.captureBoardAnchor(mid.x, mid.y);
         }
       },
       {passive: true},
@@ -240,10 +261,19 @@ export class InputPanController {
           if (e.cancelable) {
             e.preventDefault();
           }
-          const dist = getDist(e.touches[0], e.touches[1]);
+          const t1 = e.touches[0];
+          const t2 = e.touches[1];
+          const dist = getDist(t1, t2);
+          const mid = getMidpoint(t1, t2);
+          const frac =
+            this.pinchAnchorFrac ?? this.captureBoardAnchor(mid.x, mid.y);
+          this.pinchAnchorFrac = frac;
           this.callbacks.setBoardZoom(
             this.pinchStartZoom * (dist / this.pinchStartDist),
           );
+          if (frac) {
+            this.restoreBoardAnchor(frac, mid.x, mid.y);
+          }
         }
       },
       {passive: false},
@@ -251,6 +281,7 @@ export class InputPanController {
     const endPinch = (e: TouchEvent) => {
       if (this.pinchStartDist !== undefined && e.touches.length < 2) {
         this.pinchStartDist = undefined;
+        this.pinchAnchorFrac = undefined;
         this.callbacks.onSaveState();
         if (e.touches.length === 0 && !this.isScrolling) {
           this.touchPanning = false;
@@ -259,6 +290,32 @@ export class InputPanController {
     };
     this.mineFieldBoard.addEventListener('touchend', endPinch);
     this.mineFieldBoard.addEventListener('touchcancel', endPinch);
+  }
+
+  private captureBoardAnchor(
+    clientX: number,
+    clientY: number,
+  ): {x: number; y: number} | undefined {
+    const rect = this.mineFieldBoard.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return undefined;
+    }
+    return {
+      x: (clientX - rect.left) / rect.width,
+      y: (clientY - rect.top) / rect.height,
+    };
+  }
+
+  private restoreBoardAnchor(
+    frac: {x: number; y: number},
+    targetClientX: number,
+    targetClientY: number,
+  ): void {
+    const rect = this.mineFieldBoard.getBoundingClientRect();
+    const anchorX = rect.left + frac.x * rect.width;
+    const anchorY = rect.top + frac.y * rect.height;
+    this.minefieldScrollElement.scrollLeft += anchorX - targetClientX;
+    this.minefieldScrollElement.scrollTop += anchorY - targetClientY;
   }
 
   private handleMinefieldScroll(): void {

@@ -257,21 +257,46 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
 
     // Start an Expert game and pan right into the board.
     await startGameAt(page, 2, 2);
-    const beforeScroll = await page.evaluate(() => {
+    const beforeZoom = await page.evaluate(() => {
       const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      const board = document.getElementById('minefield') as HTMLElement;
       sc.scrollLeft += 120;
-      return sc.scrollLeft;
+      const scRect = sc.getBoundingClientRect();
+      const boardRect = board.getBoundingClientRect();
+      const centerX = scRect.left + sc.clientWidth / 2;
+      const centerY = scRect.top + sc.clientHeight / 2;
+      return {
+        scrollLeft: sc.scrollLeft,
+        centerX,
+        centerY,
+        fracX: (centerX - boardRect.left) / boardRect.width,
+        fracY: (centerY - boardRect.top) / boardRect.height,
+      };
     });
-    expect(beforeScroll).toBeGreaterThan(100);
+    expect(beforeZoom.scrollLeft).toBeGreaterThan(100);
 
-    // Changing zoom must not jump scrollLeft by ~availW/2 (the old oldPadLeft=0 bug).
+    // Changing zoom keeps the viewport center anchored on the same board point
+    // and must not jump scrollLeft by ~availW/2 (the old oldPadLeft=0 bug).
     await page.locator('#settings_menu_pulldown').click();
     await page.locator('#mobile_zoom_in').click();
-    const afterZoom = await page.evaluate(
-      () =>
-        (document.querySelector('.minefield_scroll') as HTMLElement).scrollLeft,
+    const afterZoom = await page.evaluate(({fracX, fracY}) => {
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      const board = document.getElementById('minefield') as HTMLElement;
+      const scRect = sc.getBoundingClientRect();
+      const boardRect = board.getBoundingClientRect();
+      const centerX = scRect.left + sc.clientWidth / 2;
+      const centerY = scRect.top + sc.clientHeight / 2;
+      return {
+        scrollLeft: sc.scrollLeft,
+        driftX: boardRect.left + fracX * boardRect.width - centerX,
+        driftY: boardRect.top + fracY * boardRect.height - centerY,
+      };
+    }, beforeZoom);
+    expect(Math.abs(afterZoom.driftX)).toBeLessThan(2);
+    expect(Math.abs(afterZoom.driftY)).toBeLessThan(2);
+    expect(Math.abs(afterZoom.scrollLeft - beforeZoom.scrollLeft)).toBeLessThan(
+      60,
     );
-    expect(Math.abs(afterZoom - beforeScroll)).toBeLessThan(15);
     await page.keyboard.press('Escape');
 
     // Clicking Undo must preserve scrollLeft instead of resetting to the left edge.
@@ -281,8 +306,121 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
       () =>
         (document.querySelector('.minefield_scroll') as HTMLElement).scrollLeft,
     );
-    expect(Math.abs(afterUndo - afterZoom)).toBeLessThan(15);
+    expect(Math.abs(afterUndo - afterZoom.scrollLeft)).toBeLessThan(15);
 
+    expect(errors).toEqual([]);
+  });
+
+  test('pinch zoom keeps the board point under the midpoint fixed', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 390, height: 844});
+    await gotoGame(page);
+
+    // Enable mobile controls and overscroll so midpoint stays unclamped in all directions.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    const mobileToggle = page.locator('#mobile_controls');
+    if (!(await mobileToggle.isChecked())) {
+      await page.locator('label[for="mobile_controls"].switch').click();
+    }
+    const overScrollToggle = page.locator('#over_scroll');
+    if (!(await overScrollToggle.isChecked())) {
+      await page.locator('label[for="over_scroll"].switch').click();
+    }
+    await page.keyboard.press('Escape');
+
+    await startGameAt(page, 2, 2);
+
+    const result = await page.evaluate(() => {
+      const board = document.getElementById('minefield') as HTMLElement;
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      sc.scrollLeft += 140;
+      sc.scrollTop += 60;
+
+      const makeTouch = (id: number, x: number, y: number) =>
+        new Touch({
+          identifier: id,
+          target: board,
+          clientX: x,
+          clientY: y,
+          screenX: x,
+          screenY: y,
+          pageX: x,
+          pageY: y,
+        });
+
+      const dispatchPinch = (
+        type: 'touchstart' | 'touchmove' | 'touchend',
+        t1: Touch | null,
+        t2: Touch | null,
+      ) => {
+        const touches = [t1, t2].filter((t): t is Touch => t !== null);
+        board.dispatchEvent(
+          new TouchEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            touches,
+            targetTouches: touches,
+            changedTouches: touches,
+          }),
+        );
+      };
+
+      // Off-center start midpoint (260, 260), initial finger separation 80px.
+      const startMidX = 260;
+      const startMidY = 260;
+      const startRect = board.getBoundingClientRect();
+      const fracX = (startMidX - startRect.left) / startRect.width;
+      const fracY = (startMidY - startRect.top) / startRect.height;
+
+      dispatchPinch(
+        'touchstart',
+        makeTouch(1, startMidX - 40, startMidY),
+        makeTouch(2, startMidX + 40, startMidY),
+      );
+
+      // Pinch outward (1.5x zoom) while shifting midpoint by (-20, +15).
+      const midInX = startMidX - 20;
+      const midInY = startMidY + 15;
+      dispatchPinch(
+        'touchmove',
+        makeTouch(1, midInX - 60, midInY),
+        makeTouch(2, midInX + 60, midInY),
+      );
+      const rectIn = board.getBoundingClientRect();
+      const zoomIn = Number(
+        getComputedStyle(board).getPropertyValue('--board-zoom') || '1',
+      );
+      const driftInX = rectIn.left + fracX * rectIn.width - midInX;
+      const driftInY = rectIn.top + fracY * rectIn.height - midInY;
+
+      // Pinch inward (0.8x zoom) while shifting midpoint back toward (250, 250).
+      const midOutX = 250;
+      const midOutY = 250;
+      dispatchPinch(
+        'touchmove',
+        makeTouch(1, midOutX - 32, midOutY),
+        makeTouch(2, midOutX + 32, midOutY),
+      );
+      const rectOut = board.getBoundingClientRect();
+      const zoomOut = Number(
+        getComputedStyle(board).getPropertyValue('--board-zoom') || '1',
+      );
+      const driftOutX = rectOut.left + fracX * rectOut.width - midOutX;
+      const driftOutY = rectOut.top + fracY * rectOut.height - midOutY;
+
+      dispatchPinch('touchend', null, null);
+      return {zoomIn, driftInX, driftInY, zoomOut, driftOutX, driftOutY};
+    });
+
+    expect(result.zoomIn).toBeCloseTo(1.5, 2);
+    expect(Math.abs(result.driftInX)).toBeLessThan(2);
+    expect(Math.abs(result.driftInY)).toBeLessThan(2);
+    expect(result.zoomOut).toBeCloseTo(0.8, 2);
+    expect(Math.abs(result.driftOutX)).toBeLessThan(2);
+    expect(Math.abs(result.driftOutY)).toBeLessThan(2);
     expect(errors).toEqual([]);
   });
 });

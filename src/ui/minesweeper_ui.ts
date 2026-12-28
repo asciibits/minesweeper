@@ -1087,11 +1087,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
       this.syncMobileHintOverlays();
     });
     this.mobileZoomOutButton.addEventListener('click', () => {
-      this.setBoardZoom(this.boardZoom - 0.2);
+      this.inputPan.zoomAroundViewportCenter(this.boardZoom - 0.2);
       this.saveState();
     });
     this.mobileZoomInButton.addEventListener('click', () => {
-      this.setBoardZoom(this.boardZoom + 0.2);
+      this.inputPan.zoomAroundViewportCenter(this.boardZoom + 0.2);
       this.saveState();
     });
     this.inputPan.initBoardPinchZoom();
