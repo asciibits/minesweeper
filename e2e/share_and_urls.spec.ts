@@ -433,4 +433,93 @@ test.describe('Share URLs & solver hints', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('recovers cleanly from corrupt localStorage settings, rejected clipboard, and corrupt t= on popstate', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    page.on('pageerror', err => pageErrors.push(err.message));
+    page.on('console', msg => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem('settings', '{bad-json');
+      } catch {
+        // Ignore if unavailable.
+      }
+    });
+    await gotoGame(page);
+    await startGameAt(page, 4, 4);
+
+    // Reject clipboard.writeText and verify the Share button reports Error instead of Copied!.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: () => Promise.reject(new Error('permission denied')),
+        },
+      });
+    });
+    await page.locator('#share_button').click();
+    await page.locator('#share_board_copy').click();
+    await expect(page.locator('#share_board_copy')).toHaveText('Error');
+    await page.keyboard.press('Escape');
+
+    // Push a second entry with corrupt t=, then go back so popstate decodes it safely.
+    await expect(page).toHaveURL(/[?&]b=/);
+    const validUrl = page.url();
+    await page.evaluate(href => {
+      const corrupt = new URL(href);
+      corrupt.searchParams.set('t', '!!!invalid!!!');
+      history.replaceState(history.state, '', corrupt.toString());
+      history.pushState({}, '', href);
+    }, validUrl);
+    await page.goBack();
+    await expect(page.locator('#minefield .cell.open').first()).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+    const unexpected = consoleErrors.filter(
+      msg =>
+        !msg.includes('Failed to read saved settings') &&
+        !msg.includes('Failed to copy share link') &&
+        !msg.includes('Failed to decode timing from URL'),
+    );
+    expect(unexpected).toEqual([]);
+  });
+
+  test('Undo after starting a second same-size game preserves the second game boardId', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+    await selectBeginnerPreset(page);
+
+    // Game 1: start and play one flag so CachedDecoder caches game 1.
+    await startGameAt(page, 4, 4);
+    await expect(page).toHaveURL(/[?&]b=/);
+    const b1 = new URL(page.url()).searchParams.get('b');
+    expect(b1).toBeTruthy();
+
+    // Game 2: reset (same 9x9 dimensions), start, flag a closed cell, then Undo.
+    await page.locator('#reset').click();
+    await startGameAt(page, 4, 4);
+    await expect(page).toHaveURL(/[?&]b=/);
+    const b2 = new URL(page.url()).searchParams.get('b');
+    expect(b2).toBeTruthy();
+    expect(b2).not.toBe(b1);
+
+    const closed = page.locator('#minefield .cell:not(.open)').first();
+    await closed.click({button: 'right'});
+    await expect(closed).toHaveClass(/\bflagged\b/);
+    await page.waitForTimeout(150);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/[?&]b=/);
+    expect(new URL(page.url()).searchParams.get('b')).toBe(b2);
+    expect(errors).toEqual([]);
+  });
 });

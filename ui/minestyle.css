@@ -1186,14 +1186,6 @@ body.in_progress #reset {
   background-image: var(--emoji-normal-play);
 }
 
-body.in_progress.hell-mode #reset {
-  background-image: var(--emoji-hell);
-}
-
-body.in_progress.heaven-mode #reset {
-  background-image: var(--emoji-heaven);
-}
-
 body.in_progress.hard #reset {
   background-image: url('./images/thinking_face.svg');
 }
@@ -1208,6 +1200,14 @@ body.in_progress.guess-unlikely #reset {
 
 body.in_progress.guess-estimated #reset {
   background-image: url('./images/dizzy_face.svg');
+}
+
+body.in_progress.hell-mode #reset {
+  background-image: var(--emoji-hell);
+}
+
+body.in_progress.heaven-mode #reset {
+  background-image: var(--emoji-heaven);
 }
 
 body.in_progress.practice-mode #reset {

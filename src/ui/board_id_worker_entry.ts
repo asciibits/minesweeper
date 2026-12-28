@@ -15,7 +15,7 @@ import {
   encodeViewState,
 } from '../minesweeper/minesweeper_storage.js';
 
-class CachedDecoder {
+export class CachedDecoder {
   // The decoded board state
   private width?: number;
   private height?: number;
@@ -43,17 +43,29 @@ class CachedDecoder {
       startPos?.y === this.cachedStartPos?.y;
     let minesMatch = false;
     let cellsMatch = false;
-    if (width === this.width && height === this.height) {
+    if (
+      width === this.width &&
+      height === this.height &&
+      this.boardId !== undefined &&
+      this.cellData !== undefined &&
+      this.cellData.length === cellData.length
+    ) {
       minesMatch = true;
       cellsMatch = true;
-      const cachedCellData = this.cellData ?? [];
+      const cachedCellData = this.cellData;
       for (let i = 0; i < cellData.length; i++) {
-        if (cellData[i].openState !== cachedCellData[i]?.openState) {
+        const cur = cellData[i];
+        const prev = cachedCellData[i];
+        if (
+          cur.isMine !== prev.isMine ||
+          Boolean(cur.isWall) !== Boolean(prev.isWall)
+        ) {
+          minesMatch = false;
           cellsMatch = false;
-          if (cellData[i].isMine !== cachedCellData[i]?.isMine) {
-            minesMatch = false;
-            break;
-          }
+          break;
+        }
+        if (cur.openState !== prev.openState) {
+          cellsMatch = false;
         }
       }
     }
@@ -67,7 +79,11 @@ class CachedDecoder {
 
     this.width = width;
     this.height = height;
-    this.cellData = cellData;
+    this.cellData = cellData.map(c => ({
+      isMine: c.isMine,
+      isWall: c.isWall,
+      openState: c.openState,
+    }));
     this.cachedElapsedTime = knownElapsedTime;
     this.cachedStartPos = startPos ? {x: startPos.x, y: startPos.y} : undefined;
     this.boardId = boardId;

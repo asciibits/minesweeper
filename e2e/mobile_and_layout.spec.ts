@@ -680,4 +680,259 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
     await page.locator('#auto_play_until').click();
     expect(errors).toEqual([]);
   });
+
+  test('static Fate SVG fallback wins over hint classes when animations are off', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await gotoGame(page);
+    const result = await page.evaluate(() => {
+      const reset = document.getElementById('reset') as HTMLElement;
+      reset.classList.remove('lottie-active');
+      document.body.classList.add('in_progress', 'hell-mode', 'hard');
+      const hellBg = getComputedStyle(reset).backgroundImage;
+      document.body.classList.remove('hell-mode', 'hard');
+      document.body.classList.add('heaven-mode', 'guess-unlikely');
+      const heavenBg = getComputedStyle(reset).backgroundImage;
+      document.body.classList.remove(
+        'in_progress',
+        'heaven-mode',
+        'guess-unlikely',
+      );
+      return {hellBg, heavenBg};
+    });
+    expect(result.hellBg).toContain('imp_smile.svg');
+    expect(result.heavenBg).toContain('halo.svg');
+    expect(errors).toEqual([]);
+  });
+
+  test('narrow 360px phone keeps running Auto Play single-line and bottom row clears touch bar', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 360, height: 800});
+    await gotoGame(page);
+
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    const mobileToggle = page.locator('#mobile_controls');
+    if (!(await mobileToggle.isChecked())) {
+      await page.locator('label[for="mobile_controls"].switch').click();
+    }
+    await page.locator('#auto_play_toggle').click();
+    await page.locator('label[for="enable_auto_play"].switch').click();
+    await page.locator('#auto_play_delay_ms').fill('1500');
+    await page.keyboard.press('Escape');
+
+    await page.locator('#board_menu_pulldown').click();
+    await page.locator('#intermediate_preset').click();
+    await page.keyboard.press('Escape');
+    await startGameAt(page, 8, 8);
+
+    await page.locator('#auto_play_level').selectOption('8');
+    await page.locator('#auto_play_until').click();
+    await expect(page.locator('#auto_play_speed')).toBeVisible();
+
+    const layout = await page.evaluate(() => {
+      const bar = document.getElementById('auto_play_bar') as HTMLElement;
+      const barRect = bar.getBoundingClientRect();
+      const children = Array.from(bar.children) as HTMLElement[];
+      const centers = children
+        .filter(el => el.getBoundingClientRect().height > 0)
+        .map(el => {
+          const r = el.getBoundingClientRect();
+          return r.top + r.height / 2;
+        });
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      sc.scrollTop = sc.scrollHeight;
+      const lastCell = document.querySelector(
+        '#minefield .cell[x="0"][y="15"]',
+      ) as HTMLElement;
+      return {
+        barWidth: barRect.width,
+        barRight: barRect.right,
+        viewportWidth: window.innerWidth,
+        maxCenterSpread: Math.max(...centers) - Math.min(...centers),
+        barTop: barRect.top,
+        lastCellBottom: lastCell.getBoundingClientRect().bottom,
+      };
+    });
+    expect(layout.maxCenterSpread).toBeLessThan(1.5);
+    expect(layout.barRight).toBeLessThanOrEqual(layout.viewportWidth);
+    expect(layout.lastCellBottom).toBeLessThanOrEqual(layout.barTop + 1);
+
+    await page.locator('#auto_play_until').click();
+    expect(errors).toEqual([]);
+  });
+
+  test('exiting Replay restores labels and preserves progress spans for re-entry', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 390, height: 844});
+    await gotoGame(page);
+    await startGameAt(page, 2, 2);
+
+    await page.locator('#share_button').click();
+    await page.locator('#share_replay_copy').click();
+    await expect(page.locator('#share_replay_copy')).toHaveText('Copied!');
+    const replayHref = await page.evaluate(() =>
+      navigator.clipboard.readText(),
+    );
+    const replayUrl = new URL(replayHref);
+
+    await gotoGame(page, `${replayUrl.pathname}${replayUrl.search}`);
+    await expect(page.locator('body')).toHaveClass(/\breplay-mode\b/);
+    await page.locator('#reset').click();
+    await expect(page.locator('body')).not.toHaveClass(/\breplay-mode\b/);
+
+    const restored = await page.evaluate(() => ({
+      nextText: document.getElementById('auto_play_next')?.textContent?.trim(),
+      untilText: document
+        .getElementById('auto_play_until')
+        ?.textContent?.trim(),
+      hasPrefix: !!document.querySelector(
+        '#replay_progress .replay_progress_prefix',
+      ),
+      hasCount: !!document.querySelector(
+        '#replay_progress .replay_progress_count',
+      ),
+      hasTime: !!document.querySelector(
+        '#replay_progress .replay_progress_time',
+      ),
+    }));
+    expect(restored.nextText).toBe('Play Next');
+    expect(restored.untilText).toBe('Play Until');
+    expect(restored.hasPrefix).toBe(true);
+    expect(restored.hasCount).toBe(true);
+    expect(restored.hasTime).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test('zoom out stays viewport-centered and pinch pan tracks at max zoom clamp', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 390, height: 844});
+    await gotoGame(page);
+
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    const mobileToggle = page.locator('#mobile_controls');
+    if (!(await mobileToggle.isChecked())) {
+      await page.locator('label[for="mobile_controls"].switch').click();
+    }
+    const overScrollToggle = page.locator('#over_scroll');
+    if (!(await overScrollToggle.isChecked())) {
+      await page.locator('label[for="over_scroll"].switch').click();
+    }
+    await page.keyboard.press('Escape');
+
+    await startGameAt(page, 2, 2);
+
+    // Zoom in once, pan slightly, then zoom out and verify viewport center stays pinned.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#mobile_zoom_in').click();
+    const beforeOut = await page.evaluate(() => {
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      const board = document.getElementById('minefield') as HTMLElement;
+      sc.scrollLeft += 80;
+      const scRect = sc.getBoundingClientRect();
+      const boardRect = board.getBoundingClientRect();
+      const cx = scRect.left + sc.clientWidth / 2;
+      const cy = scRect.top + sc.clientHeight / 2;
+      return {
+        fracX: (cx - boardRect.left) / boardRect.width,
+        fracY: (cy - boardRect.top) / boardRect.height,
+      };
+    });
+    await page.locator('#mobile_zoom_out').click();
+    const outDrift = await page.evaluate(({fracX, fracY}) => {
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      const board = document.getElementById('minefield') as HTMLElement;
+      const scRect = sc.getBoundingClientRect();
+      const boardRect = board.getBoundingClientRect();
+      return {
+        dx:
+          boardRect.left +
+          fracX * boardRect.width -
+          (scRect.left + sc.clientWidth / 2),
+        dy:
+          boardRect.top +
+          fracY * boardRect.height -
+          (scRect.top + sc.clientHeight / 2),
+      };
+    }, beforeOut);
+    expect(Math.abs(outDrift.dx)).toBeLessThan(2);
+    expect(Math.abs(outDrift.dy)).toBeLessThan(2);
+    await page.keyboard.press('Escape');
+
+    // Pinch far past max zoom (2.5x) while shifting midpoint, ensuring clamping still tracks fingers.
+    const clampResult = await page.evaluate(() => {
+      const board = document.getElementById('minefield') as HTMLElement;
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      sc.scrollLeft += 100;
+      sc.scrollTop += 60;
+      const makeTouch = (id: number, x: number, y: number) =>
+        new Touch({
+          identifier: id,
+          target: board,
+          clientX: x,
+          clientY: y,
+          screenX: x,
+          screenY: y,
+          pageX: x,
+          pageY: y,
+        });
+      const dispatch = (
+        type: 'touchstart' | 'touchmove' | 'touchend',
+        t1: Touch | null,
+        t2: Touch | null,
+      ) => {
+        const touches = [t1, t2].filter((t): t is Touch => t !== null);
+        board.dispatchEvent(
+          new TouchEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            touches,
+            targetTouches: touches,
+            changedTouches: touches,
+          }),
+        );
+      };
+      const startX = 220;
+      const startY = 260;
+      const startRect = board.getBoundingClientRect();
+      const fracX = (startX - startRect.left) / startRect.width;
+      const fracY = (startY - startRect.top) / startRect.height;
+      dispatch(
+        'touchstart',
+        makeTouch(1, startX - 20, startY),
+        makeTouch(2, startX + 20, startY),
+      );
+      const midX = 180;
+      const midY = 300;
+      dispatch(
+        'touchmove',
+        makeTouch(1, midX - 150, midY),
+        makeTouch(2, midX + 150, midY),
+      );
+      const endRect = board.getBoundingClientRect();
+      const zoom = Number(
+        getComputedStyle(board).getPropertyValue('--board-zoom') || '1',
+      );
+      dispatch('touchend', null, null);
+      return {
+        zoom,
+        dx: endRect.left + fracX * endRect.width - midX,
+        dy: endRect.top + fracY * endRect.height - midY,
+      };
+    });
+    expect(clampResult.zoom).toBeCloseTo(2.5, 2);
+    expect(Math.abs(clampResult.dx)).toBeLessThan(2);
+    expect(Math.abs(clampResult.dy)).toBeLessThan(2);
+    expect(errors).toEqual([]);
+  });
 });

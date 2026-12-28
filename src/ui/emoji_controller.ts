@@ -134,6 +134,7 @@ export class EmojiController {
     private readonly resetButton: HTMLElement,
     private readonly getState: () => ResetEmojiState,
     private readonly isAnimationsEnabled: () => boolean,
+    private readonly lottiePlayer: LottiePlayer = getLottiePlayer(),
   ) {}
 
   /**
@@ -189,11 +190,20 @@ export class EmojiController {
    * changes.
    */
   handleVisibilityChange(): void {
-    if (!this.resetLottie) return;
-    if (this.win.document.hidden) {
-      this.resetLottie.pause();
-    } else {
-      this.resetLottie.play();
+    if (this.resetLottie) {
+      if (this.win.document.hidden) {
+        this.resetLottie.pause();
+      } else {
+        const canvas = this.resetButton.querySelector('canvas');
+        if (canvas && (canvas.width === 0 || canvas.height === 0)) {
+          // Lottie caches internal canvas dimensions at load time; recreate
+          // animations initialized while hidden or zero-sized on resume.
+          this.resetLottiePath = undefined;
+          this.syncResetEmojiAnimation();
+        } else {
+          this.resetLottie.play();
+        }
+      }
     }
     this.syncStaticEmojiVisibility();
   }
@@ -205,17 +215,20 @@ export class EmojiController {
   syncResetEmojiAnimation(): void {
     const path = resolveResetLottiePath(this.getState());
     if (!path) {
-      if (this.resetLottie) {
-        this.resetLottie.destroy();
-        this.resetLottie = undefined;
-      }
-      this.resetLottiePath = undefined;
-      this.resetButton.classList.remove('lottie-active');
-      this.resetButton.replaceChildren();
+      this.clearResetLottie();
       return;
     }
     if (path === this.resetLottiePath) {
-      return;
+      if (this.resetLottie && !this.win.document.hidden) {
+        const canvas = this.resetButton.querySelector('canvas');
+        if (canvas && (canvas.width === 0 || canvas.height === 0)) {
+          this.resetLottiePath = undefined;
+        } else {
+          return;
+        }
+      } else {
+        return;
+      }
     }
     this.resetLottiePath = path;
     const cached = this.lottieDataCache.get(path);
@@ -223,11 +236,19 @@ export class EmojiController {
       this.applyResetLottieData(cached);
       return;
     }
-    void this.loadLottieData(path).then(data => {
-      if (this.resetLottiePath === path) {
-        this.applyResetLottieData(data);
-      }
-    });
+    void this.loadLottieData(path).then(
+      data => {
+        if (this.resetLottiePath === path) {
+          this.applyResetLottieData(data);
+        }
+      },
+      err => {
+        console.error(`Failed to load reset emoji animation (${path}):`, err);
+        if (this.resetLottiePath === path) {
+          this.clearResetLottie();
+        }
+      },
+    );
   }
 
   /**
@@ -281,31 +302,41 @@ export class EmojiController {
     if (!enabled) {
       return;
     }
-    const lottiePlayer = getLottiePlayer();
     for (const [selector, name] of STATIC_EMOJI_MAP) {
       const path = emojiLottiePath(name);
-      void this.loadLottieData(path).then(animationData => {
-        if (this.staticLottieEnabled !== true) {
-          return;
-        }
-        for (const el of this.win.document.querySelectorAll(selector)) {
-          const container = this.win.document.createElement('span');
-          container.className = 'lottie-emoji';
-          container.style.display = 'block';
-          el.replaceChildren(container);
-          el.classList.add('lottie-active');
-          const anim = lottiePlayer.loadAnimation({
-            container,
-            renderer: 'canvas',
-            loop: true,
-            autoplay: false,
-            animationData,
-          });
-          anim.setSubframe(false);
-          this.staticLottieAnimations.push({anim, el});
-        }
-        this.syncStaticEmojiVisibility();
-      });
+      void this.loadLottieData(path).then(
+        animationData => {
+          if (this.staticLottieEnabled !== true) {
+            return;
+          }
+          for (const el of this.win.document.querySelectorAll(selector)) {
+            const container = this.win.document.createElement('span');
+            container.className = 'lottie-emoji';
+            container.style.display = 'block';
+            el.replaceChildren(container);
+            el.classList.add('lottie-active');
+            try {
+              const anim = this.lottiePlayer.loadAnimation({
+                container,
+                renderer: 'canvas',
+                loop: true,
+                autoplay: false,
+                animationData,
+              });
+              anim.setSubframe(false);
+              this.staticLottieAnimations.push({anim, el});
+            } catch (err) {
+              console.error(`Failed to render menu emoji (${path}):`, err);
+              el.classList.remove('lottie-active');
+              el.replaceChildren();
+            }
+          }
+          this.syncStaticEmojiVisibility();
+        },
+        err => {
+          console.error(`Failed to load menu emoji animation (${path}):`, err);
+        },
+      );
     }
   }
 
@@ -331,6 +362,16 @@ export class EmojiController {
     return pending;
   }
 
+  private clearResetLottie(): void {
+    if (this.resetLottie) {
+      this.resetLottie.destroy();
+      this.resetLottie = undefined;
+    }
+    this.resetLottiePath = undefined;
+    this.resetButton.classList.remove('lottie-active');
+    this.resetButton.replaceChildren();
+  }
+
   private applyResetLottieData(animationData: unknown): void {
     if (this.resetLottie) {
       this.resetLottie.destroy();
@@ -340,13 +381,18 @@ export class EmojiController {
     container.className = 'lottie-emoji';
     this.resetButton.replaceChildren(container);
     this.resetButton.classList.add('lottie-active');
-    this.resetLottie = getLottiePlayer().loadAnimation({
-      container,
-      renderer: 'canvas',
-      loop: true,
-      autoplay: !this.win.document.hidden,
-      animationData,
-    });
-    this.resetLottie.setSubframe(false);
+    try {
+      this.resetLottie = this.lottiePlayer.loadAnimation({
+        container,
+        renderer: 'canvas',
+        loop: true,
+        autoplay: !this.win.document.hidden,
+        animationData,
+      });
+      this.resetLottie.setSubframe(false);
+    } catch (err) {
+      console.error('Failed to render reset emoji animation:', err);
+      this.clearResetLottie();
+    }
   }
 }
