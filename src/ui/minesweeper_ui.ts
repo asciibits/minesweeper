@@ -68,6 +68,7 @@ import {
 import {
   AutoPlayController,
   DEFAULT_AUTO_PLAY_DELAY_MS,
+  setResponsiveButtonLabel,
 } from './auto_play_controller.js';
 import {InputPanController} from './input_pan_controller.js';
 import {
@@ -846,6 +847,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
       {
         bodyElement: this.bodyElement,
         minefieldScrollElement: this.minefieldScrollElement,
+        autoPlayBar: elements.autoPlayBar,
         enableAutoPlayElement: this.enableAutoPlayElement,
         autoPlayDelayMsElement: this.autoPlayDelayMsElement,
         autoPlayChordStrategySelect: this.autoPlayChordStrategySelect,
@@ -5582,6 +5584,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
 
   private exitReplayMode(): void {
     this.stopReplayTimer();
+    this.autoPlay.cancelScroll();
     if (!this.replayActive) return;
     this.replayActive = false;
     this.replayBoard = undefined;
@@ -5591,10 +5594,21 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.replayStep = 0;
     this.bodyElement.classList.remove('replay-mode');
     this.replayProgressElement.hidden = true;
-    this.replayProgressElement.textContent = '';
-    this.autoPlayNextButton.textContent = 'Play Next';
+    const countEl = this.replayProgressElement.querySelector(
+      '.replay_progress_count',
+    );
+    const timeEl = this.replayProgressElement.querySelector(
+      '.replay_progress_time',
+    );
+    if (countEl && timeEl) {
+      countEl.textContent = '';
+      timeEl.textContent = '';
+    } else {
+      this.replayProgressElement.textContent = '';
+    }
+    setResponsiveButtonLabel(this.autoPlayNextButton, 'Play ', 'Next');
     this.autoPlayNextButton.hidden = false;
-    this.autoPlayUntilButton.textContent = 'Play Until';
+    setResponsiveButtonLabel(this.autoPlayUntilButton, 'Play ', 'Until');
     this.autoPlayUntilButton.setAttribute('aria-pressed', 'false');
     this.applyReplayCellTooltips(false);
     this.clearReplayHighlight();
@@ -5646,13 +5660,47 @@ class MinesweeperUi implements EncodeBoardIdListener {
       const last = this.replayDataActions[this.replayStep - 1];
       const cellEl = this.getCellElement({x: last.x, y: last.y});
       cellEl?.classList.add('auto_play_target');
+      if (cellEl) {
+        const speed = MinesweeperUi.REPLAY_SPEEDS[this.replaySpeedIndex];
+        const prevMs =
+          this.replayStep > 1
+            ? this.replayDataActions[this.replayStep - 2].elapsedMs
+            : 0;
+        const stepDelay = this.replayPlaying
+          ? speed === Infinity
+            ? 0
+            : Math.max(0, Math.round((last.elapsedMs - prevMs) / speed))
+          : DEFAULT_AUTO_PLAY_DELAY_MS;
+        this.autoPlay.scrollCellIntoViewIfNeeded(
+          cellEl,
+          stepDelay,
+          this.replayPlaying && speed === Infinity,
+        );
+      }
+    } else {
+      this.autoPlay.cancelScroll();
     }
     const curMs =
       this.replayStep === 0
         ? 0
         : this.replayDataActions[this.replayStep - 1].elapsedMs;
     this.timerDisplay.setValue(curMs / 1000);
-    this.replayProgressElement.textContent = `Replay ${this.replayStep}/${total} · ${formatElapsedDuration(curMs)} / ${formatElapsedDuration(this.replayTotalMs)}`;
+    const prefixEl = this.replayProgressElement.querySelector(
+      '.replay_progress_prefix',
+    );
+    const countEl = this.replayProgressElement.querySelector(
+      '.replay_progress_count',
+    );
+    const timeEl = this.replayProgressElement.querySelector(
+      '.replay_progress_time',
+    );
+    if (prefixEl && countEl && timeEl) {
+      prefixEl.textContent = 'Replay ';
+      countEl.textContent = `${this.replayStep}/${total}`;
+      timeEl.textContent = ` · ${formatElapsedDuration(curMs)} / ${formatElapsedDuration(this.replayTotalMs)}`;
+    } else {
+      this.replayProgressElement.textContent = `Replay ${this.replayStep}/${total} · ${formatElapsedDuration(curMs)} / ${formatElapsedDuration(this.replayTotalMs)}`;
+    }
     this.syncReplayControls();
     this.updateResetFace();
     if (this.replayStep === 0 || this.replayStep === total) {
@@ -5669,7 +5717,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
     this.autoPlayPrevButton.disabled = this.replayStep <= 0;
     this.autoPlayNextButton.disabled = this.replayStep >= total;
     this.autoPlayNextButton.hidden = false;
-    this.autoPlayNextButton.textContent = 'Next';
+    setResponsiveButtonLabel(this.autoPlayNextButton, '', 'Next');
     this.autoPlaySpeedGroup.hidden = false;
     this.autoPlaySlowerButton.disabled = this.replaySpeedIndex <= 0;
     this.autoPlayFasterButton.disabled =
@@ -5680,9 +5728,11 @@ class MinesweeperUi implements EncodeBoardIdListener {
       'aria-pressed',
       String(this.replaySpeedIndex !== 2),
     );
-    this.autoPlayUntilButton.textContent = this.replayPlaying
-      ? 'Pause'
-      : 'Play';
+    setResponsiveButtonLabel(
+      this.autoPlayUntilButton,
+      '',
+      this.replayPlaying ? 'Pause' : 'Play',
+    );
     this.autoPlayUntilButton.setAttribute(
       'aria-pressed',
       String(this.replayPlaying),
@@ -5718,6 +5768,7 @@ class MinesweeperUi implements EncodeBoardIdListener {
   private stopReplayTimer(): void {
     clearTimeout(this.replayTimer);
     this.replayTimer = undefined;
+    this.autoPlay.cancelScroll();
     if (this.replayPlaying) {
       this.replayPlaying = false;
       this.syncReplayControls();

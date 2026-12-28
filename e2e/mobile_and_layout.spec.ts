@@ -423,4 +423,200 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
     expect(Math.abs(result.driftOutY)).toBeLessThan(2);
     expect(errors).toEqual([]);
   });
+
+  test('mobile Replay hides touch toolbar, stays single-line, and recenters off-screen cells', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 390, height: 844});
+    await gotoGame(page);
+
+    // Start an Expert game at (2, 2) and flag a far-right cell so Replay spans the board.
+    await startGameAt(page, 2, 2);
+    await page.evaluate(() => {
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      sc.scrollLeft = sc.scrollWidth;
+    });
+    const farCell = cellAt(page, 28, 12);
+    await farCell.click({button: 'right'});
+    await expect(farCell).toHaveClass(/\bflagged\b/);
+
+    // Copy Replay link from Share menu.
+    await page.locator('#share_button').click();
+    await expect(page.locator('#share_replay_copy')).toBeEnabled();
+    await page.locator('#share_replay_copy').click();
+    await expect(page.locator('#share_replay_copy')).toHaveText('Copied!');
+    const replayHref = await page.evaluate(() =>
+      navigator.clipboard.readText(),
+    );
+    const replayUrl = new URL(replayHref);
+
+    // Open Replay on mobile with Touch Controls enabled.
+    await gotoGame(page, `${replayUrl.pathname}${replayUrl.search}`);
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    const mobileToggle = page.locator('#mobile_controls');
+    if (!(await mobileToggle.isChecked())) {
+      await page.locator('label[for="mobile_controls"].switch').click();
+    }
+    await page.keyboard.press('Escape');
+
+    await expect(page.locator('body')).toHaveClass(/\breplay-mode\b/);
+    await expect(page.locator('#mobile_controls_bar')).toBeHidden();
+    await expect(page.locator('#auto_play_bar')).toBeVisible();
+
+    const replayLayout = await page.evaluate(() => {
+      const bar = document.getElementById('auto_play_bar') as HTMLElement;
+      const barRect = bar.getBoundingClientRect();
+      const children = Array.from(bar.children) as HTMLElement[];
+      const centers = children
+        .filter(el => el.getBoundingClientRect().height > 0)
+        .map(el => {
+          const r = el.getBoundingClientRect();
+          return r.top + r.height / 2;
+        });
+      const prefixStyle = getComputedStyle(
+        document.querySelector('.replay_progress_prefix') as HTMLElement,
+      );
+      const timeStyle = getComputedStyle(
+        document.querySelector('.replay_progress_time') as HTMLElement,
+      );
+      return {
+        barHeight: barRect.height,
+        barRight: barRect.right,
+        viewportWidth: window.innerWidth,
+        maxCenterSpread: Math.max(...centers) - Math.min(...centers),
+        prefixDisplay: prefixStyle.display,
+        timeDisplay: timeStyle.display,
+      };
+    });
+    expect(replayLayout.maxCenterSpread).toBeLessThan(8);
+    expect(replayLayout.barHeight).toBeLessThan(52);
+    expect(replayLayout.barRight).toBeLessThanOrEqual(
+      replayLayout.viewportWidth,
+    );
+    expect(replayLayout.prefixDisplay).toBe('none');
+    expect(replayLayout.timeDisplay).toBe('none');
+
+    // Pan far away so (2, 2) is off-screen, then step Next and verify recentering above toolbar.
+    await page.evaluate(() => {
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      sc.scrollLeft = sc.scrollWidth;
+      sc.scrollTop = sc.scrollHeight;
+    });
+    await page.locator('#auto_play_next').click();
+    await page.waitForTimeout(250);
+    const startCellVis = await page.evaluate(() => {
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      const bar = document.getElementById('auto_play_bar') as HTMLElement;
+      const cell = document.querySelector(
+        '#minefield .cell[x="2"][y="2"]',
+      ) as HTMLElement;
+      const scRect = sc.getBoundingClientRect();
+      const barRect = bar.getBoundingClientRect();
+      const cellRect = cell.getBoundingClientRect();
+      return {
+        leftOk: cellRect.left >= scRect.left - 1,
+        rightOk: cellRect.right <= scRect.left + sc.clientWidth + 1,
+        topOk: cellRect.top >= scRect.top - 1,
+        bottomOk: cellRect.bottom <= barRect.top + 1,
+      };
+    });
+    expect(startCellVis).toEqual({
+      leftOk: true,
+      rightOk: true,
+      topOk: true,
+      bottomOk: true,
+    });
+
+    // Next step jumps to the far-right flagged cell (28, 12) and recenters it too.
+    await page.locator('#auto_play_next').click();
+    await page.waitForTimeout(250);
+    const farCellVis = await page.evaluate(() => {
+      const sc = document.querySelector('.minefield_scroll') as HTMLElement;
+      const bar = document.getElementById('auto_play_bar') as HTMLElement;
+      const cell = document.querySelector(
+        '#minefield .cell[x="28"][y="12"]',
+      ) as HTMLElement;
+      const scRect = sc.getBoundingClientRect();
+      const barRect = bar.getBoundingClientRect();
+      const cellRect = cell.getBoundingClientRect();
+      return {
+        leftOk: cellRect.left >= scRect.left - 1,
+        rightOk: cellRect.right <= scRect.left + sc.clientWidth + 1,
+        topOk: cellRect.top >= scRect.top - 1,
+        bottomOk: cellRect.bottom <= barRect.top + 1,
+      };
+    });
+    expect(farCellVis).toEqual({
+      leftOk: true,
+      rightOk: true,
+      topOk: true,
+      bottomOk: true,
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test('mobile Auto Play toolbar stays single-line while stopped and running', async ({
+    page,
+  }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({width: 390, height: 844});
+    await gotoGame(page);
+
+    // Enable mobile controls and Auto Play with a slow delay so running state stays visible.
+    await page.locator('#settings_menu_pulldown').click();
+    await page.locator('#touch_controls_toggle').click();
+    const mobileToggle = page.locator('#mobile_controls');
+    if (!(await mobileToggle.isChecked())) {
+      await page.locator('label[for="mobile_controls"].switch').click();
+    }
+    await page.locator('#auto_play_toggle').click();
+    await page.locator('label[for="enable_auto_play"].switch').click();
+    await page.locator('#auto_play_delay_ms').fill('1500');
+    await page.keyboard.press('Escape');
+
+    // Select Intermediate so Auto Play has multiple moves.
+    await page.locator('#board_menu_pulldown').click();
+    await page.locator('#intermediate_preset').click();
+    await page.keyboard.press('Escape');
+    await startGameAt(page, 8, 8);
+
+    const measureBar = () =>
+      page.evaluate(() => {
+        const bar = document.getElementById('auto_play_bar') as HTMLElement;
+        const barRect = bar.getBoundingClientRect();
+        const children = Array.from(bar.children) as HTMLElement[];
+        const centers = children
+          .filter(el => el.getBoundingClientRect().height > 0)
+          .map(el => {
+            const r = el.getBoundingClientRect();
+            return r.top + r.height / 2;
+          });
+        return {
+          barHeight: barRect.height,
+          barWidth: barRect.width,
+          maxCenterSpread: Math.max(...centers) - Math.min(...centers),
+        };
+      });
+
+    await expect(page.locator('#auto_play_bar')).toBeVisible();
+    const stoppedLayout = await measureBar();
+    expect(stoppedLayout.maxCenterSpread).toBeLessThan(8);
+    expect(stoppedLayout.barHeight).toBeLessThan(52);
+
+    await page.locator('#auto_play_level').selectOption('8');
+    await page.locator('#auto_play_until').click();
+    await expect(page.locator('#auto_play_speed')).toBeVisible();
+    const runningLayout = await measureBar();
+    expect(runningLayout.maxCenterSpread).toBeLessThan(8);
+    expect(runningLayout.barHeight).toBeLessThan(52);
+
+    // Stop cleanly before ending test.
+    await page.locator('#auto_play_until').click();
+    expect(errors).toEqual([]);
+  });
 });

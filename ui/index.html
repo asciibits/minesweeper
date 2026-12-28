@@ -2269,7 +2269,11 @@
       role="toolbar"
       aria-label="Auto Play and Replay controls"
     >
-      <span id="replay_progress" class="replay_progress" hidden></span>
+      <span id="replay_progress" class="replay_progress" hidden
+        ><span class="replay_progress_prefix">Replay </span
+        ><span class="replay_progress_count"></span
+        ><span class="replay_progress_time"></span
+      ></span>
       <button
         type="button"
         id="auto_play_prev"
@@ -2287,7 +2291,8 @@
         tabindex="-1"
         title="Play the next natural move"
       >
-        Play Next
+        <span class="auto_play_prefix">Play </span
+        ><span class="auto_play_label">Next</span>
       </button>
       <div
         id="auto_play_speed"
@@ -2336,7 +2341,8 @@
           tabindex="-1"
           title="Play moves automatically until the next move requires the selected solve level or higher"
         >
-          Play Until
+          <span class="auto_play_prefix">Play </span
+          ><span class="auto_play_label">Until</span>
         </button>
         <select
           id="auto_play_level"

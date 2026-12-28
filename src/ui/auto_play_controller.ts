@@ -38,9 +38,25 @@ export function getDefaultAutoPlayLevel(
   return DEFAULT_AUTO_PLAY_LEVEL;
 }
 
+export function setResponsiveButtonLabel(
+  button: HTMLButtonElement,
+  prefix: string,
+  label: string,
+): void {
+  const prefixEl = button.querySelector('.auto_play_prefix');
+  const labelEl = button.querySelector('.auto_play_label');
+  if (prefixEl && labelEl) {
+    prefixEl.textContent = prefix;
+    labelEl.textContent = label;
+  } else {
+    button.textContent = `${prefix}${label}`;
+  }
+}
+
 export interface AutoPlayElements {
   bodyElement: HTMLBodyElement;
   minefieldScrollElement: HTMLElement;
+  autoPlayBar?: HTMLElement;
   enableAutoPlayElement: HTMLInputElement;
   autoPlayDelayMsElement: HTMLInputElement;
   autoPlayChordStrategySelect: HTMLSelectElement;
@@ -308,9 +324,11 @@ export class AutoPlayController {
       String(this.speedIndex !== NORMAL_AUTO_PLAY_SPEED_INDEX),
     );
     this.elements.autoPlayLevelSelect.disabled = runningUntil;
-    this.elements.autoPlayUntilButton.textContent = runningUntil
-      ? 'Stop'
-      : 'Play Until';
+    setResponsiveButtonLabel(
+      this.elements.autoPlayUntilButton,
+      runningUntil ? '' : 'Play ',
+      runningUntil ? 'Stop' : 'Until',
+    );
     this.elements.autoPlayUntilButton.setAttribute(
       'aria-pressed',
       String(runningUntil),
@@ -541,16 +559,17 @@ export class AutoPlayController {
     }
   }
 
-  private cancelScroll(): void {
+  cancelScroll(): void {
     if (this.scrollRaf !== undefined) {
       this.win.cancelAnimationFrame(this.scrollRaf);
       this.scrollRaf = undefined;
     }
   }
 
-  private scrollCellIntoViewIfNeeded(
+  scrollCellIntoViewIfNeeded(
     elem: HTMLButtonElement,
     delayMs: number,
+    instant = false,
   ): void {
     this.cancelScroll();
     const container = this.elements.minefieldScrollElement;
@@ -559,7 +578,14 @@ export class AutoPlayController {
     const visLeft = containerRect.left;
     const visTop = containerRect.top;
     const visRight = visLeft + container.clientWidth;
-    const visBottom = visTop + container.clientHeight;
+    let visBottom = visTop + container.clientHeight;
+    const bar = this.elements.autoPlayBar;
+    if (bar) {
+      const barRect = bar.getBoundingClientRect();
+      if (barRect.height > 0 && barRect.top > visTop) {
+        visBottom = Math.min(visBottom, barRect.top);
+      }
+    }
     if (
       cellRect.left >= visLeft &&
       cellRect.right <= visRight &&
@@ -574,9 +600,7 @@ export class AutoPlayController {
       cellRect.width / 2 -
       (visLeft + container.clientWidth / 2);
     const deltaY =
-      cellRect.top +
-      cellRect.height / 2 -
-      (visTop + container.clientHeight / 2);
+      cellRect.top + cellRect.height / 2 - (visTop + (visBottom - visTop) / 2);
     const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
     const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
     const startLeft = container.scrollLeft;
@@ -587,6 +611,12 @@ export class AutoPlayController {
       Math.abs(targetLeft - startLeft) < 1 &&
       Math.abs(targetTop - startTop) < 1
     ) {
+      return;
+    }
+
+    if (instant) {
+      container.scrollLeft = targetLeft;
+      container.scrollTop = targetTop;
       return;
     }
 

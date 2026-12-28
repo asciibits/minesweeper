@@ -1269,11 +1269,12 @@ body.panning * {
 }
 
 body.mobile_controls .minefield_scroll,
-body.auto_play_enabled .minefield_scroll {
+body.auto_play_enabled .minefield_scroll,
+body.replay-mode .minefield_scroll {
   padding-bottom: calc(3.4rem + env(safe-area-inset-bottom, 0px));
 }
 
-body.mobile_controls.auto_play_enabled .minefield_scroll {
+body.mobile_controls.auto_play_enabled:not(.replay-mode) .minefield_scroll {
   padding-bottom: calc(6.8rem + env(safe-area-inset-bottom, 0px));
 }
 
@@ -1306,14 +1307,16 @@ body.mobile_controls.auto_play_enabled .minefield_scroll {
 }
 
 body.mobile_controls .minefield_scroll.over_scroll_y,
-body.auto_play_enabled .minefield_scroll.over_scroll_y {
+body.auto_play_enabled .minefield_scroll.over_scroll_y,
+body.replay-mode .minefield_scroll.over_scroll_y {
   padding-bottom: max(
     var(--overscroll-y, 50vh),
     3.4rem + env(safe-area-inset-bottom, 0px)
   );
 }
 
-body.mobile_controls.auto_play_enabled .minefield_scroll.over_scroll_y {
+body.mobile_controls.auto_play_enabled:not(.replay-mode)
+  .minefield_scroll.over_scroll_y {
   padding-bottom: max(
     var(--overscroll-y, 50vh),
     6.8rem + env(safe-area-inset-bottom, 0px)
@@ -2931,7 +2934,12 @@ body.replay-mode .auto_play_bar {
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
+  width: max-content;
   max-width: calc(100vw - 1.3rem);
+}
+
+body.replay-mode .mobile_controls_bar {
+  display: none;
 }
 
 body.replay-mode #auto_play_level {
@@ -2948,6 +2956,57 @@ body.replay-mode #minefield .cell {
   font-variant-numeric: tabular-nums;
   padding: 0 0.3rem;
   white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .auto_play_bar {
+    gap: 0.25rem;
+    padding: 0.3rem 0.45rem;
+  }
+
+  .auto_play_until_group {
+    gap: 0.25rem;
+  }
+
+  .auto_play_speed {
+    gap: 0.15rem;
+  }
+
+  .auto_play_btn {
+    padding: 0.3rem 0.48rem;
+    font-size: 0.78rem;
+  }
+
+  .auto_play_speed_btn {
+    width: 1.65rem;
+    height: 1.65rem;
+    font-size: 0.85rem;
+  }
+
+  .auto_play_speed_value {
+    height: 1.65rem;
+    min-width: 2.1rem;
+    padding: 0 0.28rem;
+    font-size: 0.74rem;
+  }
+
+  .replay_progress {
+    font-size: 0.74rem;
+    padding: 0 0.15rem;
+  }
+
+  .replay_progress_prefix,
+  .replay_progress_time,
+  .auto_play_prefix {
+    display: none;
+  }
+
+  .auto_play_level {
+    max-width: 5.5rem;
+    font-size: 0.74rem;
+    padding: 0.28rem 0.35rem;
+    text-overflow: ellipsis;
+  }
 }
 
 body.replay-mode #auto_play_prev,
@@ -3053,7 +3112,7 @@ body.mobile_controls.touch_left.auto_play_enabled.in_progress:not(
   cursor: default;
 }
 
-body.mobile_controls .mobile_controls_bar {
+body.mobile_controls:not(.replay-mode) .mobile_controls_bar {
   display: flex;
   left: auto;
   right: 0.65rem;
@@ -3061,7 +3120,7 @@ body.mobile_controls .mobile_controls_bar {
   flex-direction: row-reverse;
 }
 
-body.mobile_controls.touch_left .mobile_controls_bar {
+body.mobile_controls.touch_left:not(.replay-mode) .mobile_controls_bar {
   left: 0.65rem;
   right: auto;
   flex-direction: row;
