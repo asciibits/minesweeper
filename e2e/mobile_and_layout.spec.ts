@@ -477,6 +477,19 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
           const r = el.getBoundingClientRect();
           return r.top + r.height / 2;
         });
+      const controls = Array.from(
+        bar.querySelectorAll('button, select'),
+      ).filter(el => {
+        const r = el.getBoundingClientRect();
+        return r.height > 0 && r.width > 0;
+      }) as HTMLElement[];
+      const controlHeights = controls.map(
+        el => el.getBoundingClientRect().height,
+      );
+      const controlCenters = controls.map(el => {
+        const r = el.getBoundingClientRect();
+        return r.top + r.height / 2;
+      });
       const prefixStyle = getComputedStyle(
         document.querySelector('.replay_progress_prefix') as HTMLElement,
       );
@@ -485,15 +498,23 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
       );
       return {
         barHeight: barRect.height,
+        barBottomOffset: window.innerHeight - barRect.bottom,
         barRight: barRect.right,
         viewportWidth: window.innerWidth,
         maxCenterSpread: Math.max(...centers) - Math.min(...centers),
+        controlHeightSpread:
+          Math.max(...controlHeights) - Math.min(...controlHeights),
+        controlCenterSpread:
+          Math.max(...controlCenters) - Math.min(...controlCenters),
         prefixDisplay: prefixStyle.display,
         timeDisplay: timeStyle.display,
       };
     });
-    expect(replayLayout.maxCenterSpread).toBeLessThan(8);
-    expect(replayLayout.barHeight).toBeLessThan(52);
+    expect(replayLayout.maxCenterSpread).toBeLessThan(1.5);
+    expect(replayLayout.controlHeightSpread).toBeLessThan(0.5);
+    expect(replayLayout.controlCenterSpread).toBeLessThan(1);
+    expect(Math.abs(replayLayout.barHeight - 39.2)).toBeLessThan(1);
+    expect(Math.abs(replayLayout.barBottomOffset - 10.4)).toBeLessThan(1);
     expect(replayLayout.barRight).toBeLessThanOrEqual(
       replayLayout.viewportWidth,
     );
@@ -588,7 +609,11 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
     const measureBar = () =>
       page.evaluate(() => {
         const bar = document.getElementById('auto_play_bar') as HTMLElement;
+        const touch = document.getElementById(
+          'mobile_controls_bar',
+        ) as HTMLElement;
         const barRect = bar.getBoundingClientRect();
+        const touchRect = touch.getBoundingClientRect();
         const children = Array.from(bar.children) as HTMLElement[];
         const centers = children
           .filter(el => el.getBoundingClientRect().height > 0)
@@ -596,24 +621,60 @@ test.describe('Mobile touch bar, over-scroll & layout', () => {
             const r = el.getBoundingClientRect();
             return r.top + r.height / 2;
           });
+        const controls = Array.from(
+          bar.querySelectorAll('button, select'),
+        ).filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.height > 0 && r.width > 0;
+        }) as HTMLElement[];
+        const controlHeights = controls.map(
+          el => el.getBoundingClientRect().height,
+        );
+        const touchControls = Array.from(
+          touch.querySelectorAll('button'),
+        ).filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.height > 0 && r.width > 0;
+        }) as HTMLElement[];
+        const touchControlHeights = touchControls.map(
+          el => el.getBoundingClientRect().height,
+        );
         return {
           barHeight: barRect.height,
           barWidth: barRect.width,
+          touchHeight: touchRect.height,
+          touchBottomOffset: window.innerHeight - touchRect.bottom,
+          stackGap: touchRect.top - barRect.bottom,
           maxCenterSpread: Math.max(...centers) - Math.min(...centers),
+          controlHeightSpread:
+            Math.max(...controlHeights) - Math.min(...controlHeights),
+          touchControlHeightSpread:
+            Math.max(...touchControlHeights) - Math.min(...touchControlHeights),
         };
       });
 
     await expect(page.locator('#auto_play_bar')).toBeVisible();
     const stoppedLayout = await measureBar();
-    expect(stoppedLayout.maxCenterSpread).toBeLessThan(8);
-    expect(stoppedLayout.barHeight).toBeLessThan(52);
+    expect(stoppedLayout.maxCenterSpread).toBeLessThan(1.5);
+    expect(stoppedLayout.controlHeightSpread).toBeLessThan(0.5);
+    expect(stoppedLayout.touchControlHeightSpread).toBeLessThan(0.5);
+    expect(
+      Math.abs(stoppedLayout.barHeight - stoppedLayout.touchHeight),
+    ).toBeLessThan(0.5);
+    expect(Math.abs(stoppedLayout.barHeight - 39.2)).toBeLessThan(1);
+    expect(Math.abs(stoppedLayout.touchBottomOffset - 10.4)).toBeLessThan(1);
+    expect(Math.abs(stoppedLayout.stackGap - 8)).toBeLessThan(1);
 
     await page.locator('#auto_play_level').selectOption('8');
     await page.locator('#auto_play_until').click();
     await expect(page.locator('#auto_play_speed')).toBeVisible();
     const runningLayout = await measureBar();
-    expect(runningLayout.maxCenterSpread).toBeLessThan(8);
-    expect(runningLayout.barHeight).toBeLessThan(52);
+    expect(runningLayout.maxCenterSpread).toBeLessThan(1.5);
+    expect(runningLayout.controlHeightSpread).toBeLessThan(0.5);
+    expect(
+      Math.abs(runningLayout.barHeight - runningLayout.touchHeight),
+    ).toBeLessThan(0.5);
+    expect(Math.abs(runningLayout.stackGap - 8)).toBeLessThan(1);
 
     // Stop cleanly before ending test.
     await page.locator('#auto_play_until').click();
